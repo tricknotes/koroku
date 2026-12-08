@@ -87,15 +87,15 @@ koroku は VPS 1 台で動く個人用の PaaS で、GitHub リポジトリの D
 | Compose ファイルのパス | 例 `compose.yaml`。Compose を koroku に書くなら、パスの代わりに「Compose の置き場所: koroku に書く」と、画面に貼る内容そのもの（秘密の値は含めない） |
 | 公開サービスとコンテナ内ポート | 例 `web` / `3000` |
 | ヘルスチェックパス | 5xx 以外をすぐ返すパス。例 `/up` |
-| 環境変数 | 名前と意味、必須か任意か、秘密かどうか、値の作り方（例 `openssl rand -hex 64`）。値そのものは書かない。Compose に `${VAR}` で宣言したことも書く（koroku の「設定」で照合元が「Compose ファイルの `${VAR}`」になっていれば、環境変数の画面に未設定のものが出る） |
-| メモリ上限 | 512m を超えるサービスがあれば、その値と理由（アプリ設定で上げる） |
-| メモリの予約（本番だけ） | 本番アプリで、上限の半分（既定）では足りない、または予約の要らないサービスがあれば、その値（`0` で予約しない）。koroku の「設定」タブで入れる。Compose に `mem_reservation` や `oom_score_adj` を書いても koroku が上書きする |
-| コンテナレジストリの認証 | private なイメージ（CI がビルドしたイメージや private なベースイメージ）を使うなら、そのレジストリ（例 `ghcr.io`）と、読み取り専用のトークンの作り方（GHCR なら `read:packages` だけの classic な Personal access token か、読み取り専用のボットアカウント）。koroku の「設定」タブの「コンテナレジストリの認証」に入れる。トークンの値は書かない |
-| 先に待つワークフロー | `image:` だけの Compose で、イメージを GitHub Actions がコミットごとにビルドするなら、そのワークフローのファイル（例 `.github/workflows/image.yml`。CI のあとに `on: workflow_run` でつなぐなら、最後にイメージを置くほう）。koroku の「設定」タブの自動デプロイの「先に待つワークフロー」に入れる。push で自動デプロイするときに、イメージができる前に pull して失敗しないようにするため |
+| 環境変数 | 名前と意味、必須か任意か、秘密かどうか、値の作り方（例 `openssl rand -hex 64`）。値そのものは書かない。Compose に `${VAR}` で宣言したことも書く（koroku の設定タブの一般のページで照合元が「Compose ファイルの `${VAR}`」になっていれば、環境変数の画面に未設定のものが出る） |
+| メモリ上限 | 512m を超えるサービスがあれば、その値と理由（koroku の設定タブのリソースのページで上げる） |
+| メモリの予約（本番だけ） | 本番アプリで、上限の半分（既定）では足りない、または予約の要らないサービスがあれば、その値（`0` で予約しない）。koroku の設定タブのリソースのページで入れる。Compose に `mem_reservation` や `oom_score_adj` を書いても koroku が上書きする |
+| コンテナレジストリの認証 | private なイメージ（CI がビルドしたイメージや private なベースイメージ）を使うなら、そのレジストリ（例 `ghcr.io`）と、読み取り専用のトークンの作り方（GHCR なら `read:packages` だけの classic な Personal access token か、読み取り専用のボットアカウント）。koroku の設定タブの一般のページの「コンテナレジストリの認証」に入れる。トークンの値は書かない |
+| 先に待つワークフロー | `image:` だけの Compose で、イメージを GitHub Actions がコミットごとにビルドするなら、そのワークフローのファイル（例 `.github/workflows/image.yml`。CI のあとに `on: workflow_run` でつなぐなら、最後にイメージを置くほう）。koroku の設定タブのデプロイのページの「先に待つワークフロー」に入れる。push で自動デプロイするときに、イメージができる前に pull して失敗しないようにするため |
 | バックアップ | ダンプフック（サービス名とコマンド。例 `db` / `pg_dump -Fc -Z0 -U postgres app`）、ロードフック（例 `db` / `pg_restore --clean --if-exists --no-owner -U postgres -d app`）、ダンプの間隔の目安、PostgreSQL なら時点指定の復旧を使えるか（使えないなら理由）、ファイルのバックアップから外す volume（DB のデータ volume） |
 | 本番の DB を staging へコピーするとき | ロードフック（例 `db` / `pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"`）と、個人情報を消すコマンドがあればそのサービスとコマンド（`references/requirements.md` の「本番の DB を staging にコピーする」） |
 | タスク | 管理画面に登録しておくと便利なコマンド（名前、サービス、コマンド。例 `マイグレーションの状態` / `web` / `bin/rails db:migrate:status`）。対話的なコマンドは使えない |
-| 無停止デプロイ | 使うなら、`rehearse.sh --blue-green` の結果（条件を満たすか、切り替えの間に失敗したリクエストの数）と、旧色を止めるまでの待ち時間（既定 10 秒で足りなければその秒数。最大 300）。koroku のデプロイタブの「デプロイの設定」で有効にする |
+| 無停止デプロイ | 使うなら、`rehearse.sh --blue-green` の結果（条件を満たすか、切り替えの間に失敗したリクエストの数）と、旧色を止めるまでの待ち時間（既定 10 秒で足りなければその秒数。最大 300）。koroku の設定タブのデプロイのページで有効にする |
 | 独自ドメインを使うときの準備 | ホスト名の許可リストなど、アプリ側で設定する環境変数 |
 | 静的ファイル | 誰が配るか（アプリのプロセス、Thruster など）、fingerprint 付きのファイルのキャッシュのヘッダー、圧縮のしかた、配るプロセスのキャッシュがメモリに数えられる量（Thruster なら `THRUSTER_CACHE_SIZE`）。nginx を前に残すなら、その理由と、nginx に入れるメモリ上限と予約（例 上限 `64m`、予約 `0`） |
 | CDN | 紹介するかどうかと、その理由（アプリの構成のどこを見て決めたか）。紹介するなら、CDN 側の設定（割り当てるホスト名の例 `assets.example.com`、オリジンはアプリの URL、オリジンへの Host はオリジンのホスト名、アプリの `Cache-Control` に従う、CORS のヘッダーを保つ）と、本番アプリにだけ入れる環境変数（例 `ASSET_HOST=https://assets.example.com`。staging は空）。決めるのは利用者 |

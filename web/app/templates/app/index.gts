@@ -771,7 +771,7 @@ export default class AppOverviewTemplate extends Component<Signature> {
         <TabSection @title="ドメイン" data-test-overview-domains>
           <:actions>
             <LinkTo
-              @route="app.settings"
+              @route="app.settings.publish"
               @model={{this.slug}}
               @query={{hash section="domains"}}
               class="overview-more"

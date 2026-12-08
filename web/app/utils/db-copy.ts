@@ -196,10 +196,10 @@ export function targetProblem(target: App): string {
  */
 export function restoreProblem(app: App): string {
   if (!app.dump_hook_service || !app.dump_hook_command) {
-    return 'ダンプフックが設定されていません。戻す前のいまのデータをダンプフックで取るので、上の「バックアップの設定」で設定してください。';
+    return 'ダンプフックが設定されていません。戻す前のいまのデータをダンプフックで取るので、設定タブのバックアップのページで設定してください。';
   }
   if (!app.load_hook_service || !app.load_hook_command) {
-    return 'ロードフック（標準入力からダンプを読むコマンド）が設定されていません。';
+    return 'ロードフック（標準入力からダンプを読むコマンド）が設定されていません。設定タブのバックアップのページで設定してください。';
   }
   if (!app.current_deployment) {
     return 'このアプリはまだデプロイされていません。';

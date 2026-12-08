@@ -8,24 +8,23 @@ import CurrentReleaseLine from 'koroku-console/components/current-release-line';
 import Banner from 'koroku-console/components/banner';
 import EmptyState from 'koroku-console/components/empty-state';
 import Icon from 'koroku-console/components/icon';
-import IdleSleepSettings from 'koroku-console/components/idle-sleep-settings';
 import MemoryHistory from 'koroku-console/components/memory-history';
-import MemorySettings from 'koroku-console/components/memory-settings';
 import Meter from 'koroku-console/components/meter';
 import RowList from 'koroku-console/components/row-list';
 import ServiceName from 'koroku-console/components/service-name';
 import ServiceReservation from 'koroku-console/components/service-reservation';
+import SettingsSummary from 'koroku-console/components/settings-summary';
 import TabSection from 'koroku-console/components/tab-section';
-import UnsavedSettingsGuard from 'koroku-console/components/unsaved-settings-guard';
 import type ApiService from 'koroku-console/services/api';
 import type PollerService from 'koroku-console/services/poller';
 import type AppResourcesController from 'koroku-console/controllers/app/resources';
 import type AppContext from 'koroku-console/utils/app-context';
 import { formatPercent } from 'koroku-console/utils/format';
 import Loadable from 'koroku-console/utils/loadable';
-import SettingsEditor, {
-  IDLE_SLEEP_FIELDS,
-} from 'koroku-console/utils/settings-editor';
+import {
+  limitSummary,
+  reservationSummary,
+} from 'koroku-console/utils/memory-settings';
 import {
   memoryUsage,
   serviceRows,
@@ -62,10 +61,10 @@ interface Signature {
 
 /**
  * Memory and containers in one tab (ARCHITECTURE 9.1): what the services
- * use now, their limits and reservations (changed here and nowhere else),
- * idle sleep (which frees memory), the memory history with a suggested limit (ARCHITECTURE 9.5), and the
- * Compose setup behind them (ARCHITECTURE 9.10). Anyone who can see the app
- * can see this; changing a limit or a reservation needs the manage role.
+ * use now, a summary of their limits, reservations and idle sleep (changed
+ * on the resources settings page), the memory history with a suggested
+ * limit (ARCHITECTURE 9.5), and the Compose setup behind them (ARCHITECTURE
+ * 9.10). Anyone who can see the app can see this.
  */
 export default class AppResourcesTemplate extends Component<Signature> {
   @service declare api: ApiService;
@@ -75,16 +74,8 @@ export default class AppResourcesTemplate extends Component<Signature> {
     this.api.listServices(this.app.slug),
   );
 
-  /** Idle sleep, saved on its own (ARCHITECTURE 8.4, 9.1). */
-  idleEditor: SettingsEditor;
-
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
-    this.idleEditor = new SettingsEditor(
-      this.api,
-      args.model,
-      IDLE_SLEEP_FIELDS,
-    );
     void this.services.load();
     this.poller.every(this, POLL_INTERVAL, () =>
       this.services.load({ quiet: this.services.loaded }),
@@ -99,12 +90,10 @@ export default class AppResourcesTemplate extends Component<Signature> {
     return this.args.controller.section;
   }
 
-  get focusMemory(): boolean {
-    return this.section === 'memory';
-  }
-
-  get focusIdleSleep(): boolean {
-    return this.section === 'idle-sleep';
+  /** Idle sleep (ARCHITECTURE 8.4), as the summary says it. */
+  get idleSleepText(): string {
+    if (!this.app.idle_sleep) return '止めない';
+    return `${this.app.idle_sleep_minutes ?? 0} 分アクセスがなければ止める`;
   }
 
   get focusCompose(): boolean {
@@ -267,17 +256,24 @@ export default class AppResourcesTemplate extends Component<Signature> {
         </AsyncView>
       </TabSection>
 
-      <MemorySettings
+      <SettingsSummary
         @app={{this.app}}
-        @services={{this.services.value}}
-        @focus={{this.focusMemory}}
-        @onSaved={{this.saved}}
-      />
-
-      <IdleSleepSettings
-        @editor={{this.idleEditor}}
-        @focus={{this.focusIdleSleep}}
-      />
+        @title="メモリの設定"
+        @route="app.settings.resources"
+        @section="memory"
+        data-test-resources-settings
+      >
+        <dt>上限</dt>
+        <dd data-test-memory-summary-limit>{{limitSummary this.app}}</dd>
+        {{#if this.production}}
+          <dt>予約</dt>
+          <dd data-test-memory-summary-reservation>
+            {{reservationSummary this.app}}
+          </dd>
+        {{/if}}
+        <dt>アクセスがない間</dt>
+        <dd data-test-idle-sleep-summary>{{this.idleSleepText}}</dd>
+      </SettingsSummary>
 
       <div class="pane">
         <MemoryHistory @app={{this.app}} @onSaved={{this.saved}} />
@@ -285,6 +281,5 @@ export default class AppResourcesTemplate extends Component<Signature> {
 
       <ComposeSection @app={{this.app}} @focus={{this.focusCompose}} />
     </div>
-    <UnsavedSettingsGuard @editor={{this.idleEditor}} @what="休止の設定" />
   </template>
 }

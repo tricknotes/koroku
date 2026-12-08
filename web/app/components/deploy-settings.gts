@@ -60,11 +60,10 @@ interface Signature {
 }
 
 /**
- * 「デプロイの設定」 on the deploy tab (ARCHITECTURE 9.1): whether pushes
+ * 「デプロイの設定」 on the settings tab (ARCHITECTURE 9.1): whether pushes
  * deploy by themselves (5.2), which staging app a production app promotes
  * from (9.7), whether the public service is deployed blue/green (7.2) and
- * the safeguards of a deployment (6, 7). One form with its
- * own save; the tab asks before deploying while it has unsaved changes.
+ * the safeguards of a deployment (6, 7). One form with its own save.
  */
 export default class DeploySettings extends Component<Signature> {
   @service declare api: ApiService;

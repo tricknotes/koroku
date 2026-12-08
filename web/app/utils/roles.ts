@@ -49,3 +49,11 @@ export function appRole(app: App | null | undefined): AppRole {
 export function can(app: App | null | undefined, needed: AppRole): boolean {
   return RANK[appRole(app)] >= RANK[needed];
 }
+
+/**
+ * The owner deletes apps; a review app can also be deleted with manage
+ * (ARCHITECTURE 9.9).
+ */
+export function canDeleteApp(app: App | null | undefined): boolean {
+  return can(app, 'owner') || (Boolean(app?.review) && can(app, 'manage'));
+}

@@ -120,7 +120,7 @@ export default class ReviewAppsPermission extends Component<Signature> {
           {{/if}}
         {{else}}
           <p class="review-permission-text" data-test-review-owner-needed>
-            レビューアプリを作るには、オーナーがここで許可する必要があります。
+            レビューアプリを作るには、オーナーの許可が必要です。
           </p>
         {{/if}}
         <ErrorMessage @error={{this.error}} />

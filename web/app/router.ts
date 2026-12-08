@@ -16,7 +16,13 @@ Router.map(function () {
     this.route('tasks');
     this.route('env');
     this.route('backups');
-    this.route('settings');
+    this.route('settings', function () {
+      this.route('publish');
+      this.route('deploy');
+      this.route('resources');
+      this.route('backups');
+      this.route('danger');
+    });
   });
   this.route('system', function () {
     this.route('jobs');

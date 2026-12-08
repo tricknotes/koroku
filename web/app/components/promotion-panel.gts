@@ -215,10 +215,10 @@ export default class PromotionPanel extends Component<Signature> {
           <p class="promotion-note" data-test-promotion-unpaired>
             同じリポジトリのステージングアプリを
             <LinkTo
-              @route="app.deploy"
+              @route="app.settings.deploy"
               @query={{hash section="promotion"}}
               data-test-promotion-settings
-            >下の「デプロイの設定」の「昇格元」</LinkTo>
+            >設定の「昇格元」</LinkTo>
             で選ぶと、staging で確かめたリリースをそのまま本番へ出せます。
           </p>
         {{else if (eqStatus this.promotion "unavailable")}}

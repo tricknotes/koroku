@@ -8,7 +8,6 @@ import type ApiService from 'koroku-console/services/api';
 import type PollerService from 'koroku-console/services/poller';
 import type AppContext from 'koroku-console/utils/app-context';
 import { inputValue, preventDefault } from 'koroku-console/utils/dom';
-import { fieldErrors } from 'koroku-console/utils/errors';
 import { formatDateTimeJst } from 'koroku-console/utils/format';
 import Loadable from 'koroku-console/utils/loadable';
 import { can } from 'koroku-console/utils/roles';
@@ -31,9 +30,8 @@ import Button from './button';
 import ConfirmDialog from './confirm-dialog';
 import ErrorMessage from './error-message';
 import FormField from './form-field';
-import Icon from './icon';
 import RelativeTime from './relative-time';
-import RoleNote from './role-note';
+import SettingsLink from './settings-link';
 import StatusIndicator from './status-indicator';
 
 /** The state is followed while the preparation runs. */
@@ -76,9 +74,9 @@ interface Signature {
 }
 
 /**
- * Point-in-time recovery of a PostgreSQL service (ARCHITECTURE 10.9): the
- * service whose WAL is archived, where the preparation stands, and how far
- * back the database can go.
+ * Point-in-time recovery of a PostgreSQL service (ARCHITECTURE 10.9): where
+ * the preparation stands, how far back the database can go, and restoring
+ * it. The service is chosen on the backup settings page.
  */
 export default class PitrPanel extends Component<Signature> {
   @service declare api: ApiService;
@@ -96,16 +94,8 @@ export default class PitrPanel extends Component<Signature> {
   @tracked startError: unknown = null;
   @tracked openId: number | null = null;
 
-  @tracked serviceName: string;
-  @tracked confirming = false;
-  @tracked saving = false;
-  @tracked saved = false;
-  @tracked saveError: unknown = null;
-  @tracked errors: Record<string, string> = {};
-
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
-    this.serviceName = this.app.pitr_service ?? '';
     if (!this.available) return;
     void this.status.load();
     void this.restores.load();
@@ -131,14 +121,6 @@ export default class PitrPanel extends Component<Signature> {
 
   get saved_service(): string {
     return this.app.pitr_service ?? '';
-  }
-
-  get changed(): boolean {
-    return this.serviceName.trim() !== this.saved_service;
-  }
-
-  get turningOff(): boolean {
-    return this.serviceName.trim() === '' && this.saved_service !== '';
   }
 
   private async follow(): Promise<void> {
@@ -216,49 +198,6 @@ export default class PitrPanel extends Component<Signature> {
     await this.args.model.reload();
   };
 
-  setService = (event: Event) => {
-    this.serviceName = inputValue(event);
-    this.saved = false;
-  };
-
-  /** A production app is asked first: its database restarts. */
-  requestSave = () => {
-    this.saveError = null;
-    if (!this.changed) {
-      this.saved = true;
-      return;
-    }
-    if (this.args.model.isProduction) {
-      this.confirming = true;
-      return;
-    }
-    void this.save();
-  };
-
-  cancel = () => {
-    this.confirming = false;
-  };
-
-  save = async () => {
-    this.saving = true;
-    this.errors = {};
-    try {
-      const app = await this.api.updateApp(this.slug, {
-        pitr_service: this.serviceName.trim(),
-      });
-      this.args.model.set(app);
-      this.serviceName = app.pitr_service ?? '';
-      this.saved = true;
-    } catch (error) {
-      this.saveError = error;
-      this.errors = fieldErrors(error);
-    } finally {
-      this.saving = false;
-      this.confirming = false;
-    }
-    await this.status.load({ quiet: true });
-  };
-
   <template>
     {{#if this.available}}
       <section class="pane pitr" aria-labelledby="pitr-title" data-test-pitr>
@@ -267,6 +206,13 @@ export default class PitrPanel extends Component<Signature> {
             class="pane-title"
             id="pitr-title"
           >時点指定の復旧（PostgreSQL）</h2>
+          <div class="tab-section-actions">
+            <SettingsLink
+              @app={{this.app}}
+              @route="app.settings.backups"
+              @section="pitr"
+            />
+          </div>
         </div>
         <p class="backup-note">
           PostgreSQL の WAL を退避して、DB を過去 7
@@ -277,6 +223,12 @@ export default class PitrPanel extends Component<Signature> {
         {{#if this.status.value}}
           <div class="box pitr-status" data-test-pitr-status>
             <dl class="facts">
+              <div class="fact">
+                <dt>サービス</dt>
+                <dd class="mono" data-test-pitr-service>
+                  {{if this.saved_service this.saved_service "—"}}
+                </dd>
+              </div>
               <div class="fact">
                 <dt>状態</dt>
                 <dd data-test-pitr-state>
@@ -446,58 +398,6 @@ export default class PitrPanel extends Component<Signature> {
           {{/if}}
         {{/if}}
 
-        {{#if this.readOnly}}
-          <RoleNote @needed="manage" @what="時点指定の復旧の設定" />
-        {{/if}}
-        <form
-          class="box pitr-settings"
-          novalidate
-          data-test-pitr-form
-          {{on "submit" (preventDefault this.requestSave)}}
-        >
-          <fieldset class="role-fieldset" disabled={{this.readOnly}}>
-            <FormField
-              @label="PostgreSQL のサービス"
-              @hint="Compose ファイルのサービス名です。空にすると使いません。設定は次のデプロイから効きます。"
-              @error={{this.errors.pitr_service}}
-              data-test-field-group="pitr_service"
-              as |field|
-            >
-              <input
-                id={{field.id}}
-                type="text"
-                spellcheck="false"
-                autocomplete="off"
-                placeholder="db"
-                value={{this.serviceName}}
-                aria-describedby={{field.describedBy}}
-                aria-invalid={{field.invalid}}
-                data-test-field="pitr_service"
-                {{on "input" this.setService}}
-              />
-            </FormField>
-            <div aria-live="polite">
-              <ErrorMessage @error={{this.saveError}} />
-            </div>
-            <div class="form-footer">
-              <Button
-                @type="submit"
-                @variant="primary"
-                @busy={{this.saving}}
-                @busyLabel="保存中…"
-                data-test-pitr-save
-              >保存</Button>
-              <p class="form-status" aria-live="polite">
-                {{#if this.saved}}
-                  <span class="form-saved" data-test-pitr-saved>
-                    <Icon @name="check" />
-                    保存しました。
-                  </span>
-                {{/if}}
-              </p>
-            </div>
-          </fieldset>
-        </form>
       </section>
 
       {{#if this.restoring}}
@@ -533,39 +433,6 @@ export default class PitrPanel extends Component<Signature> {
         </ConfirmDialog>
       {{/if}}
 
-      {{#if this.confirming}}
-        <ConfirmDialog
-          @title={{if
-            this.turningOff
-            "時点指定の復旧をやめますか？"
-            "時点指定の復旧を使いますか？"
-          }}
-          @confirmLabel={{if this.turningOff "やめる" "使う"}}
-          @busy={{this.saving}}
-          @onConfirm={{this.save}}
-          @onCancel={{this.cancel}}
-        >
-          {{#if this.turningOff}}
-            <p>
-              本番アプリ
-              <strong>{{this.slug}}</strong>
-              の
-              <strong>{{this.saved_service}}</strong>
-              の WAL の退避をやめます。設定を戻すため、DB をすぐに 1
-              回再起動し、数秒止まります。退避済みのバックアップは、期限まで残ります。
-            </p>
-          {{else}}
-            <p>
-              本番アプリ
-              <strong>{{this.slug}}</strong>
-              の
-              <strong>{{this.serviceName}}</strong>
-              の WAL を退避します。次のデプロイの後に、DB の設定を書いて 1
-              回再起動するので、DB が数秒止まります。
-            </p>
-          {{/if}}
-        </ConfirmDialog>
-      {{/if}}
     {{/if}}
   </template>
 }

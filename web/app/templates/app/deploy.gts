@@ -10,7 +10,6 @@ import Badge from 'koroku-console/components/badge';
 import Banner from 'koroku-console/components/banner';
 import Button from 'koroku-console/components/button';
 import ConfirmDialog from 'koroku-console/components/confirm-dialog';
-import DeploySettings from 'koroku-console/components/deploy-settings';
 import DeploymentDetail from 'koroku-console/components/deployment-detail';
 import EnvRequirementsWarning from 'koroku-console/components/env-requirements-warning';
 import EnvironmentBadge from 'koroku-console/components/environment-badge';
@@ -20,12 +19,12 @@ import PromotionPanel from 'koroku-console/components/promotion-panel';
 import Icon from 'koroku-console/components/icon';
 import RelativeTime from 'koroku-console/components/relative-time';
 import RoleNote from 'koroku-console/components/role-note';
+import SettingsSummary from 'koroku-console/components/settings-summary';
 import RowList from 'koroku-console/components/row-list';
 import StatusIndicator from 'koroku-console/components/status-indicator';
 import focusSection from 'koroku-console/modifiers/focus-section';
 import scrollIntoViewWhen from 'koroku-console/modifiers/scroll-into-view-when';
 import ReviewAppsPanel from 'koroku-console/components/review-apps-panel';
-import ReviewAppsPermission from 'koroku-console/components/review-apps-permission';
 import { hasReviewTab } from 'koroku-console/utils/review';
 import type ApiService from 'koroku-console/services/api';
 import type PollerService from 'koroku-console/services/poller';
@@ -47,9 +46,6 @@ import {
   memoryShortageDetail,
 } from 'koroku-console/utils/blue-green';
 import Loadable from 'koroku-console/utils/loadable';
-import SettingsEditor, {
-  DEPLOY_SETTINGS_FIELDS,
-} from 'koroku-console/utils/settings-editor';
 import { can } from 'koroku-console/utils/roles';
 import {
   repositoryMismatch,
@@ -214,18 +210,8 @@ export default class AppDeployTemplate extends Component<Signature> {
   /** Why the rollback in the dialog did not start. */
   @tracked rollbackError: unknown = null;
 
-  /** 「デプロイの設定」, saved on its own (ARCHITECTURE 9.1). */
-  settingsEditor: SettingsEditor;
-  /** A deployment held back because the deploy settings are unsaved. */
-  @tracked unsavedTarget: DeployTarget | null = null;
-
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
-    this.settingsEditor = new SettingsEditor(
-      this.api,
-      args.model,
-      DEPLOY_SETTINGS_FIELDS,
-    );
     this.branch = this.app.default_branch;
     this.manualRef = this.app.default_branch;
 
@@ -261,6 +247,21 @@ export default class AppDeployTemplate extends Component<Signature> {
    * The review apps of pull requests, under the history (ARCHITECTURE
    * 9.9): apps they can be made from, and apps that still have some.
    */
+  /** Automatic deployment (ARCHITECTURE 5.2), as the summary says it. */
+  get autoDeployText(): string {
+    if (!this.app.auto_deploy) return '使わない';
+    const branch = this.app.auto_deploy_branch || this.app.default_branch;
+    const workflow = this.app.auto_deploy_workflow;
+    return workflow
+      ? `${branch} への push（${workflow} の成功を待つ）`
+      : `${branch} への push`;
+  }
+
+  /** A production app can promote from a staging app (ARCHITECTURE 9.7). */
+  get showsPromotionSource(): boolean {
+    return this.args.model.isProduction || Boolean(this.app.promote_from);
+  }
+
   get showsReviewApps(): boolean {
     return hasReviewTab(this.app);
   }
@@ -492,36 +493,12 @@ export default class AppDeployTemplate extends Component<Signature> {
     });
   };
 
-  /**
-   * A deployment uses the saved settings: with unsaved deploy settings it
-   * asks first (ARCHITECTURE 9.1). Production apps then go through the
-   * confirmation dialog.
-   */
+  /** Production apps go through the confirmation dialog first. */
   private requestDeploy(target: DeployTarget): void {
     this.error = null;
     if (!target.ref && !target.sha) return;
-    if (this.settingsEditor.dirty) {
-      this.unsavedTarget = target;
-      return;
-    }
     this.proceed(target);
   }
-
-  saveAndDeploy = async () => {
-    const target = this.unsavedTarget;
-    this.unsavedTarget = null;
-    if (target && (await this.settingsEditor.save())) this.proceed(target);
-  };
-
-  deployWithoutSaving = () => {
-    const target = this.unsavedTarget;
-    this.unsavedTarget = null;
-    if (target) this.proceed(target);
-  };
-
-  cancelUnsaved = () => {
-    this.unsavedTarget = null;
-  };
 
   private proceed(target: DeployTarget): void {
     if (this.args.model.isProduction) {
@@ -1093,30 +1070,42 @@ export default class AppDeployTemplate extends Component<Signature> {
           @onCreated={{@model.reload}}
           {{focusSection this.focusReviewApps}}
         />
-        <ReviewAppsPermission @context={{@model}} />
       </div>
     {{/if}}
 
-    <DeploySettings
-      @editor={{this.settingsEditor}}
-      @section={{@controller.section}}
-    />
-
-    {{#if this.unsavedTarget}}
-      <ConfirmDialog
-        @title="保存していない変更があります"
-        @confirmLabel="保存してデプロイ"
-        @altLabel="保存せずにデプロイ"
-        @busy={{this.settingsEditor.saving}}
-        @onConfirm={{this.saveAndDeploy}}
-        @onAlt={{this.deployWithoutSaving}}
-        @onCancel={{this.cancelUnsaved}}
-      >
-        <p data-test-unsaved-dialog>
-          デプロイの設定に保存していない変更があります。デプロイは保存済みの設定で行われます。保存してからデプロイしますか？保存せずにデプロイしても、変更は欄に残ります。
-        </p>
-      </ConfirmDialog>
-    {{/if}}
+    <SettingsSummary
+      @app={{this.app}}
+      @title="デプロイの設定"
+      @route="app.settings.deploy"
+      data-test-deploy-settings-summary
+    >
+      <dt>自動デプロイ</dt>
+      <dd data-test-summary-auto-deploy>{{this.autoDeployText}}</dd>
+      {{#if this.showsPromotionSource}}
+        <dt>昇格元</dt>
+        <dd data-test-summary-promote-from>
+          {{#if this.app.promote_from}}
+            <span class="mono">{{this.app.promote_from}}</span>
+          {{else}}
+            なし
+          {{/if}}
+        </dd>
+      {{/if}}
+      <dt>無停止デプロイ</dt>
+      <dd data-test-summary-blue-green>
+        {{if this.app.blue_green "使う" "使わない"}}
+      </dd>
+      <dt>ポリシー検査</dt>
+      <dd data-test-summary-relax-policy>
+        {{if this.app.relax_policy "緩めている" "通常"}}
+      </dd>
+      {{#if this.showsReviewApps}}
+        <dt>レビューアプリ</dt>
+        <dd data-test-summary-review-apps>
+          {{if this.app.review_apps_allowed "許可している" "許可していない"}}
+        </dd>
+      {{/if}}
+    </SettingsSummary>
 
     {{#if this.pending}}
       <ConfirmDialog

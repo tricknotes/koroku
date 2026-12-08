@@ -124,7 +124,7 @@ sudo ./deploy/provision.sh ./koroku
 | GitHub App の client secret | `/etc/koroku/config.toml`（0600） | 同上 |
 | オブジェクトストレージの Access Key ID / Secret Access Key | `/etc/koroku/config.toml`（0600） | バケット限定のアクセスキーを発行して書く。このキーだけで、退避した全アプリのログ（`logs/`。暗号化していない）を読める。バックアップ（`restic/`）を読むには restic のパスワードも要る |
 | restic のリポジトリパスワード | `/etc/koroku/restic.key`（0600） | 自分で決めて置く。失うとバックアップを復元できない |
-| private なイメージのレジストリ認証（アプリごと。推奨） | `koroku.db` に暗号化して保存。使うときに `/var/lib/koroku/apps/<slug>/docker/config.json`（0600）へ書き出す | 管理 UI のアプリの設定タブ「コンテナレジストリの認証」で入れる（管理以上のロールと再ログインが要る）。そのアプリのビルド・pull・起動にだけ使われ、ほかのアプリには見えない（ARCHITECTURE 6.1） |
+| private なイメージのレジストリ認証（アプリごと。推奨） | `koroku.db` に暗号化して保存。使うときに `/var/lib/koroku/apps/<slug>/docker/config.json`（0600）へ書き出す | 管理 UI のアプリの設定タブの一般のページの「コンテナレジストリの認証」で入れる（管理以上のロールと再ログインが要る）。そのアプリのビルド・pull・起動にだけ使われ、ほかのアプリには見えない（ARCHITECTURE 6.1） |
 | private なイメージのレジストリ認証（ホスト全体） | `/root/.docker/config.json` | VPS 上で `sudo docker login ghcr.io`。`koroku` は root で動くので、`sudo` を付けずに自分のユーザーでログインしても使われない。アプリごとの認証を設定していない全アプリが共有するので、メンバーにアプリを任せるときはアプリごとの認証を使う |
 | TLS 証明書と ACME アカウント | `/var/lib/caddy`（Caddy が管理） | 自動。バックアップ対象外で、失っても再発行される |
 
@@ -292,7 +292,7 @@ sudo koroku run blog db psql -U postgres app < dump.sql   # 端末でない入�
 
 ### 10.2 アクセスがない間の休止
 
-アプリのリソースタブで「アクセスがない間は止める」を有効にしたアプリは、決めた時間 Caddy を通るリクエストがなければ koroku がコンテナを止め、次のリクエストで起こす（ARCHITECTURE 8.4）。
+アプリの設定タブのリソースのページで「アクセスがない間は止める」を有効にしたアプリは、決めた時間 Caddy を通るリクエストがなければ koroku がコンテナを止め、次のリクエストで起こす（ARCHITECTURE 8.4）。
 
 - アクセスは Caddy のアプリ別のアクセスログ（`[caddy] access_log_dir`、既定 `/var/log/caddy/apps`）から数える。このディレクトリがない設定（`access_log_dir = ""` か Caddy を使わない）では有効にできない。
 - 休止中のアプリのコンテナは `docker ps -a` に `Exited` として残る。手で `docker compose start` や `docker start` で起動しないで、管理 UI のアプリのヘッダーの「起こす」か、アプリの URL を開く（koroku の DB が休止中のままだと、Caddy は起こす経路のままになる。起こす処理は動いているコンテナを見つけると、そのまま休止を解く）。
@@ -315,7 +315,7 @@ sudo koroku run blog db psql -U postgres app < dump.sql   # 端末でない入�
 
 staging アプリの pull request ごとのレビューアプリ（ARCHITECTURE 9.9、作る手順は [USAGE.md](USAGE.md)）は、アプリが増える機能なので、ホストの資源を見ながら使う。
 
-- 数の上限も期限もない。pull request が閉じても消えないので、アプリ一覧（親の下に字下げして並ぶ）や親の概要タブで「マージ済み」「クローズ」のものを見つけて、設定タブから削除する。削除すると volume も消える。
+- 数の上限も期限もない。pull request が閉じても消えないので、アプリ一覧（親の下に字下げして並ぶ）や親の概要タブで「マージ済み」「クローズ」のものを見つけて、設定タブの危険な操作のページから削除する。削除すると volume も消える。
 - 既定でアクセスがない間は休止するので、開いていないレビューアプリはメモリを使わない。ディスク（イメージとリリース、volume）は消すまで残る。
 - レビューアプリは日次のバックアップに入らない。レビューアプリが残っている親アプリは削除できない。
 - ホスト全損から戻すとき（11 章）、レビューアプリは作り直すほうが早い（再デプロイすれば動き、データは親からコピーし直せる）。
@@ -324,7 +324,7 @@ staging アプリの pull request ごとのレビューアプリ（ARCHITECTURE 
 
 ### 10.5 削除したアプリが残すもの
 
-アプリの削除（管理 UI の設定タブ）が消すのは、コンテナ、選べば volume、イメージ、`koroku.db` の行、`/var/lib/koroku/apps/<slug>`。ログとバックアップは残る（ARCHITECTURE 10 章の「起動制御と削除」）。
+アプリの削除（管理 UI の設定タブの危険な操作のページ）が消すのは、コンテナ、選べば volume、イメージ、`koroku.db` の行、`/var/lib/koroku/apps/<slug>`。ログとバックアップは残る（ARCHITECTURE 10 章の「起動制御と削除」）。
 
 | 残るもの | 場所 | 消えるとき |
 | --- | --- | --- |
@@ -360,7 +360,7 @@ staging アプリの pull request ごとのレビューアプリ（ARCHITECTURE 
      --entrypoint sh postgres:<版> -c 'set -e; find "$1" -mindepth 1 -delete; cp -a /koroku/trash/. "$1"/' sh <データディレクトリ>
    ```
 
-3. 管理画面でアプリを起動する。戻した時点より後に書かれた WAL は、新しい時系列のものなので使われない。時点指定の復旧の欄の「戻せる期間」は、次のベースバックアップ（日次の実行か次のデプロイの後）から数え直しになる。
+3. 管理画面でアプリを起動する。戻した時点より後に書かれた WAL は、新しい時系列のものなので使われない。バックアップタブの時点指定の復旧の「戻せる期間」は、次のベースバックアップ（日次の実行か次のデプロイの後）から数え直しになる。
 
 ## 11. ホスト全損からの復旧
 

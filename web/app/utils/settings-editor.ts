@@ -9,16 +9,19 @@ import type { App, AppPatch } from 'koroku-console/utils/types';
 export type SettingsConfirmation =
   'protection' | 'auto-deploy' | 'idle-sleep' | 'blue-green';
 
-/** The fields each tab edits (ARCHITECTURE 9.1). */
-export const SETTINGS_TAB_FIELDS: (keyof AppPatch)[] = [
+/** The fields each settings page saves together (ARCHITECTURE 9.1). */
+export const GENERAL_SETTINGS_FIELDS: (keyof AppPatch)[] = [
   'default_branch',
   'compose_path',
   'compose_source',
   'compose_content',
+  'environment',
+];
+
+export const PUBLISH_SETTINGS_FIELDS: (keyof AppPatch)[] = [
   'web_service',
   'web_port',
   'healthcheck_path',
-  'environment',
   'access_protection',
   'protection_exempt_paths',
 ];
@@ -44,10 +47,11 @@ export const ENV_SOURCE_FIELDS: (keyof AppPatch)[] = [
 ];
 
 /**
- * The edit state of one tab's settings: a `SettingsForm` of the app, saved
- * with only the fields of that tab (ARCHITECTURE 9.1). Every tab goes
- * through the same checks and the same confirmations for production apps,
- * so moving a setting between tabs does not change how it is saved.
+ * The edit state of one group of settings: a `SettingsForm` of the app,
+ * saved with only the fields of that group (ARCHITECTURE 9.1). Every group
+ * goes through the same checks and the same confirmations for production
+ * apps, so moving a setting between groups does not change how it is
+ * saved.
  */
 export default class SettingsEditor {
   @tracked form: SettingsForm;
@@ -78,7 +82,7 @@ export default class SettingsEditor {
     return this.context.app;
   }
 
-  /** What saving would send: the changed fields of this tab only. */
+  /** What saving would send: the changed fields of this group only. */
   get patch(): AppPatch {
     const all = this.form.patch(this.app);
     const patch: AppPatch = {};
@@ -99,7 +103,7 @@ export default class SettingsEditor {
     return this.pending?.ask[0] ?? null;
   }
 
-  /** Errors the server reported for fields this tab does not show. */
+  /** Errors the server reported for fields this group does not show. */
   otherErrors(known: Set<string>): string[] {
     return Object.entries(this.errors)
       .filter(([name]) => !known.has(name))
@@ -121,7 +125,7 @@ export default class SettingsEditor {
   };
 
   /**
-   * Checks and saves the tab's changes, asking first where a production app
+   * Checks and saves the changes of the group, asking first where a production app
    * needs it. Resolves true once they are saved (or there was nothing to
    * save), false when a check failed, the save failed or it was cancelled.
    */

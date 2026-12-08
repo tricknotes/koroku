@@ -2,7 +2,7 @@ import Component from '@glimmer/component';
 import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
 import { on } from '@ember/modifier';
-import { eq, fn } from '@ember/helper';
+import { fn } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import type Owner from '@ember/owner';
 import AsyncView from 'koroku-console/components/async-view';
@@ -16,10 +16,8 @@ import PitrPanel from 'koroku-console/components/pitr-panel';
 import CopyButton from 'koroku-console/components/copy-button';
 import EmptyState from 'koroku-console/components/empty-state';
 import ErrorMessage from 'koroku-console/components/error-message';
-import FormField from 'koroku-console/components/form-field';
-import Icon from 'koroku-console/components/icon';
 import RelativeTime from 'koroku-console/components/relative-time';
-import RoleNote from 'koroku-console/components/role-note';
+import SettingsSummary from 'koroku-console/components/settings-summary';
 import RowList from 'koroku-console/components/row-list';
 import StatusIndicator from 'koroku-console/components/status-indicator';
 import TimeUntil from 'koroku-console/components/time-until';
@@ -27,36 +25,18 @@ import type ApiService from 'koroku-console/services/api';
 import type PollerService from 'koroku-console/services/poller';
 import type SessionService from 'koroku-console/services/session';
 import type AppContext from 'koroku-console/utils/app-context';
-import BackupForm, {
-  DUMP_INTERVALS,
-  parseList,
-  volumeChoices,
-  type VolumeChoice,
-} from 'koroku-console/utils/backup-form';
+import { DUMP_INTERVALS } from 'koroku-console/utils/backup-form';
 import {
   appBackupHealth,
   targetLabel,
 } from 'koroku-console/utils/backup-status';
-import {
-  canRestoreDump,
-  findPreset,
-  HOOK_PRESETS,
-} from 'koroku-console/utils/db-copy';
-import {
-  inputChecked,
-  inputValue,
-  preventDefault,
-  setChecked,
-  setValue,
-} from 'koroku-console/utils/dom';
-import { fieldErrors } from 'koroku-console/utils/errors';
+import { canRestoreDump } from 'koroku-console/utils/db-copy';
 import { formatBytes, formatDateTimeJst } from 'koroku-console/utils/format';
 import Loadable from 'koroku-console/utils/loadable';
 import { can } from 'koroku-console/utils/roles';
 import { BACKUP_TRIGGER_LABELS } from 'koroku-console/utils/status';
 import type {
   App,
-  AppVolume,
   AppBackupStatus,
   BackupOverview,
   BackupRun,
@@ -129,8 +109,6 @@ export default class AppBackupsTemplate extends Component<Signature> {
     this.api.getAppBackupStatus(this.slug),
   );
   snapshots = new Loadable<Snapshot[]>(() => this.api.listSnapshots(this.slug));
-  /** The app's named volumes; the settings offer them as checkboxes. */
-  volumeList = new Loadable<AppVolume[]>(() => this.api.listVolumes(this.slug));
 
   @tracked starting = false;
   @tracked runError: unknown = null;
@@ -143,19 +121,8 @@ export default class AppBackupsTemplate extends Component<Signature> {
   @tracked restored: Snapshot | null = null;
   @tracked restoreError: unknown = null;
 
-  @tracked form: BackupForm;
-  /** Volume names typed in by hand, so they stay listed until saved. */
-  @tracked addedVolumes: string[] = [];
-  @tracked volumeName = '';
-  @tracked saving = false;
-  @tracked saved = false;
-  @tracked nothingToSave = false;
-  @tracked saveError: unknown = null;
-  @tracked errors: Record<string, string> = {};
-
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
-    this.form = new BackupForm(this.app);
     void this.load();
     this.poller.every(this, RUNNING_INTERVAL, () => this.followRun());
     this.poller.every(this, IDLE_INTERVAL, () => this.refreshOverview());
@@ -202,38 +169,6 @@ export default class AppBackupsTemplate extends Component<Signature> {
     return this.snapshots.loaded && this.snapshots.value?.length === 0;
   }
 
-  /** The first answer about the volumes is still on its way. */
-  get volumesLoading(): boolean {
-    return !this.volumeList.loaded && !this.volumeList.error;
-  }
-
-  /**
-   * The volume list could not be read. A backend that does not have the
-   * endpoint is not a failure to report: the tab then works as it did
-   * before the list existed.
-   */
-  get volumesFailed(): boolean {
-    return Boolean(this.volumeList.error) && !this.volumeList.unavailable;
-  }
-
-  /** The volume list is on screen (and not what stands in for it). */
-  get volumesListed(): boolean {
-    return this.volumeList.loaded && !this.volumeList.error;
-  }
-
-  /**
-   * The app's named volumes with what the form says about each. Without
-   * the volume list, the volumes that have a snapshot stand in for it.
-   */
-  get volumes(): VolumeChoice[] {
-    return volumeChoices({
-      listed: this.volumesListed ? this.volumeList.value : null,
-      snapshots: this.snapshots.value ?? [],
-      excluded: this.form.excluded,
-      also: [...(this.app.backup_exclude_volumes ?? []), ...this.addedVolumes],
-    });
-  }
-
   /** Whether this dump can be loaded back into the app from here. */
   canRestore = (snapshot: Snapshot): boolean =>
     canRestoreDump(this.app, snapshot);
@@ -246,6 +181,14 @@ export default class AppBackupsTemplate extends Component<Signature> {
         (target) => target.kind === 'dump',
       ) ?? null
     );
+  }
+
+  /** `すべて`, or how many volumes are left out. */
+  get volumeSummary(): string {
+    const excluded = this.app.backup_exclude_volumes ?? [];
+    return excluded.length === 0
+      ? 'すべての named volume'
+      : `${excluded.join('、')} を除くすべて`;
   }
 
   get intervalText(): string {
@@ -261,18 +204,6 @@ export default class AppBackupsTemplate extends Component<Signature> {
     return `docker compose -p koroku-${this.slug} exec -T ${service} psql -U postgres app < dump.sql`;
   }
 
-  get otherErrors(): string[] {
-    const known = new Set([
-      'backup_exclude_volumes',
-      'dump_hook_service',
-      'dump_hook_command',
-      'dump_interval_hours',
-    ]);
-    return Object.entries(this.errors)
-      .filter(([name]) => !known.has(name))
-      .map(([name, reason]) => `${name}: ${reason}`);
-  }
-
   /**
    * The overview first: without backups there are no snapshots to ask for
    * and no settings to show the volumes in.
@@ -280,11 +211,7 @@ export default class AppBackupsTemplate extends Component<Signature> {
   private async load(): Promise<void> {
     await this.overview.load();
     if (!this.overview.value?.configured) return;
-    await Promise.all([
-      this.status.load(),
-      this.snapshots.load(),
-      this.volumeList.load(),
-    ]);
+    await Promise.all([this.status.load(), this.snapshots.load()]);
   }
 
   /** What a finished run may have changed: snapshots, and volumes it saw. */
@@ -292,7 +219,6 @@ export default class AppBackupsTemplate extends Component<Signature> {
     await Promise.all([
       this.status.load({ quiet: true }),
       this.snapshots.load({ quiet: true }),
-      this.volumeList.load({ quiet: true }),
     ]);
   }
 
@@ -357,11 +283,6 @@ export default class AppBackupsTemplate extends Component<Signature> {
     this.dumpToRestore = null;
   };
 
-  chooseInterval = (event: Event) => {
-    this.form.dumpIntervalHours = Number(inputValue(event));
-    this.touch();
-  };
-
   confirmRestore = async () => {
     const snapshot = this.restoring;
     if (!snapshot) return;
@@ -377,80 +298,6 @@ export default class AppBackupsTemplate extends Component<Signature> {
     }
     // The restore stops and starts the app.
     await this.args.model.reload();
-  };
-
-  toggleVolume = (name: string, event: Event) => {
-    this.form.setIncluded(name, inputChecked(event));
-    this.touch();
-  };
-
-  setVolumeName = (event: Event) => {
-    this.volumeName = inputValue(event);
-  };
-
-  /** Takes the typed names out of the backup. */
-  excludeTyped = () => {
-    const names = parseList(this.volumeName);
-    if (names.length === 0) return;
-    this.addedVolumes = [...new Set([...this.addedVolumes, ...names])];
-    for (const name of names) this.form.setIncluded(name, false);
-    this.volumeName = '';
-    this.touch();
-  };
-
-  /** Enter in the name field adds the name instead of saving the form. */
-  excludeOnEnter = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    this.excludeTyped();
-  };
-
-  touch = () => {
-    this.saved = false;
-    this.nothingToSave = false;
-  };
-
-  /** Fills the dump hook from a preset; the choice itself is not kept. */
-  applyDumpPreset = (event: Event) => {
-    const preset = findPreset(inputValue(event));
-    if (preset) {
-      this.form.dumpHookService = preset.service;
-      this.form.dumpHookCommand = preset.dump;
-    }
-    (event.target as HTMLSelectElement).value = '';
-    this.touch();
-  };
-
-  save = async () => {
-    this.saved = false;
-    this.nothingToSave = false;
-    this.saveError = null;
-    this.errors = this.form.validate();
-    if (Object.keys(this.errors).length > 0) return;
-
-    const patch = this.form.patch(this.app);
-    if (Object.keys(patch).length === 0) {
-      this.nothingToSave = true;
-      return;
-    }
-
-    this.saving = true;
-    try {
-      const app = await this.api.updateApp(this.slug, patch);
-      this.args.model.set(app);
-      this.form = new BackupForm(app);
-      // What was typed in is saved now, or was put back in and is gone.
-      this.addedVolumes = [];
-      this.saved = true;
-    } catch (error) {
-      this.saveError = error;
-      this.errors = fieldErrors(error);
-    } finally {
-      this.saving = false;
-    }
-    // The list follows the saved exclusions: a name that matches no volume
-    // is only listed while it is excluded.
-    if (this.saved) await this.volumeList.load({ quiet: true });
   };
 
   <template>
@@ -761,320 +608,33 @@ export default class AppBackupsTemplate extends Component<Signature> {
           </AsyncView>
         </section>
 
-        <section class="pane" aria-labelledby="backup-settings-title">
-          <div class="pane-header">
-            <h2 class="pane-title" id="backup-settings-title">
-              バックアップの設定
-            </h2>
-          </div>
-
-          {{#if this.form.available}}
-            {{#if this.readOnly}}
-              <RoleNote @needed="manage" @what="バックアップの設定の変更" />
+        <SettingsSummary
+          @app={{this.app}}
+          @title="バックアップの設定"
+          @route="app.settings.backups"
+          @section="backup"
+          data-test-backup-summary
+        >
+          <dt>対象の volume</dt>
+          <dd data-test-backup-summary-volumes>{{this.volumeSummary}}</dd>
+          <dt>ダンプフック</dt>
+          <dd data-test-backup-summary-dump>
+            {{#if this.app.dump_hook_service}}
+              <span class="mono">{{this.app.dump_hook_service}}:
+                {{this.app.dump_hook_command}}</span>
+            {{else}}
+              なし
             {{/if}}
-            <form
-              novalidate
-              data-test-backup-form
-              {{on "submit" (preventDefault this.save)}}
-              {{on "input" this.touch}}
-            >
-              <fieldset class="role-fieldset" disabled={{this.readOnly}}>
-                <div class="form-group">
-                  <div>
-                    <h3 class="form-group-title">対象の volume</h3>
-                    <p class="form-group-description">
-                      外したもの以外の named volume をすべて取ります。DB
-                      のデータはダンプフックで取ります。
-                    </p>
-                  </div>
-                  <div class="form-group-body">
-                    {{#if this.volumesLoading}}
-                      <div
-                        class="volume-loading"
-                        role="status"
-                        aria-label="volume の一覧を読み込み中"
-                        data-test-volumes-loading
-                      >
-                        {{#each SKELETON_ROWS as |n|}}
-                          <span
-                            class="skeleton"
-                            aria-hidden="true"
-                            data-skeleton={{n}}
-                          ></span>
-                        {{/each}}
-                      </div>
-                    {{else}}
-                      {{#if this.volumesFailed}}
-                        <Banner
-                          class="volume-list-error"
-                          @tone="warning"
-                          @title="volume の一覧を取得できませんでした"
-                          data-test-volumes-error
-                        >
-                          <:default>
-                            <span>{{this.volumeList.errorMessage}}</span>
-                            <span class="banner-detail">
-                              スナップショットのある volume と、対象から外した
-                              volume だけを表示しています。
-                            </span>
-                          </:default>
-                          <:actions>
-                            <Button
-                              @size="small"
-                              @busy={{this.volumeList.loading}}
-                              data-test-volumes-retry
-                              {{on "click" this.volumeList.reload}}
-                            >再読み込み</Button>
-                          </:actions>
-                        </Banner>
-                      {{/if}}
-                      {{#if this.volumes.length}}
-                        <fieldset class="option-group" data-test-volumes>
-                          <legend>バックアップする volume</legend>
-                          {{#each this.volumes key="name" as |volume|}}
-                            <label
-                              class="option"
-                              data-test-volume={{volume.name}}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={{volume.included}}
-                                data-test-volume-include
-                                {{on
-                                  "change"
-                                  (fn this.toggleVolume volume.name)
-                                }}
-                              />
-                              <span class="option-body">
-                                <span
-                                  class="option-label"
-                                >{{volume.name}}</span>
-                                <span class="option-hint" data-test-volume-hint>
-                                  {{#if volume.missing}}
-                                    {{#if volume.included}}
-                                      この名前の volume
-                                      は、いまはありません。作られたらバックアップします
-                                    {{else}}
-                                      バックアップしません（この名前の volume
-                                      は、いまはありません）
-                                    {{/if}}
-                                  {{else if volume.included}}
-                                    {{#if volume.latest}}
-                                      最終取得
-                                      <RelativeTime @time={{volume.latest}} />
-                                    {{else}}
-                                      次回のバックアップから取ります
-                                    {{/if}}
-                                  {{else}}
-                                    バックアップしません
-                                  {{/if}}
-                                </span>
-                              </span>
-                            </label>
-                          {{/each}}
-                        </fieldset>
-                      {{else if this.volumesListed}}
-                        <p class="muted" data-test-no-volumes>
-                          このアプリには named volume がありません。Compose
-                          ファイルに named volume
-                          があれば、デプロイのあと、ここに並びます。
-                        </p>
-                      {{else}}
-                        <p class="muted" data-test-no-volumes>
-                          表示できる volume がありません。
-                        </p>
-                      {{/if}}
-                    {{/if}}
-
-                    <FormField
-                      @label="一覧にない volume を名前で外す"
-                      @hint="まだ作られていない volume も外しておけます。"
-                      @error={{this.errors.backup_exclude_volumes}}
-                      data-test-field-group="backup_exclude_volumes"
-                      as |field|
-                    >
-                      <div class="inline-add">
-                        <input
-                          id={{field.id}}
-                          type="text"
-                          spellcheck="false"
-                          autocomplete="off"
-                          placeholder="pgdata"
-                          value={{this.volumeName}}
-                          aria-describedby={{field.describedBy}}
-                          aria-invalid={{field.invalid}}
-                          data-test-exclude-name
-                          {{on "input" this.setVolumeName}}
-                          {{on "keydown" this.excludeOnEnter}}
-                        />
-                        <Button
-                          data-test-exclude-add
-                          {{on "click" this.excludeTyped}}
-                        >対象から外す</Button>
-                      </div>
-                    </FormField>
-                  </div>
-                </div>
-
-                <div class="form-group">
-                  <div>
-                    <h3 class="form-group-title">ダンプフック</h3>
-                    <p class="form-group-description">
-                      コマンドの標準出力をダンプとして保存します。DB
-                      のコピーのコピー元にも使います。
-                    </p>
-                  </div>
-                  <div class="form-group-body">
-                    <FormField @label="種類から入力" as |field|>
-                      <select
-                        id={{field.id}}
-                        data-test-dump-preset
-                        {{on "change" this.applyDumpPreset}}
-                      >
-                        <option value="">選択すると下の欄を埋めます</option>
-                        {{#each HOOK_PRESETS key="id" as |preset|}}
-                          <option value={{preset.id}}>{{preset.label}}</option>
-                        {{/each}}
-                      </select>
-                    </FormField>
-                    <div class="form-grid">
-                      <FormField
-                        @label="サービス"
-                        @error={{this.errors.dump_hook_service}}
-                        data-test-field-group="dump_hook_service"
-                        as |field|
-                      >
-                        <input
-                          id={{field.id}}
-                          type="text"
-                          spellcheck="false"
-                          autocomplete="off"
-                          placeholder="db"
-                          value={{this.form.dumpHookService}}
-                          aria-describedby={{field.describedBy}}
-                          aria-invalid={{field.invalid}}
-                          data-test-field="dump_hook_service"
-                          {{on "input" (setValue this.form "dumpHookService")}}
-                        />
-                      </FormField>
-                      <FormField
-                        class="field-wide"
-                        @label="コマンド"
-                        @error={{this.errors.dump_hook_command}}
-                        data-test-field-group="dump_hook_command"
-                        as |field|
-                      >
-                        <input
-                          id={{field.id}}
-                          type="text"
-                          class="mono"
-                          spellcheck="false"
-                          autocomplete="off"
-                          placeholder="pg_dump -U postgres app"
-                          value={{this.form.dumpHookCommand}}
-                          aria-describedby={{field.describedBy}}
-                          aria-invalid={{field.invalid}}
-                          data-test-field="dump_hook_command"
-                          {{on "input" (setValue this.form "dumpHookCommand")}}
-                        />
-                      </FormField>
-                    </div>
-                    {{#if this.form.intervalAvailable}}
-                      <FormField
-                        @label="ダンプの間隔"
-                        @hint="日次のバックアップ（03:00）から数えた時刻に、ダンプだけを取ります。直近 48 時間のダンプはすべて残ります。1 日より短くするなら、PostgreSQL は pg_dump -Fc -Z0（圧縮しない出力）が向いています。変わらない部分が重複として省かれ、保存先が増えにくくなります。"
-                        @error={{this.errors.dump_interval_hours}}
-                        data-test-field-group="dump_interval_hours"
-                        as |field|
-                      >
-                        <select
-                          id={{field.id}}
-                          aria-describedby={{field.describedBy}}
-                          data-test-field="dump_interval_hours"
-                          {{on "change" this.chooseInterval}}
-                        >
-                          {{#each DUMP_INTERVALS key="hours" as |choice|}}
-                            <option
-                              value={{choice.hours}}
-                              selected={{eq
-                                choice.hours
-                                this.form.dumpIntervalHours
-                              }}
-                            >{{choice.label}}</option>
-                          {{/each}}
-                        </select>
-                      </FormField>
-                    {{/if}}
-                  </div>
-                </div>
-
-                <div class="form-group">
-                  <div>
-                    <h3 class="form-group-title">デプロイの前</h3>
-                    <p class="form-group-description">
-                      失敗したらデプロイを中止します。
-                    </p>
-                  </div>
-                  <div class="form-group-body">
-                    <label class="option">
-                      <input
-                        type="checkbox"
-                        checked={{this.form.backupBeforeDeploy}}
-                        data-test-field="backup_before_deploy"
-                        {{on
-                          "change"
-                          (setChecked this.form "backupBeforeDeploy")
-                        }}
-                      />
-                      <span class="option-body">
-                        <span class="option-label">
-                          デプロイの前にバックアップを取る
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-                </div>
-
-                <div aria-live="polite">
-                  <ErrorMessage @error={{this.saveError}} />
-                  {{#if this.otherErrors.length}}
-                    <ul class="form-problems" data-test-other-errors>
-                      {{#each this.otherErrors as |line|}}
-                        <li>{{line}}</li>
-                      {{/each}}
-                    </ul>
-                  {{/if}}
-                </div>
-
-                <div class="form-footer">
-                  <Button
-                    @type="submit"
-                    @variant="primary"
-                    @busy={{this.saving}}
-                    @busyLabel="保存中…"
-                    data-test-backup-save
-                  >保存</Button>
-                  <p class="form-status" aria-live="polite">
-                    {{#if this.saved}}
-                      <span class="form-saved" data-test-backup-saved>
-                        <Icon @name="check" />
-                        保存しました。次回のバックアップから反映されます。
-                      </span>
-                    {{else if this.nothingToSave}}
-                      <span data-test-backup-unchanged>変更はありません。</span>
-                    {{else}}
-                      次回のバックアップから反映されます。
-                    {{/if}}
-                  </p>
-                </div>
-              </fieldset>
-            </form>
-          {{else}}
-            <p class="muted" data-test-backup-settings-unavailable>
-              バックアップの設定は、このサーバーではまだ利用できません。
-            </p>
+          </dd>
+          {{#if this.app.dump_hook_service}}
+            <dt>ダンプの間隔</dt>
+            <dd data-test-backup-summary-interval>{{this.intervalText}}</dd>
           {{/if}}
-        </section>
+          <dt>デプロイの前</dt>
+          <dd data-test-backup-summary-before-deploy>
+            {{if this.app.backup_before_deploy "バックアップを取る" "取らない"}}
+          </dd>
+        </SettingsSummary>
       {{else}}
         <div class="box unconfigured" data-test-backups-unconfigured>
           <p class="empty-state-title">バックアップは設定されていません</p>

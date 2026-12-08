@@ -3882,6 +3882,132 @@ SHOTS.push(
   },
 );
 
+// The settings tab, one page per concern, and the summaries the other
+// tabs show of them (ARCHITECTURE 9.1).
+const EDIT_PORT_AND_LEAVE = `(() => {
+  const field = document.querySelector('[data-test-field="web_port"]');
+  field.value = '8080';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  setTimeout(() => document.querySelector('[data-test-tab="deploy"]').click(), 300);
+})()`;
+SHOTS.push(
+  {
+    name: 'settings-general',
+    path: '/apps/blog/settings?scenario=healthy',
+    wait: '[data-test-settings-general]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-general-phone',
+    path: '/apps/blog/settings?scenario=healthy',
+    wait: '[data-test-settings-general]',
+    ...PHONE,
+  },
+  {
+    name: 'settings-publish',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: '[data-test-settings-publish]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-deploy',
+    path: '/apps/blog-staging/settings/deploy?scenario=healthy',
+    wait: '[data-test-webhook-url]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-deploy-phone',
+    path: '/apps/blog-staging/settings/deploy?scenario=healthy',
+    wait: '[data-test-webhook-url]',
+    ...PHONE,
+  },
+  {
+    name: 'settings-resources',
+    path: '/apps/blog/settings/resources?scenario=healthy',
+    wait: '[data-test-idle-sleep-group]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-backups',
+    path: '/apps/blog/settings/backups?scenario=healthy',
+    wait: '[data-test-backup-form]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-backups-staging',
+    path: '/apps/blog-staging/settings/backups?scenario=healthy',
+    wait: '[data-test-copy-settings]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-backups-phone',
+    path: '/apps/blog/settings/backups?scenario=healthy',
+    wait: '[data-test-backup-form]',
+    ...PHONE,
+  },
+  {
+    name: 'settings-backups-unconfigured',
+    path: '/apps/blog/settings/backups?scenario=unconfigured',
+    wait: '[data-test-backups-unconfigured]',
+    themes: ['light'],
+  },
+  {
+    name: 'settings-danger',
+    path: '/apps/blog/settings/danger?scenario=healthy',
+    wait: '[data-test-danger-zone]',
+  },
+  {
+    name: 'settings-unsaved',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: '[data-test-settings-publish]',
+    script: EDIT_PORT_AND_LEAVE,
+    then: '[data-test-unsaved-dialog]',
+  },
+  {
+    name: 'settings-member-view',
+    path: '/apps/shop/settings/deploy?scenario=member',
+    wait: '[data-test-deploy-settings]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-summary-deploy',
+    path: '/apps/blog/deploy?scenario=healthy',
+    wait: '[data-test-deploy-settings-summary]',
+    script: scrollTo('[data-test-deploy-settings-summary]'),
+  },
+  {
+    name: 'settings-summary-deploy-phone',
+    path: '/apps/blog/deploy?scenario=healthy',
+    wait: '[data-test-deploy-settings-summary]',
+    script: scrollTo('[data-test-deploy-settings-summary]'),
+    ...PHONE,
+    fullPage: false,
+  },
+  {
+    name: 'settings-summary-resources',
+    path: '/apps/blog/resources?scenario=healthy',
+    wait: '[data-test-resources-settings]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-summary-backups',
+    path: '/apps/blog/backups?scenario=healthy',
+    wait: '[data-test-backup-summary]',
+    fullPage: true,
+  },
+  {
+    name: 'settings-summary-backups-phone',
+    path: '/apps/blog/backups?scenario=healthy',
+    wait: '[data-test-backup-summary]',
+    ...PHONE,
+  },
+  {
+    name: 'settings-summary-env',
+    path: '/apps/blog/env?scenario=healthy',
+    wait: '[data-test-env-reqs]',
+  },
+);
+
 const only = process.argv[2] ?? '';
 const profile = await mkdtemp(join(tmpdir(), 'koroku-shots-'));
 await mkdir(OUT, { recursive: true });
