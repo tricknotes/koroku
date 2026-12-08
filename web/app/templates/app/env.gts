@@ -340,7 +340,10 @@ export default class AppEnvTemplate extends Component<Signature> {
     return this.removed.join('、');
   }
 
-  reauthenticate = () => this.session.reauthenticate();
+  /** The values come back once the login in the other window is done. */
+  reauthenticate = async () => {
+    if (await this.session.reauthenticate()) await this.list.load();
+  };
 
   /** There is a running release to deploy again. */
   get canRedeploy(): boolean {

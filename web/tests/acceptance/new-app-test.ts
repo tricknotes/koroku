@@ -14,6 +14,7 @@ import {
   type FakeCall,
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
+import { logInAgain, STALE_SESSION } from 'koroku-console/tests/helpers/reauth';
 
 function fieldError(name: string): string {
   return `[data-test-field-group="${name}"] [data-test-field-error]`;
@@ -689,13 +690,10 @@ module('Acceptance | create app', function (hooks) {
     assert.dom('[data-test-error]').doesNotExist();
   });
 
-  test('saving variables with the app asks for a recent login first', async function (assert) {
+  test('a stale login is renewed in a window, and the app is created with its variables', async function (assert) {
+    let refused = false;
     fakes.api
-      .on('GET', '/api/session', {
-        authenticated: true,
-        user: { id: 1, login: 'octo', avatar_url: '' },
-        reauth_until: '2026-01-01T00:00:00Z',
-      })
+      .on('GET', '/api/session', STALE_SESSION)
       .on('GET', '/api/repos/octo/blog/env-presets', {
         status: 'ok',
         reason: '',
@@ -713,92 +711,33 @@ module('Acceptance | create app', function (hooks) {
         ],
         skipped: [],
       })
-      .on('POST', '/api/apps', (call: FakeCall) =>
-        makeApp(call.body as { slug: string }),
-      );
-
-    await visit('/apps/new');
-
-    // Asked before anything is typed, so logging in loses nothing.
-    assert
-      .dom('[data-test-new-app-login]')
-      .includesText('先に GitHub で再ログインしてください');
-    assert.dom('[data-test-new-app-form]').doesNotExist();
-    await click('[data-test-new-app-login-button]');
-    assert.deepEqual(fakes.browser.assigned, [
-      '/auth/github/login?return_to=%2Fapps%2Fnew',
-    ]);
-
-    // Going on without it still works, and the variables say what it takes.
-    await click('[data-test-new-app-login-skip]');
-    await fillIn('[data-test-field="repo_full_name"]', 'octo/blog');
-
-    assert
-      .dom('[data-test-env-presets-reauth]')
-      .includesText('再ログインが必要です');
-    await click('[data-test-env-presets-reauth-button]');
-    assert.strictEqual(fakes.browser.assigned.length, 2);
-
-    // Without variables the app is created as before.
-    await click('[data-test-env-draft-remove]');
-    assert.dom('[data-test-env-presets-reauth]').doesNotExist();
-    await click('[data-test-submit]');
-    assert.false(
-      'env' in (fakes.api.callsTo('POST', '/api/apps')[0]?.body as object),
-    );
-  });
-
-  test('a recent login shows the form at once', async function (assert) {
-    fakes.api.on('GET', '/api/session', {
-      authenticated: true,
-      user: { id: 1, login: 'octo', avatar_url: '' },
-      reauth_until: new Date(Date.now() + 5 * 60_000).toISOString(),
-    });
-    await visit('/apps/new');
-
-    assert.dom('[data-test-new-app-login]').doesNotExist();
-    assert.dom('[data-test-new-app-form]').exists();
-  });
-
-  test('a login that runs out while typing keeps the form', async function (assert) {
-    fakes.api
-      .on('GET', '/api/session', {
-        authenticated: true,
-        user: { id: 1, login: 'octo', avatar_url: '' },
-        reauth_until: new Date(Date.now() + 5 * 60_000).toISOString(),
-      })
-      .on('GET', '/api/repos/octo/blog/env-presets', {
-        status: 'ok',
-        reason: '',
-        compose_path: '',
-        frameworks: ['node'],
-        presets: [
-          {
-            key: 'NODE_ENV',
-            value: 'production',
-            generated: false,
-            framework: 'node',
-            file: 'package.json',
-            match: '',
-          },
-        ],
-        skipped: [],
+      .on('POST', '/api/apps', (call: FakeCall) => {
+        if (!refused) {
+          refused = true;
+          throw apiError(403, 'reauth_required');
+        }
+        return makeApp(call.body as { slug: string });
       });
-    await visit('/apps/new');
-    await fillIn('[data-test-field="repo_full_name"]', 'octo/blog');
-    assert.dom('[data-test-env-presets-reauth]').doesNotExist();
 
-    const session = this.owner.lookup('service:session');
-    session.reauthUntil = Date.now() - 1;
+    // Nothing is asked before the form: a login no longer loses it.
+    await visit('/apps/new');
+    assert.dom('[data-test-new-app-form]').exists();
+    await fillIn('[data-test-field="repo_full_name"]', 'octo/blog');
     await click('[data-test-submit]');
 
-    assert.deepEqual(fakes.api.callsTo('POST', '/api/apps'), [], 'not sent');
-    assert
-      .dom('[data-test-env-presets]')
-      .includesText('再ログインの期限（10 分）が切れました');
-    assert.dom('[data-test-env-presets-reauth]').exists();
-    assert.dom('[data-test-reauth-dialog]').doesNotExist();
+    assert.dom('[data-test-reauth-dialog="ask"]').exists();
     assert.dom('[data-test-field="repo_full_name"]').hasValue('octo/blog');
+
+    await logInAgain(fakes);
+
+    const calls = fakes.api.callsTo('POST', '/api/apps');
+    assert.strictEqual(calls.length, 2, 'sent again after the login');
+    assert.deepEqual(
+      (calls[1]?.body as { env: unknown }).env,
+      [{ key: 'NODE_ENV', value: 'production' }],
+      'with the variables',
+    );
+    assert.deepEqual(fakes.browser.assigned, [], 'the page never reloaded');
   });
 
   test('nothing can be submitted before a repository is chosen', async function (assert) {

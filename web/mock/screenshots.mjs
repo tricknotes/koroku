@@ -34,6 +34,14 @@ const CREATE_TOKEN = `(() => {
   name.dispatchEvent(new Event('input', { bubbles: true }));
   document.querySelector('[data-test-dialog-confirm]').click();
 })()`;
+// Presses 「GitHub で再ログイン」 with `window.open` answering `result`:
+// `null` is what a blocked pop-up gives.
+const OPEN_LOGIN_WINDOW = (result) => `(() => {
+  window.open = () => ${result};
+  document
+    .querySelector('[data-test-dialog]:has([data-test-reauth-dialog]) [data-test-dialog-confirm]')
+    .click();
+})()`;
 
 /**
  * name, path, what to wait for, and optionally: viewport, `dark`, `keys`
@@ -193,6 +201,59 @@ const SHOTS = [
     click: '[data-test-snapshot-download]',
     ...PHONE,
     fullPage: false,
+    themes: ['light'],
+  },
+  // The login window is open (a stand-in for it, so no second page loads).
+  {
+    name: 'security-reauth-waiting',
+    path: '/apps/blog/backups?scenario=stale-login',
+    wait: '[data-test-snapshot-download]',
+    click: '[data-test-snapshot-download]',
+    script: OPEN_LOGIN_WINDOW('({})'),
+    then: '[data-test-reauth-dialog="waiting"]',
+  },
+  {
+    name: 'security-reauth-waiting-phone',
+    path: '/apps/blog/backups?scenario=stale-login',
+    wait: '[data-test-snapshot-download]',
+    click: '[data-test-snapshot-download]',
+    script: OPEN_LOGIN_WINDOW('({})'),
+    then: '[data-test-reauth-dialog="waiting"]',
+    ...PHONE,
+    fullPage: false,
+    themes: ['light'],
+  },
+  // The browser blocked the login window.
+  {
+    name: 'security-reauth-blocked',
+    path: '/apps/blog/backups?scenario=stale-login',
+    wait: '[data-test-snapshot-download]',
+    click: '[data-test-snapshot-download]',
+    script: OPEN_LOGIN_WINDOW('null'),
+    then: '[data-test-reauth-dialog="blocked"]',
+  },
+  {
+    name: 'security-reauth-blocked-phone',
+    path: '/apps/blog/backups?scenario=stale-login',
+    wait: '[data-test-snapshot-download]',
+    click: '[data-test-snapshot-download]',
+    script: OPEN_LOGIN_WINDOW('null'),
+    then: '[data-test-reauth-dialog="blocked"]',
+    ...PHONE,
+    fullPage: false,
+    themes: ['light'],
+  },
+  // What the login window shows when it cannot close itself.
+  {
+    name: 'security-reauthenticated',
+    path: '/reauthenticated?scenario=healthy',
+    wait: '[data-test-reauthenticated]',
+  },
+  {
+    name: 'security-reauthenticated-phone',
+    path: '/reauthenticated?scenario=healthy',
+    wait: '[data-test-reauthenticated]',
+    ...PHONE,
     themes: ['light'],
   },
   {
@@ -2438,6 +2499,12 @@ SHOTS.push(
     path: '/apps/new?scenario=healthy',
     wait: REPOSITORY,
     themes: ['light'],
+  },
+  // A login older than 10 minutes does not hold the form back.
+  {
+    name: 'new-app-stale-login',
+    path: '/apps/new?scenario=stale-login',
+    wait: REPOSITORY,
   },
   {
     name: 'new-app-filled',

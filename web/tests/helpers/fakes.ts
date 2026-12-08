@@ -250,6 +250,44 @@ export class FakeBrowser extends BrowserService {
     this.reloads += 1;
   }
 
+  /** URLs opened in a window of their own (the login of a re-login). */
+  opened: string[] = [];
+  /** Makes `openWindow` fail, as when the browser blocks pop-ups. */
+  popupsBlocked = false;
+  closedWindows = 0;
+  logins = 0;
+  private loginHandlers = new Set<() => void>();
+
+  override openWindow(url: string): boolean {
+    if (this.popupsBlocked) return false;
+    this.opened.push(url);
+    return true;
+  }
+
+  override closeWindow(): void {
+    this.closedWindows += 1;
+  }
+
+  override announceLogin(): void {
+    this.logins += 1;
+    this.finishLogin();
+  }
+
+  override onLogin(handler: () => void): () => void {
+    this.loginHandlers.add(handler);
+    return () => this.loginHandlers.delete(handler);
+  }
+
+  /** The login window got back from GitHub and told the other windows. */
+  finishLogin(): void {
+    for (const handler of [...this.loginHandlers]) handler();
+  }
+
+  /** Some window is waiting for a login to finish. */
+  get waitingForLogin(): boolean {
+    return this.loginHandlers.size > 0;
+  }
+
   override copy(text: string): Promise<void> {
     if (this.clipboardBlocked) {
       return Promise.reject(new Error('clipboard blocked'));

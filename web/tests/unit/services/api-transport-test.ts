@@ -11,9 +11,25 @@ interface Sent {
 
 class StubSession extends Service {
   invalidations = 0;
+  /** What reading the session again finds. */
+  authenticated = false;
+  refreshes = 0;
+  /** The answer of the re-login dialog; how often it was asked. */
+  reauthAnswer = false;
+  reauthRequests = 0;
 
   invalidate(): void {
     this.invalidations += 1;
+  }
+
+  refresh(): Promise<void> {
+    this.refreshes += 1;
+    return Promise.resolve();
+  }
+
+  requestReauth(): Promise<boolean> {
+    this.reauthRequests += 1;
+    return Promise.resolve(this.reauthAnswer);
   }
 }
 
@@ -171,6 +187,56 @@ module('Unit | Service | api (transport)', function (hooks) {
     assert.strictEqual((read as ApiError).code, 'unauthenticated');
     assert.strictEqual((change as ApiError).status, 401);
     assert.strictEqual(session.invalidations, 2);
+  });
+
+  test('a 401 while the session lives on is sent once more', async function (assert) {
+    // Another window logged in again and replaced the session cookie.
+    session.authenticated = true;
+    let refused = false;
+    respond = () => {
+      if (refused) return json(200, { slug: 'blog' });
+      refused = true;
+      return json(401, { error: { code: 'unauthenticated', message: '' } });
+    };
+
+    const app = await api.getApp('blog');
+
+    assert.strictEqual(app.slug, 'blog');
+    assert.strictEqual(sent.length, 2);
+    assert.strictEqual(session.refreshes, 1);
+    assert.strictEqual(session.invalidations, 0);
+  });
+
+  test('a stale login is asked for once, then the request goes again', async function (assert) {
+    let refusals = 1;
+    respond = () => {
+      if (refusals === 0) return new Response(null, { status: 204 });
+      refusals -= 1;
+      return json(403, { error: { code: 'reauth_required', message: '' } });
+    };
+    session.reauthAnswer = true;
+
+    await api.deleteApp('blog', { volumes: false });
+    assert.strictEqual(session.reauthRequests, 1);
+    assert.strictEqual(sent.length, 2, 'sent again after the login');
+
+    // Refused again after the login: no second dialog.
+    refusals = 2;
+    const error = await failure(api.deleteApp('blog', { volumes: false }));
+    assert.strictEqual((error as ApiError).code, 'reauth_required');
+    assert.strictEqual(session.reauthRequests, 2);
+    assert.strictEqual(sent.length, 4);
+  });
+
+  test('a declined re-login leaves the refusal to the screen', async function (assert) {
+    respond = () =>
+      json(403, { error: { code: 'reauth_required', message: '' } });
+
+    const error = await failure(api.putEnv('blog', []));
+
+    assert.strictEqual((error as ApiError).code, 'reauth_required');
+    assert.strictEqual(sent.length, 1);
+    assert.strictEqual(session.reauthRequests, 1);
   });
 
   test('other refusals leave the session alone', async function (assert) {

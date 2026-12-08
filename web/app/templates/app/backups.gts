@@ -26,6 +26,7 @@ import TimeUntil from 'koroku-console/components/time-until';
 import type ApiService from 'koroku-console/services/api';
 import type PollerService from 'koroku-console/services/poller';
 import type SessionService from 'koroku-console/services/session';
+import type BrowserService from 'koroku-console/services/browser';
 import type AppContext from 'koroku-console/utils/app-context';
 import BackupForm, {
   DUMP_INTERVALS,
@@ -122,6 +123,7 @@ export default class AppBackupsTemplate extends Component<Signature> {
   @service declare api: ApiService;
   @service declare poller: PollerService;
   @service declare session: SessionService;
+  @service declare browser: BrowserService;
 
   overview = new Loadable<BackupOverview>(() => this.api.getBackups());
   /** This app's outcome only: other apps' failures stay out of this tab. */
@@ -316,12 +318,13 @@ export default class AppBackupsTemplate extends Component<Signature> {
 
   /**
    * A download is a plain link, so a `reauth_required` answer would land in
-   * a file. Ask for the new login before leaving instead.
+   * a file. Ask for the new login first, then start the download.
    */
-  checkDownload = (event: Event) => {
+  checkDownload = async (event: Event) => {
     if (this.session.recentlyAuthenticated) return;
     event.preventDefault();
-    this.session.promptReauth();
+    const link = event.currentTarget as HTMLAnchorElement;
+    if (await this.session.requestReauth()) this.browser.assign(link.href);
   };
 
   runNow = async () => {
