@@ -297,12 +297,12 @@ const SHOTS = [
   },
   {
     name: 'member-manage-domains',
-    path: '/apps/blog-staging/settings?section=domains&scenario=member',
+    path: '/apps/blog-staging/settings/publish?section=domains&scenario=member',
     wait: '[data-test-domain-force-owner-note]',
   },
   {
     name: 'member-manage-domains-phone',
-    path: '/apps/blog-staging/settings?section=domains&scenario=member',
+    path: '/apps/blog-staging/settings/publish?section=domains&scenario=member',
     wait: '[data-test-domain-force-owner-note]',
     ...PHONE,
   },
@@ -498,7 +498,7 @@ const SHOTS = [
   },
   {
     name: 'promote-settings',
-    path: '/apps/blog/deploy?scenario=healthy',
+    path: '/apps/blog/settings/deploy?scenario=healthy',
     wait: '[data-test-field="promote_from"] option[value="blog-staging"]',
     fullPage: true,
   },
@@ -945,42 +945,42 @@ function appTabShots() {
     // Domains
     {
       name: 'domains-active',
-      path: '/apps/blog/settings?section=domains&scenario=healthy',
+      path: '/apps/blog/settings/publish?section=domains&scenario=healthy',
       wait: DOMAIN,
     },
     {
       name: 'domains-pending',
-      path: '/apps/blog/settings?section=domains&scenario=warnings',
+      path: '/apps/blog/settings/publish?section=domains&scenario=warnings',
       wait: PENDING,
     },
     {
       name: 'domains-pending-phone',
-      path: '/apps/blog/settings?section=domains&scenario=warnings',
+      path: '/apps/blog/settings/publish?section=domains&scenario=warnings',
       wait: PENDING,
       ...PHONE,
     },
     {
       name: 'domains-empty',
-      path: '/apps/notes/settings?section=domains&scenario=fresh',
+      path: '/apps/notes/settings/publish?section=domains&scenario=fresh',
       wait: '[data-test-no-domains]',
     },
     {
       name: 'domains-invalid',
-      path: '/apps/blog/settings?section=domains&scenario=healthy',
+      path: '/apps/blog/settings/publish?section=domains&scenario=healthy',
       wait: DOMAIN,
       clicks: ['[data-test-domain-add]'],
       themes: ['light'],
     },
     {
       name: 'domains-limit',
-      path: '/apps/blog/settings?section=domains&scenario=domains-full',
+      path: '/apps/blog/settings/publish?section=domains&scenario=domains-full',
       wait: DOMAIN,
       script: ADD_ONE_DOMAIN_MORE,
       then: '[data-test-domain-add-section] [data-test-error]',
     },
     {
       name: 'domains-limit-phone',
-      path: '/apps/blog/settings?section=domains&scenario=domains-full',
+      path: '/apps/blog/settings/publish?section=domains&scenario=domains-full',
       wait: DOMAIN,
       script: ADD_ONE_DOMAIN_MORE,
       then: '[data-test-domain-add-section] [data-test-error]',
@@ -989,7 +989,7 @@ function appTabShots() {
     },
     {
       name: 'domains-delete',
-      path: '/apps/blog/settings?section=domains&scenario=healthy',
+      path: '/apps/blog/settings/publish?section=domains&scenario=healthy',
       wait: DOMAIN,
       clicks: [
         '[data-test-domain="www.example.org"] [data-test-domain-delete]',
@@ -998,7 +998,7 @@ function appTabShots() {
     },
     {
       name: 'domains-error',
-      path: '/apps/blog/settings?section=domains&scenario=tab-error',
+      path: '/apps/blog/settings/publish?section=domains&scenario=tab-error',
       wait: '[data-test-error]',
       themes: ['light'],
     },
@@ -1078,7 +1078,7 @@ SHOTS.push(
   },
   {
     name: 'backups-pitr-enable-dialog',
-    path: '/apps/blog/backups?scenario=healthy',
+    path: '/apps/blog/settings/backups?scenario=healthy',
     wait: '[data-test-pitr-form]',
     script: `(() => {
       const input = document.querySelector('[data-test-field="pitr_service"]');
@@ -1121,8 +1121,8 @@ SHOTS.push(
   },
   {
     name: 'backups-dump-restore-production',
-    path: '/apps/blog/backups?scenario=healthy',
-    wait: '[data-test-restore-settings]',
+    path: '/apps/blog/settings/backups?section=load-hook&scenario=healthy',
+    wait: '[data-test-copy-settings]',
     fullPage: true,
   },
   {
@@ -1147,7 +1147,7 @@ SHOTS.push(
   // The volume list fails on its own; the rest of the tab stays usable.
   {
     name: 'backups-volumes-error',
-    path: '/apps/blog/backups?scenario=volumes-down',
+    path: '/apps/blog/settings/backups?scenario=volumes-down',
     wait: '[data-test-volumes-error]',
     fullPage: true,
     themes: ['light'],
@@ -1235,7 +1235,7 @@ SHOTS.push(
   },
   {
     name: 'dbcopy-settings-preset',
-    path: '/apps/shop-staging/backups?scenario=healthy',
+    path: '/apps/shop-staging/settings/backups?scenario=healthy',
     wait: '[data-test-load-preset]',
     script: `(() => {
       ${choose('[data-test-load-preset]', 'mysql')};
@@ -1244,7 +1244,7 @@ SHOTS.push(
   },
   {
     name: 'dbcopy-dump-preset',
-    path: '/apps/blog/backups?scenario=healthy',
+    path: '/apps/blog/settings/backups?scenario=healthy',
     wait: '[data-test-dump-preset]',
     script: scrollTo('[data-test-dump-preset]'),
     themes: ['light'],
@@ -1261,13 +1261,13 @@ const TURN_ON_AUTO_DEPLOY = `(() => {
 SHOTS.push(
   {
     name: 'autodeploy-settings',
-    path: '/apps/blog-staging/deploy?scenario=healthy',
+    path: '/apps/blog-staging/settings/deploy?scenario=healthy',
     wait: '[data-test-webhook-url]',
     script: scrollTo(AUTO_DEPLOY),
   },
   {
     name: 'autodeploy-settings-phone',
-    path: '/apps/blog-staging/deploy?scenario=healthy',
+    path: '/apps/blog-staging/settings/deploy?scenario=healthy',
     wait: '[data-test-webhook-url]',
     script: scrollTo(AUTO_DEPLOY),
     ...PHONE,
@@ -1275,20 +1275,20 @@ SHOTS.push(
   },
   {
     name: 'autodeploy-settings-off',
-    path: '/apps/blog/deploy?scenario=healthy',
+    path: '/apps/blog/settings/deploy?scenario=healthy',
     wait: AUTO_DEPLOY,
     script: scrollTo(AUTO_DEPLOY),
     themes: ['light'],
   },
   {
     name: 'autodeploy-secret-missing',
-    path: '/apps/blog-staging/deploy?scenario=webhook-unset',
+    path: '/apps/blog-staging/settings/deploy?scenario=webhook-unset',
     wait: '[data-test-webhook-secret-missing]',
     script: scrollTo(AUTO_DEPLOY),
   },
   {
     name: 'autodeploy-secret-missing-phone',
-    path: '/apps/blog-staging/deploy?scenario=webhook-unset',
+    path: '/apps/blog-staging/settings/deploy?scenario=webhook-unset',
     wait: '[data-test-webhook-secret-missing]',
     script: scrollTo(AUTO_DEPLOY),
     ...PHONE,
@@ -1297,14 +1297,14 @@ SHOTS.push(
   },
   {
     name: 'autodeploy-production-confirm',
-    path: '/apps/blog/deploy?scenario=healthy',
+    path: '/apps/blog/settings/deploy?scenario=healthy',
     wait: AUTO_DEPLOY,
     script: TURN_ON_AUTO_DEPLOY,
     then: '[data-test-auto-deploy-confirm]',
   },
   {
     name: 'autodeploy-production-confirm-phone',
-    path: '/apps/blog/deploy?scenario=healthy',
+    path: '/apps/blog/settings/deploy?scenario=healthy',
     wait: AUTO_DEPLOY,
     script: TURN_ON_AUTO_DEPLOY,
     then: '[data-test-auto-deploy-confirm]',
@@ -1316,13 +1316,13 @@ SHOTS.push(
   // production confirmation and the failed run in the activity.
   {
     name: 'autodeploy-workflow',
-    path: '/apps/blog-staging/deploy?scenario=workflow-gated',
+    path: '/apps/blog-staging/settings/deploy?scenario=workflow-gated',
     wait: '[data-test-workflow-setup]',
     script: scrollTo(AUTO_DEPLOY),
   },
   {
     name: 'autodeploy-workflow-phone',
-    path: '/apps/blog-staging/deploy?scenario=workflow-gated',
+    path: '/apps/blog-staging/settings/deploy?scenario=workflow-gated',
     wait: '[data-test-workflow-setup]',
     script: scrollTo(AUTO_DEPLOY),
     ...PHONE,
@@ -1330,7 +1330,7 @@ SHOTS.push(
   },
   {
     name: 'autodeploy-workflow-invalid',
-    path: '/apps/blog-staging/deploy?scenario=healthy',
+    path: '/apps/blog-staging/settings/deploy?scenario=healthy',
     wait: '[data-test-field="auto_deploy_workflow"]',
     script: `(() => {
       const field = document.querySelector('[data-test-field="auto_deploy_workflow"]');
@@ -1344,7 +1344,7 @@ SHOTS.push(
   },
   {
     name: 'autodeploy-workflow-production-confirm',
-    path: '/apps/blog/deploy?scenario=healthy',
+    path: '/apps/blog/settings/deploy?scenario=healthy',
     wait: AUTO_DEPLOY,
     script: `(() => {
       document.querySelector('[data-test-field="auto_deploy"]').click();
@@ -1570,7 +1570,7 @@ SHOTS.push(
   },
   {
     name: 'settings-unsaved-dialog',
-    path: '/apps/blog/settings?scenario=healthy',
+    path: '/apps/blog/settings/publish?scenario=healthy',
     wait: SETTINGS,
     script: `(() => {
       const input = document.querySelector('[data-test-field="healthcheck_path"]');
@@ -1582,7 +1582,7 @@ SHOTS.push(
   },
   {
     name: 'settings-unsaved-dialog-phone',
-    path: '/apps/blog/settings?scenario=healthy',
+    path: '/apps/blog/settings/publish?scenario=healthy',
     wait: SETTINGS,
     script: `(() => {
       const input = document.querySelector('[data-test-field="healthcheck_path"]');
@@ -1605,7 +1605,7 @@ SHOTS.push(
   },
   {
     name: 'settings-invalid',
-    path: '/apps/blog-staging/settings?scenario=healthy',
+    path: '/apps/blog-staging/settings/publish?scenario=healthy',
     wait: SETTINGS,
     script: `(() => {
       const input = document.querySelector('[data-test-field="web_port"]');
@@ -1619,14 +1619,14 @@ SHOTS.push(
   },
   {
     name: 'settings-delete-dialog',
-    path: '/apps/blog/settings?scenario=healthy',
-    wait: SETTINGS,
+    path: '/apps/blog/settings/danger?scenario=healthy',
+    wait: '[data-test-danger-zone]',
     click: '[data-test-delete]',
   },
   {
     name: 'settings-delete-dialog-phone',
-    path: '/apps/blog/settings?scenario=healthy',
-    wait: SETTINGS,
+    path: '/apps/blog/settings/danger?scenario=healthy',
+    wait: '[data-test-danger-zone]',
     click: '[data-test-delete]',
     ...PHONE,
     fullPage: false,
@@ -1998,13 +1998,13 @@ const SHOW_PROTECTION = `document.querySelector('${PROTECTION}').scrollIntoView(
 SHOTS.push(
   {
     name: 'protection-on',
-    path: '/apps/shop-staging/settings?scenario=healthy',
+    path: '/apps/shop-staging/settings/publish?scenario=healthy',
     wait: PROTECTION,
     script: SHOW_PROTECTION,
   },
   {
     name: 'protection-on-phone',
-    path: '/apps/shop-staging/settings?scenario=healthy',
+    path: '/apps/shop-staging/settings/publish?scenario=healthy',
     wait: PROTECTION,
     script: SHOW_PROTECTION,
     ...PHONE,
@@ -2012,14 +2012,14 @@ SHOTS.push(
   },
   {
     name: 'protection-off',
-    path: '/apps/blog-staging/settings?scenario=healthy',
+    path: '/apps/blog-staging/settings/publish?scenario=healthy',
     wait: PROTECTION,
     click: '[data-test-field="access_protection"]',
     script: SHOW_PROTECTION,
   },
   {
     name: 'protection-invalid',
-    path: '/apps/shop-staging/settings?scenario=healthy',
+    path: '/apps/shop-staging/settings/publish?scenario=healthy',
     wait: PROTECTION,
     script: `(() => {
       document.querySelector('[data-test-exempt-add]').click();
@@ -2037,7 +2037,7 @@ SHOTS.push(
   },
   {
     name: 'protection-production-confirm',
-    path: '/apps/blog/settings?scenario=healthy',
+    path: '/apps/blog/settings/publish?scenario=healthy',
     wait: PROTECTION,
     clicks: [
       '[data-test-field="access_protection"]',
@@ -2047,7 +2047,7 @@ SHOTS.push(
   },
   {
     name: 'protection-production-confirm-phone',
-    path: '/apps/blog/settings?scenario=healthy',
+    path: '/apps/blog/settings/publish?scenario=healthy',
     wait: PROTECTION,
     clicks: [
       '[data-test-field="access_protection"]',
@@ -2175,8 +2175,8 @@ SHOTS.push(
   },
 );
 
-// Settings in the tabs they act on, the header's actions and the system
-// screen's tabs (ARCHITECTURE 9.1).
+// The settings pages, the header's actions and the system screen's tabs
+// (ARCHITECTURE 9.1).
 const DEPLOY_SETTINGS = '[data-test-deploy-settings]';
 const IDLE_SLEEP_SECTION = '[data-test-idle-sleep-group]';
 const ENV_SOURCE = '[data-test-env-source-group]';
@@ -2187,14 +2187,14 @@ for (const [suffix, extra] of [
   SHOTS.push(
     {
       name: `menus-deploy-settings${suffix}`,
-      path: '/apps/blog/deploy?section=deploy-settings&scenario=healthy',
+      path: '/apps/blog/settings/deploy?scenario=healthy',
       wait: DEPLOY_SETTINGS,
       settle: 800,
       ...extra,
     },
     {
       name: `menus-deploy-settings-auto${suffix}`,
-      path: '/apps/blog-staging/deploy?section=auto-deploy&scenario=healthy',
+      path: '/apps/blog-staging/settings/deploy?section=auto-deploy&scenario=healthy',
       wait: DEPLOY_SETTINGS,
       clicks: [
         '[data-test-field="auto_deploy"]',
@@ -2205,22 +2205,22 @@ for (const [suffix, extra] of [
     },
     {
       name: `menus-deploy-unsaved${suffix}`,
-      path: '/apps/blog-staging/deploy?scenario=healthy',
+      path: '/apps/blog-staging/settings/deploy?scenario=healthy',
       wait: DEPLOY_SETTINGS,
-      clicks: ['[data-test-field="relax_policy"]', '[data-test-deploy-submit]'],
+      clicks: ['[data-test-field="relax_policy"]', '[data-test-header-deploy]'],
       then: '[data-test-unsaved-dialog]',
       ...extra,
     },
     {
       name: `menus-resources-idle-sleep${suffix}`,
-      path: '/apps/blog-staging/resources?section=idle-sleep&scenario=healthy',
+      path: '/apps/blog-staging/settings/resources?section=idle-sleep&scenario=healthy',
       wait: IDLE_SLEEP_SECTION,
       settle: 800,
       ...extra,
     },
     {
       name: `menus-env-source${suffix}`,
-      path: '/apps/blog/env?section=env-requirements&scenario=env-dotenv',
+      path: '/apps/blog/settings?section=env-source&scenario=env-dotenv',
       wait: ENV_SOURCE,
       settle: 800,
       ...extra,
@@ -2786,13 +2786,13 @@ SHOTS.push(
   },
   {
     name: 'reservation-settings',
-    path: '/apps/blog/resources?section=memory&scenario=healthy',
+    path: '/apps/blog/settings/resources?section=memory&scenario=healthy',
     wait: RESERVATION_SETTINGS,
     script: scrollTo(RESERVATION_SETTINGS),
   },
   {
     name: 'reservation-settings-phone',
-    path: '/apps/blog/resources?section=memory&scenario=healthy',
+    path: '/apps/blog/settings/resources?section=memory&scenario=healthy',
     wait: RESERVATION_SETTINGS,
     script: scrollTo(RESERVATION_SETTINGS),
     ...PHONE,
@@ -2800,12 +2800,12 @@ SHOTS.push(
   },
   {
     name: 'reservation-settings-staging',
-    path: '/apps/blog-staging/resources?section=memory&scenario=healthy',
+    path: '/apps/blog-staging/settings/resources?section=memory&scenario=healthy',
     wait: '[data-test-memory-limits]',
   },
   {
     name: 'reservation-settings-error',
-    path: '/apps/blog/resources?section=memory&scenario=healthy',
+    path: '/apps/blog/settings/resources?section=memory&scenario=healthy',
     wait: RESERVATION_SETTINGS,
     script: BAD_RESERVATION,
     then: '[data-test-field-group="memory-value"] [data-test-field-error]',
@@ -2841,26 +2841,26 @@ SHOTS.push(
   },
   {
     name: 'tabs-resources-memory',
-    path: '/apps/blog/resources?section=memory&scenario=healthy',
+    path: '/apps/blog/settings/resources?section=memory&scenario=healthy',
     wait: '[data-test-memory-settings]',
   },
   {
     name: 'tabs-resources-memory-phone',
-    path: '/apps/blog/resources?section=memory&scenario=healthy',
+    path: '/apps/blog/settings/resources?section=memory&scenario=healthy',
     wait: '[data-test-memory-settings]',
     ...PHONE,
     fullPage: false,
   },
   {
     name: 'tabs-resources-memory-dialog',
-    path: '/apps/blog/resources?section=memory&scenario=healthy',
+    path: '/apps/blog/settings/resources?section=memory&scenario=healthy',
     wait: '[data-test-memory-settings]',
     script: openDialog('[data-test-memory-setting-add="limit"]'),
     then: '[data-test-memory-service-input]',
   },
   {
     name: 'tabs-resources-memory-view',
-    path: '/apps/shop/resources?section=memory&scenario=member',
+    path: '/apps/shop/settings/resources?section=memory&scenario=member',
     wait: '[data-test-memory-settings]',
     themes: ['light'],
   },
@@ -2907,13 +2907,13 @@ SHOTS.push(
   },
   {
     name: 'tabs-settings-full',
-    path: '/apps/blog/settings?scenario=warnings',
+    path: '/apps/blog/settings/publish?scenario=warnings',
     wait: '[data-test-domain][data-status="pending"]',
     fullPage: true,
   },
   {
     name: 'tabs-settings-scrolled',
-    path: '/apps/blog/settings?section=protection&scenario=healthy',
+    path: '/apps/blog/settings/publish?section=protection&scenario=healthy',
     wait: '[data-test-settings-index]',
   },
   {
@@ -2925,25 +2925,25 @@ SHOTS.push(
   },
   {
     name: 'tabs-settings-domains',
-    path: '/apps/blog/settings?section=domains&scenario=warnings',
+    path: '/apps/blog/settings/publish?section=domains&scenario=warnings',
     wait: '[data-test-domain][data-status="pending"]',
   },
   {
     name: 'tabs-settings-domains-phone',
-    path: '/apps/blog/settings?section=domains&scenario=warnings',
+    path: '/apps/blog/settings/publish?section=domains&scenario=warnings',
     wait: '[data-test-domain][data-status="pending"]',
     ...PHONE,
     fullPage: false,
   },
   {
     name: 'tabs-settings-memory',
-    path: '/apps/blog/settings?section=memory&scenario=healthy',
-    wait: '[data-test-memory-summary]',
+    path: '/apps/blog/settings/resources?section=memory&scenario=healthy',
+    wait: '[data-test-memory-settings]',
   },
   {
     name: 'tabs-settings-memory-phone',
-    path: '/apps/blog/settings?section=memory&scenario=healthy',
-    wait: '[data-test-memory-summary]',
+    path: '/apps/blog/settings/resources?section=memory&scenario=healthy',
+    wait: '[data-test-memory-settings]',
     ...PHONE,
     fullPage: false,
   },
@@ -3183,13 +3183,13 @@ SHOTS.push(
   },
   {
     name: 'sleep-settings',
-    path: '/apps/blog-staging/resources?scenario=sleeping',
+    path: '/apps/blog-staging/settings/resources?scenario=sleeping',
     wait: '[data-test-field="idle_sleep_minutes"]',
     script: scrollTo(IDLE_SLEEP),
   },
   {
     name: 'sleep-settings-phone',
-    path: '/apps/blog-staging/resources?scenario=sleeping',
+    path: '/apps/blog-staging/settings/resources?scenario=sleeping',
     wait: '[data-test-field="idle_sleep_minutes"]',
     script: scrollTo(IDLE_SLEEP),
     ...PHONE,
@@ -3197,13 +3197,13 @@ SHOTS.push(
   },
   {
     name: 'sleep-settings-unavailable',
-    path: '/apps/blog-staging/resources?scenario=unconfigured',
+    path: '/apps/blog-staging/settings/resources?scenario=unconfigured',
     wait: '[data-test-idle-sleep-unavailable]',
     script: scrollTo(IDLE_SLEEP),
   },
   {
     name: 'sleep-production-confirm',
-    path: '/apps/blog/resources?scenario=healthy',
+    path: '/apps/blog/settings/resources?scenario=healthy',
     wait: '[data-test-field="idle_sleep"]',
     script: `(() => {
       document.querySelector('[data-test-field="idle_sleep"]').click();
@@ -3213,7 +3213,7 @@ SHOTS.push(
   },
   {
     name: 'sleep-production-confirm-phone',
-    path: '/apps/blog/resources?scenario=healthy',
+    path: '/apps/blog/settings/resources?scenario=healthy',
     wait: '[data-test-field="idle_sleep"]',
     script: `(() => {
       document.querySelector('[data-test-field="idle_sleep"]').click();
@@ -3257,13 +3257,13 @@ SHOTS.push(
   },
   {
     name: 'bluegreen-settings-problems',
-    path: '/apps/blog-staging/deploy?scenario=blue-green',
+    path: '/apps/blog-staging/settings/deploy?scenario=blue-green',
     wait: '[data-test-blue-green-problems]',
     script: scrollTo(BLUE_GREEN),
   },
   {
     name: 'bluegreen-settings-problems-phone',
-    path: '/apps/blog-staging/deploy?scenario=blue-green',
+    path: '/apps/blog-staging/settings/deploy?scenario=blue-green',
     wait: '[data-test-blue-green-problems]',
     script: scrollTo(BLUE_GREEN),
     ...PHONE,
@@ -3271,28 +3271,28 @@ SHOTS.push(
   },
   {
     name: 'bluegreen-settings-unknown',
-    path: '/apps/shop/deploy?scenario=blue-green',
+    path: '/apps/shop/settings/deploy?scenario=blue-green',
     wait: '[data-test-blue-green-unknown]',
     script: scrollTo(BLUE_GREEN),
     themes: ['light'],
   },
   {
     name: 'bluegreen-settings-member',
-    path: '/apps/blog/deploy?scenario=member',
+    path: '/apps/blog/settings/deploy?scenario=member',
     wait: BLUE_GREEN,
     script: scrollTo(BLUE_GREEN),
     themes: ['light'],
   },
   {
     name: 'bluegreen-production-confirm',
-    path: '/apps/shop/deploy?scenario=healthy',
+    path: '/apps/shop/settings/deploy?scenario=healthy',
     wait: BLUE_GREEN,
     script: TURN_ON_BLUE_GREEN,
     then: '[data-test-blue-green-confirm]',
   },
   {
     name: 'bluegreen-production-confirm-phone',
-    path: '/apps/shop/deploy?scenario=healthy',
+    path: '/apps/shop/settings/deploy?scenario=healthy',
     wait: BLUE_GREEN,
     script: TURN_ON_BLUE_GREEN,
     then: '[data-test-blue-green-confirm]',
@@ -3784,7 +3784,7 @@ SHOTS.push(
   },
   {
     name: 'review-allow-confirm',
-    path: `${REVIEW_TAB}&scenario=healthy`,
+    path: '/apps/blog-staging/settings/deploy?section=review-apps-permission&scenario=healthy',
     wait: '[data-test-review-allow]',
     click: '[data-test-review-allow]',
     then: '[data-test-review-allow-confirm]',
@@ -3875,7 +3875,7 @@ SHOTS.push(
   },
   {
     name: 'review-app-delete',
-    path: '/apps/blog-staging-pr-38/settings?scenario=review-apps',
+    path: '/apps/blog-staging-pr-38/settings/danger?scenario=review-apps',
     wait: '[data-test-delete]',
     click: '[data-test-delete]',
     then: '[data-test-delete-review]',
@@ -3992,13 +3992,13 @@ SHOTS.push(
   {
     name: 'settings-summary-backups',
     path: '/apps/blog/backups?scenario=healthy',
-    wait: '[data-test-backup-summary]',
+    wait: '[data-test-backup-settings-summary]',
     fullPage: true,
   },
   {
     name: 'settings-summary-backups-phone',
     path: '/apps/blog/backups?scenario=healthy',
-    wait: '[data-test-backup-summary]',
+    wait: '[data-test-backup-settings-summary]',
     ...PHONE,
   },
   {

@@ -1,5 +1,12 @@
 import { module, test } from 'qunit';
-import { click, fillIn, select, settled, visit } from '@ember/test-helpers';
+import {
+  click,
+  currentURL,
+  fillIn,
+  select,
+  settled,
+  visit,
+} from '@ember/test-helpers';
 import { setupApplicationTest } from 'koroku-console/tests/helpers';
 import {
   installFakes,
@@ -109,7 +116,7 @@ module('Acceptance | restoring a dump', function (hooks) {
   });
 
   test('the dump interval is chosen with the dump hook and saved', async function (assert) {
-    await visit('/apps/blog/backups');
+    await visit('/apps/blog/settings/backups');
     assert.dom('[data-test-field="dump_interval_hours"]').hasValue('6');
     await select('[data-test-field="dump_interval_hours"]', '1');
     await click('[data-test-backup-save]');
@@ -227,21 +234,27 @@ module('Acceptance | restoring a dump', function (hooks) {
       .doesNotExist('nothing to load the dump with');
     assert.dom('[data-test-restore-problem]').includesText('ロードフック');
 
-    await fillIn(
-      '[data-test-restore-settings] [data-test-field="load_hook_service"]',
-      'db',
+    await click('[data-test-dump-restore] [data-test-settings-link]');
+    assert.strictEqual(
+      currentURL(),
+      '/apps/blog/settings/backups?section=load-hook',
     );
+    assert
+      .dom('[data-test-field="post_load_command"]')
+      .doesNotExist('a production app runs nothing after a load');
+    await fillIn('[data-test-field="load_hook_service"]', 'db');
     await fillIn(
-      '[data-test-restore-settings] [data-test-field="load_hook_command"]',
+      '[data-test-field="load_hook_command"]',
       'pg_restore --clean -d app',
     );
-    await click('[data-test-restore-settings-save]');
+    await click('[data-test-copy-settings-save]');
     const patch = fakes.api.callsTo('PATCH', '/api/apps/blog')[0];
     assert.deepEqual(patch?.body, {
       load_hook_service: 'db',
       load_hook_command: 'pg_restore --clean -d app',
     });
 
+    await visit('/apps/blog/backups');
     await click(
       `[data-test-snapshot="${DUMP.id}"] [data-test-snapshot-restore-dump]`,
     );

@@ -120,7 +120,9 @@ module('Acceptance | database copy', function (hooks) {
   test('a production app has no copy section', async function (assert) {
     await visit('/apps/blog/backups');
     assert.dom('[data-test-db-copy]').doesNotExist();
+    await visit('/apps/blog/settings/backups');
     assert.dom('[data-test-dump-preset]').exists();
+    assert.dom('[data-test-field="post_load_command"]').doesNotExist();
   });
 
   test('starting a copy asks for the app name and sends it', async function (assert) {
@@ -196,7 +198,7 @@ module('Acceptance | database copy', function (hooks) {
   });
 
   test('the load hook is filled from a preset and saved', async function (assert) {
-    await visit('/apps/blog-staging/backups');
+    await visit('/apps/blog-staging/settings/backups');
     await fillIn('[data-test-load-preset]', 'mysql');
     assert
       .dom('[data-test-field="load_hook_command"]')

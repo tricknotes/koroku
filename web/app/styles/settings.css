@@ -63,7 +63,7 @@
 }
 
 /* One form per part of the page; the groups read as one list. */
-.settings-sections > .form-group,
+.settings-sections > .form-group:not(:first-child),
 .settings-sections > form > fieldset > .form-group:first-child {
   padding-top: var(--space-8);
   border-top: 1px solid var(--color-border);
@@ -124,7 +124,7 @@
 }
 
 @media (width <= 48rem) {
-  .settings-sections > .form-group,
+  .settings-sections > .form-group:not(:first-child),
   .settings-sections > form > fieldset > .form-group:first-child {
     padding-top: var(--space-6);
   }

@@ -52,6 +52,14 @@ export default class UnsavedSettingsGuard extends Component<Signature> {
     this.pending = transition;
   };
 
+  /** One string: line breaks in the template would put spaces between the sentences. */
+  get message(): string {
+    const ask = this.toDeploy
+      ? 'デプロイは保存済みの設定で行われます。保存してからデプロイの画面に進みますか？'
+      : '保存してから移動しますか？';
+    return `${this.args.what}に保存していない変更があります。${ask}保存せずに進むと、変更は破棄されます。`;
+  }
+
   get dirty(): SettingsEditor[] {
     return this.args.editors.filter((editor) => editor.dirty);
   }
@@ -97,15 +105,7 @@ export default class UnsavedSettingsGuard extends Component<Signature> {
         @onAlt={{this.leaveWithoutSaving}}
         @onCancel={{this.cancel}}
       >
-        <p data-test-unsaved-dialog>
-          {{@what}}に保存していない変更があります。
-          {{#if this.toDeploy}}
-            デプロイは保存済みの設定で行われます。保存してからデプロイの画面に進みますか？
-          {{else}}
-            保存してから移動しますか？
-          {{/if}}
-          保存せずに進むと、変更は破棄されます。
-        </p>
+        <p data-test-unsaved-dialog>{{this.message}}</p>
       </ConfirmDialog>
     {{/if}}
   </template>

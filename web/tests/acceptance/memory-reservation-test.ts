@@ -210,7 +210,7 @@ module('Acceptance | memory reservation', function (hooks) {
       fakes.api.callsTo('PATCH', '/api/apps/blog').map((call) => call.body);
 
     test('the resources tab saves the app-wide and per-service values one at a time', async function (assert) {
-      await visit('/apps/blog/resources?section=memory');
+      await visit('/apps/blog/settings/resources?section=memory');
 
       assert.dom('#memory').isFocused('a link to the section focuses it');
       assert
@@ -283,7 +283,7 @@ module('Acceptance | memory reservation', function (hooks) {
     });
 
     test('a bad value is caught before sending', async function (assert) {
-      await visit('/apps/blog/resources');
+      await visit('/apps/blog/settings/resources');
 
       await click('[data-test-memory-setting-edit="reservation"]');
       await fillIn('[data-test-memory-value-input]', 'たくさん');
@@ -307,7 +307,7 @@ module('Acceptance | memory reservation', function (hooks) {
       fakes.api.fail('PATCH', '/api/apps/blog', 422, 'validation_failed', {
         memory_reservation: '上限を超えています。',
       });
-      await visit('/apps/blog/resources');
+      await visit('/apps/blog/settings/resources');
 
       await click('[data-test-memory-setting-edit="reservation"]');
       await fillIn('[data-test-memory-value-input]', '4g');
@@ -320,30 +320,29 @@ module('Acceptance | memory reservation', function (hooks) {
     test('a staging app is told it reserves nothing', async function (assert) {
       app = { ...app, environment: 'staging' };
 
-      await visit('/apps/blog/resources');
+      await visit('/apps/blog/settings/resources');
       assert
         .dom('[data-test-memory-reservation-staging]')
         .includesText('ステージングのアプリには付きません');
 
       app = { ...app, service_memory_reservations: null };
       await visit('/');
-      await visit('/apps/blog/resources');
+      await visit('/apps/blog/settings/resources');
       assert
         .dom('[data-test-memory-reservations]')
         .doesNotExist('nothing set, nothing to show');
       assert.dom('[data-test-memory-limits]').exists();
     });
 
-    test('the settings tab only shows the values and leads to the resources tab', async function (assert) {
+    test('the resources tab only shows the values and leads to the settings', async function (assert) {
       app = {
         ...app,
         memory_limit: '512m',
         service_memory_limits: { db: '1g' },
       };
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/resources');
 
-      assert.dom('[data-test-field="memory_limit"]').doesNotExist();
-      assert.dom('[data-test-field="memory_reservation"]').doesNotExist();
+      assert.dom('[data-test-memory-setting-edit]').doesNotExist();
       assert
         .dom('[data-test-memory-summary-limit]')
         .hasText('512m（全サービス共通）、db 1g');
@@ -353,8 +352,11 @@ module('Acceptance | memory reservation', function (hooks) {
           '各サービスの上限の半分（全サービス共通）、worker 0（予約しない）',
         );
 
-      await click('[data-test-settings-resources-link]');
-      assert.strictEqual(currentURL(), '/apps/blog/resources?section=memory');
+      await click('[data-test-resources-settings] [data-test-settings-link]');
+      assert.strictEqual(
+        currentURL(),
+        '/apps/blog/settings/resources?section=memory',
+      );
       assert.dom('#memory').isFocused();
     });
   });

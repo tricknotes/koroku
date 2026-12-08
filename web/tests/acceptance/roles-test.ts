@@ -91,13 +91,8 @@ module('Acceptance | roles', function (hooks) {
     assert.dom('[data-test-env-add]').doesNotExist();
     assert.dom('[data-test-env-edit]').doesNotExist();
     assert.dom('[data-test-env-key]').exists({ count: 2 }, 'the keys show');
-    assert.dom('[data-test-env-source-form] fieldset').isDisabled();
-    assert
-      .dom('[data-test-env-source-group] [data-test-role-note="manage"]')
-      .exists();
-    assert.dom('[data-test-env-source-save]').doesNotExist();
 
-    await visit('/apps/blog/settings?section=domains');
+    await visit('/apps/blog/settings/publish?section=domains');
     assert.dom('[data-test-domains]').exists('the domains can be read');
     assert.dom('[data-test-domain-form]').doesNotExist();
     assert.dom('[data-test-domain-delete]').doesNotExist();
@@ -108,21 +103,30 @@ module('Acceptance | roles', function (hooks) {
     await visit('/apps/blog/settings');
     assert.dom('[data-test-settings-form] fieldset').isDisabled();
     assert.dom('[data-test-role-note="manage"]').exists();
+    assert.dom('[data-test-env-source-form] fieldset').isDisabled();
+    assert
+      .dom('[data-test-env-source-group] [data-test-role-note="manage"]')
+      .exists();
+    assert.dom('[data-test-env-source-save]').doesNotExist();
     assert.dom('[data-test-action-menu]').doesNotExist('no start or stop');
     assert.dom('[data-test-control]').doesNotExist();
-    assert.dom('[data-test-delete]').doesNotExist();
-    assert.dom('[data-test-danger-zone]').doesNotExist();
-    assert.dom('[data-test-memory-summary-limit]').exists();
-    assert.dom('[data-test-settings-resources-link]').exists();
+    assert
+      .dom('[data-test-settings-page-link="app.settings.danger"]')
+      .doesNotExist();
 
     await visit('/apps/blog/deploy');
+    assert
+      .dom('[data-test-deploy-settings-summary] [data-test-settings-link]')
+      .hasText('設定を見る');
+
+    await visit('/apps/blog/settings/deploy');
     assert
       .dom('[data-test-deploy-settings-form] fieldset')
       .isDisabled('the deploy settings can be read');
     assert.dom('[data-test-field="auto_deploy"]').exists();
     assert.dom('[data-test-deploy-settings-save]').doesNotExist();
 
-    await visit('/apps/blog/resources');
+    await visit('/apps/blog/settings/resources');
     assert.dom('[data-test-idle-sleep-form] fieldset').isDisabled();
     assert.dom('[data-test-idle-sleep-save]').doesNotExist();
     assert.dom('[data-test-memory-settings]').exists();
@@ -135,7 +139,7 @@ module('Acceptance | roles', function (hooks) {
 
   test('the manage role cannot touch the owner-only settings', async function (assert) {
     asMember('manage');
-    await visit('/apps/blog/settings');
+    await visit('/apps/blog/settings/publish');
 
     assert.dom('[data-test-settings-form] fieldset').isNotDisabled();
     assert.dom('[data-test-domain-form]').exists('manage changes the domains');
@@ -148,6 +152,8 @@ module('Acceptance | roles', function (hooks) {
     assert
       .dom(`${pending} [data-test-domain-force-owner-note]`)
       .hasText('強制有効化はオーナーだけが変えられます。');
+
+    await visit('/apps/blog/settings');
     assert
       .dom('[data-test-environment-option="production"]')
       .isDisabled('the environment is the owner’s');
@@ -155,9 +161,11 @@ module('Acceptance | roles', function (hooks) {
     await click('[data-test-action-menu]');
     assert.dom('[data-test-control="restart"]').exists('may restart');
     assert.dom('[data-test-control="stop"]').exists('may stop');
-    assert.dom('[data-test-delete]').doesNotExist('deleting is the owner’s');
+    assert
+      .dom('[data-test-settings-page-link="app.settings.danger"]')
+      .doesNotExist('deleting is the owner’s');
 
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
     assert.dom('[data-test-deploy-settings-form] fieldset').isNotDisabled();
     assert.dom('[data-test-field="relax_policy"]').isDisabled();
     assert.dom('[data-test-field="auto_deploy"]').isNotDisabled();

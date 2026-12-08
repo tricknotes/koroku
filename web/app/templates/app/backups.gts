@@ -613,7 +613,7 @@ export default class AppBackupsTemplate extends Component<Signature> {
           @title="バックアップの設定"
           @route="app.settings.backups"
           @section="backup"
-          data-test-backup-summary
+          data-test-backup-settings-summary
         >
           <dt>対象の volume</dt>
           <dd data-test-backup-summary-volumes>{{this.volumeSummary}}</dd>

@@ -94,9 +94,16 @@ module('Acceptance | lifecycle', function (hooks) {
       'the history is no longer followed',
     );
     assert.deepEqual(
-      onSettings.sort(),
+      onSettings,
+      ['/api/apps/blog'],
+      'the general settings page follows only the header',
+    );
+
+    await click('[data-test-settings-page-link="app.settings.publish"]');
+    assert.deepEqual(
+      (await requestsOfOneTick()).sort(),
       ['/api/apps/blog', '/api/apps/blog/domains'],
-      'the header and the pending domain of the 公開 section are',
+      'the header and the pending domain of the 公開 page are',
     );
 
     await click('[data-test-tab="env"]');

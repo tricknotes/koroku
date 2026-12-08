@@ -1,5 +1,5 @@
 import { module, test } from 'qunit';
-import { click, fillIn, settled, visit } from '@ember/test-helpers';
+import { click, currentURL, fillIn, settled, visit } from '@ember/test-helpers';
 import { setupApplicationTest } from 'koroku-console/tests/helpers';
 import {
   installFakes,
@@ -75,7 +75,7 @@ module('Acceptance | blue/green deploys', function (hooks) {
 
   module('the setting', function () {
     test('a staging app turns it on without a dialog and sets the wait', async function (assert) {
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
 
       assert.dom(`${GROUP} [data-test-field="blue_green"]`).isNotChecked();
       assert
@@ -109,7 +109,7 @@ module('Acceptance | blue/green deploys', function (hooks) {
 
     test('the wait must be a whole number of seconds from 0 to 300', async function (assert) {
       app = { ...app, blue_green: true };
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
 
       for (const value of ['301', '-1', '1.5', 'ten', '']) {
         await fillIn('[data-test-field="blue_green_drain_seconds"]', value);
@@ -134,7 +134,7 @@ module('Acceptance | blue/green deploys', function (hooks) {
       fakes.api.fail('PATCH', '/api/apps/blog', 422, 'validation_failed', {
         blue_green_drain_seconds: 'must be between 0 and 300',
       });
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
       await fillIn('[data-test-field="blue_green_drain_seconds"]', '20');
       await click('[data-test-deploy-settings-save]');
       assert
@@ -146,7 +146,7 @@ module('Acceptance | blue/green deploys', function (hooks) {
 
     test('a production app asks before turning it on, not before turning it off', async function (assert) {
       app = { ...app, environment: 'production' };
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
 
       await click('[data-test-field="blue_green"]');
       await click('[data-test-deploy-settings-save]');
@@ -187,7 +187,7 @@ module('Acceptance | blue/green deploys', function (hooks) {
         alt_host_port: 20010,
         web_color: 'green',
       };
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
       assert
         .dom('[data-test-blue-green-live]')
         .includesText('green')
@@ -214,7 +214,7 @@ module('Acceptance | blue/green deploys', function (hooks) {
           },
         ],
       };
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
 
       assert.dom('[data-test-blue-green-problem]').exists({ count: 2 });
       assert
@@ -227,24 +227,21 @@ module('Acceptance | blue/green deploys', function (hooks) {
 
     test('it says when the conditions are not known yet', async function (assert) {
       app = { ...app, blue_green_problems: null };
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
       assert
         .dom('[data-test-blue-green-unknown]')
         .includesText('次のデプロイで確かめます');
       assert.dom('[data-test-blue-green-problems]').doesNotExist();
     });
 
-    test('deploying with the change unsaved asks first', async function (assert) {
-      await visit('/apps/blog/deploy');
+    test('leaving with the change unsaved asks first', async function (assert) {
+      await visit('/apps/blog/settings/deploy');
       await click('[data-test-field="blue_green"]');
-      await click('[data-test-deploy-submit]');
+      await click('[data-test-header-deploy]');
 
       assert.dom('[data-test-unsaved-dialog]').exists();
       await click('[data-test-dialog-cancel]');
-      assert.deepEqual(
-        fakes.api.callsTo('POST', '/api/apps/blog/deployments'),
-        [],
-      );
+      assert.strictEqual(currentURL(), '/apps/blog/settings/deploy');
       assert
         .dom('[data-test-field="blue_green"]')
         .isChecked('the change stays');
@@ -257,7 +254,7 @@ module('Acceptance | blue/green deploys', function (hooks) {
     ] as [AppRole, boolean][]) {
       test(`the ${role} role ${editable ? 'changes' : 'only reads'} it`, async function (assert) {
         app = { ...app, role, blue_green: true };
-        await visit('/apps/blog/deploy');
+        await visit('/apps/blog/settings/deploy');
 
         if (editable) {
           assert.dom('[data-test-field="blue_green"]').isEnabled();

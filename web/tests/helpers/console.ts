@@ -64,10 +64,31 @@ export const SCREENS: Screen[] = [
   { name: 'backups', url: '/apps/blog/backups', tab: 'backups' },
   { name: 'settings', url: '/apps/blog/settings', tab: 'settings' },
   {
-    name: 'domains',
-    url: '/apps/blog/settings?section=domains',
+    name: 'publish settings',
+    url: '/apps/blog/settings/publish',
     tab: 'settings',
   },
+  {
+    name: 'domains',
+    url: '/apps/blog/settings/publish?section=domains',
+    tab: 'settings',
+  },
+  {
+    name: 'deploy settings',
+    url: '/apps/blog/settings/deploy',
+    tab: 'settings',
+  },
+  {
+    name: 'resource settings',
+    url: '/apps/blog/settings/resources',
+    tab: 'settings',
+  },
+  {
+    name: 'backup settings',
+    url: '/apps/blog/settings/backups',
+    tab: 'settings',
+  },
+  { name: 'danger zone', url: '/apps/blog/settings/danger', tab: 'settings' },
   { name: 'system state', url: '/system' },
   { name: 'system jobs', url: '/system/jobs' },
   { name: 'system admin', url: '/system/admin' },

@@ -297,7 +297,7 @@ module('Acceptance | safeguards', function (hooks) {
     test('deleting: the dialog and its choices are locked while the app is removed', async function (assert) {
       production();
       const held = fakes.api.hold('DELETE', APP);
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/danger');
       await click('[data-test-delete]');
       await click('[data-test-delete-volumes]');
       await fillIn('[data-test-dialog-input]', 'blog');
@@ -323,7 +323,7 @@ module('Acceptance | safeguards', function (hooks) {
 
     test('deleting: the name has to be typed again after a refusal', async function (assert) {
       fakes.api.fail('DELETE', APP, 409, 'busy');
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/danger');
       await click('[data-test-delete]');
       await fillIn('[data-test-dialog-input]', 'blog');
       await click('[data-test-dialog-confirm]');
@@ -338,7 +338,7 @@ module('Acceptance | safeguards', function (hooks) {
 
     test('stopping: the confirmation is locked, and so are the other operations', async function (assert) {
       const held = fakes.api.hold('POST', `${APP}/stop`);
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/danger');
       await click('[data-test-action-menu]');
       await click('[data-test-control="stop"]');
 
@@ -359,7 +359,7 @@ module('Acceptance | safeguards', function (hooks) {
 
     test('restarting: one request, and no stop on top of it', async function (assert) {
       const held = fakes.api.hold('POST', `${APP}/restart`);
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/danger');
 
       await click('[data-test-action-menu]');
       const restarting = click('[data-test-control="restart"]');
@@ -382,7 +382,7 @@ module('Acceptance | safeguards', function (hooks) {
 
     test('saving the settings shows it is busy and sends one PATCH', async function (assert) {
       const held = fakes.api.hold('PATCH', APP);
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
       await fillIn('[data-test-field="healthcheck_path"]', '/up');
 
       const saving = click('[data-test-settings-save]');
@@ -473,7 +473,7 @@ module('Acceptance | safeguards', function (hooks) {
   module('domains', function () {
     test('deleting a domain: locked, and the other rows wait', async function (assert) {
       const held = fakes.api.hold('DELETE', `${APP}/domains/3`);
-      await visit('/apps/blog/settings?section=domains');
+      await visit('/apps/blog/settings/publish?section=domains');
       await click('[data-test-domain="example.net"] [data-test-domain-delete]');
       assert.dom('[data-test-dialog]').includesText('example.net');
 
@@ -500,7 +500,7 @@ module('Acceptance | safeguards', function (hooks) {
 
     test('adding a domain sends one request', async function (assert) {
       const held = fakes.api.hold('POST', `${APP}/domains`);
-      await visit('/apps/blog/settings?section=domains');
+      await visit('/apps/blog/settings/publish?section=domains');
       await fillIn('[data-test-domain-hostname]', 'docs.example.org');
 
       const adding = click('[data-test-domain-add]');
@@ -574,7 +574,7 @@ module('Acceptance | safeguards', function (hooks) {
 
   test('a dialog that was canceled leaves nothing behind', async function (assert) {
     production();
-    await visit('/apps/blog/settings');
+    await visit('/apps/blog/settings/danger');
 
     await click('[data-test-delete]');
     await click('[data-test-delete-volumes]');
