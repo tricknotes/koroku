@@ -10,8 +10,6 @@ import type AppContext from 'koroku-console/utils/app-context';
 import {
   CopySettingsForm,
   copyPlan,
-  findPreset,
-  HOOK_PRESETS,
   isRestore,
   sourceChoices,
   targetProblem,
@@ -19,8 +17,7 @@ import {
   type PlanStep,
   type SourceChoice,
 } from 'koroku-console/utils/db-copy';
-import { inputValue, preventDefault, setValue } from 'koroku-console/utils/dom';
-import { fieldErrors } from 'koroku-console/utils/errors';
+import { inputValue } from 'koroku-console/utils/dom';
 import { formatBytes, formatDuration } from 'koroku-console/utils/format';
 import Loadable from 'koroku-console/utils/loadable';
 import { can } from 'koroku-console/utils/roles';
@@ -31,6 +28,7 @@ import Button from './button';
 import ConfirmDialog from './confirm-dialog';
 import DbCopyDetail from './db-copy-detail';
 import RoleNote from './role-note';
+import SettingsLink from './settings-link';
 import EmptyState from './empty-state';
 import ErrorMessage from './error-message';
 import FormField from './form-field';
@@ -117,17 +115,14 @@ export default class DbCopyPanel extends Component<Signature> {
   /** The copy whose log is open; the newest by default. */
   @tracked openId: number | null = null;
 
-  @tracked form: CopySettingsForm;
-  @tracked saving = false;
-  @tracked saved = false;
-  @tracked saveError: unknown = null;
-  @tracked errors: Record<string, string> = {};
+  /** Whether the backend knows database copies at all. */
+  available: boolean;
 
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
-    this.form = new CopySettingsForm(this.app);
+    this.available = new CopySettingsForm(this.app).available;
     // A backend without copies has nothing to list.
-    if (!this.form.available) return;
+    if (!this.available) return;
     void this.apps.load();
     void this.copies.load();
     this.poller.every(this, RUNNING_INTERVAL, () => this.follow());
@@ -255,41 +250,6 @@ export default class DbCopyPanel extends Component<Signature> {
     await this.args.model.reload();
   };
 
-  applyPreset = (event: Event) => {
-    const preset = findPreset(inputValue(event));
-    if (preset) this.form.applyPreset(preset);
-    (event.target as HTMLSelectElement).value = '';
-    this.saved = false;
-  };
-
-  touch = () => {
-    this.saved = false;
-  };
-
-  save = async () => {
-    this.saved = false;
-    this.saveError = null;
-    this.errors = this.form.validate();
-    if (Object.keys(this.errors).length > 0) return;
-    const patch = this.form.patch(this.app);
-    if (Object.keys(patch).length === 0) {
-      this.saved = true;
-      return;
-    }
-    this.saving = true;
-    try {
-      const app = await this.api.updateApp(this.slug, patch);
-      this.args.model.set(app);
-      this.form = new CopySettingsForm(app);
-      this.saved = true;
-    } catch (error) {
-      this.saveError = error;
-      this.errors = fieldErrors(error);
-    } finally {
-      this.saving = false;
-    }
-  };
-
   <template>
     <section
       class="pane db-copy"
@@ -298,6 +258,13 @@ export default class DbCopyPanel extends Component<Signature> {
     >
       <div class="pane-header">
         <h2 class="pane-title" id="db-copy-title">本番のデータをコピー</h2>
+        <div class="tab-section-actions">
+          <SettingsLink
+            @app={{this.app}}
+            @route="app.settings.backups"
+            @section="load-hook"
+          />
+        </div>
       </div>
       <p class="backup-note">
         ほかのアプリ（ふつうは同じリポジトリの本番アプリ）の DB
@@ -307,7 +274,7 @@ export default class DbCopyPanel extends Component<Signature> {
 
       {{#if this.readOnly}}
         <RoleNote @needed="manage" @what="データのコピー" />
-      {{else if this.form.available}}
+      {{else if this.available}}
         <div class="box copy-start" data-test-copy-start>
           {{#if this.apps.loaded}}
             {{#if this.choices.length}}
@@ -512,162 +479,6 @@ export default class DbCopyPanel extends Component<Signature> {
           <ErrorMessage @error={{this.copies.error}} />
         {{/if}}
 
-        <h3 class="subsection-title" id="copy-settings-title">コピーの設定</h3>
-        {{#if this.readOnly}}
-          <RoleNote @needed="manage" @what="コピーの設定の変更" />
-        {{/if}}
-        <form
-          class="box copy-settings"
-          novalidate
-          aria-labelledby="copy-settings-title"
-          data-test-copy-settings
-          {{on "submit" (preventDefault this.save)}}
-          {{on "input" this.touch}}
-        >
-          <fieldset class="role-fieldset" disabled={{this.readOnly}}>
-            <div class="form-group">
-              <div>
-                <h4 class="form-group-title">ロードフック</h4>
-                <p class="form-group-description">
-                  指定したサービスのコンテナでコマンドを実行し、標準入力からダンプを読ませます。コピー元のダンプフックと同じ種類の
-                  DB にしてください。
-                </p>
-              </div>
-              <div class="form-group-body">
-                <FormField @label="種類から入力" as |field|>
-                  <select
-                    id={{field.id}}
-                    data-test-load-preset
-                    {{on "change" this.applyPreset}}
-                  >
-                    <option value="">選択すると下の欄を埋めます</option>
-                    {{#each HOOK_PRESETS key="id" as |preset|}}
-                      <option value={{preset.id}}>{{preset.label}}</option>
-                    {{/each}}
-                  </select>
-                </FormField>
-                <div class="form-grid">
-                  <FormField
-                    @label="サービス"
-                    @error={{this.errors.load_hook_service}}
-                    data-test-field-group="load_hook_service"
-                    as |field|
-                  >
-                    <input
-                      id={{field.id}}
-                      type="text"
-                      spellcheck="false"
-                      autocomplete="off"
-                      placeholder="db"
-                      value={{this.form.loadHookService}}
-                      aria-describedby={{field.describedBy}}
-                      aria-invalid={{field.invalid}}
-                      data-test-field="load_hook_service"
-                      {{on "input" (setValue this.form "loadHookService")}}
-                    />
-                  </FormField>
-                  <FormField
-                    class="field-wide"
-                    @label="コマンド"
-                    @error={{this.errors.load_hook_command}}
-                    data-test-field-group="load_hook_command"
-                    as |field|
-                  >
-                    <input
-                      id={{field.id}}
-                      type="text"
-                      class="mono"
-                      spellcheck="false"
-                      autocomplete="off"
-                      placeholder="pg_restore --clean --if-exists --no-owner -d app"
-                      value={{this.form.loadHookCommand}}
-                      aria-describedby={{field.describedBy}}
-                      aria-invalid={{field.invalid}}
-                      data-test-field="load_hook_command"
-                      {{on "input" (setValue this.form "loadHookCommand")}}
-                    />
-                  </FormField>
-                </div>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <div>
-                <h4 class="form-group-title">コピー後のコマンド</h4>
-                <p class="form-group-description">
-                  流し込んだあと、止めたサービスを起動する前に実行します。個人情報を消すのに使います。止めたサービスでは
-                  1
-                  回限りのコンテナで実行します。使わないときは両方を空にします。
-                </p>
-              </div>
-              <div class="form-group-body">
-                <div class="form-grid">
-                  <FormField
-                    @label="サービス"
-                    @error={{this.errors.post_load_service}}
-                    data-test-field-group="post_load_service"
-                    as |field|
-                  >
-                    <input
-                      id={{field.id}}
-                      type="text"
-                      spellcheck="false"
-                      autocomplete="off"
-                      placeholder="web"
-                      value={{this.form.postLoadService}}
-                      aria-describedby={{field.describedBy}}
-                      aria-invalid={{field.invalid}}
-                      data-test-field="post_load_service"
-                      {{on "input" (setValue this.form "postLoadService")}}
-                    />
-                  </FormField>
-                  <FormField
-                    class="field-wide"
-                    @label="コマンド"
-                    @error={{this.errors.post_load_command}}
-                    data-test-field-group="post_load_command"
-                    as |field|
-                  >
-                    <input
-                      id={{field.id}}
-                      type="text"
-                      class="mono"
-                      spellcheck="false"
-                      autocomplete="off"
-                      placeholder="bin/rails db:anonymize"
-                      value={{this.form.postLoadCommand}}
-                      aria-describedby={{field.describedBy}}
-                      aria-invalid={{field.invalid}}
-                      data-test-field="post_load_command"
-                      {{on "input" (setValue this.form "postLoadCommand")}}
-                    />
-                  </FormField>
-                </div>
-              </div>
-            </div>
-
-            <div aria-live="polite">
-              <ErrorMessage @error={{this.saveError}} />
-            </div>
-            <div class="form-footer">
-              <Button
-                @type="submit"
-                @variant="primary"
-                @busy={{this.saving}}
-                @busyLabel="保存中…"
-                data-test-copy-settings-save
-              >保存</Button>
-              <p class="form-status" aria-live="polite">
-                {{#if this.saved}}
-                  <span class="form-saved" data-test-copy-settings-saved>
-                    <Icon @name="check" />
-                    保存しました。
-                  </span>
-                {{/if}}
-              </p>
-            </div>
-          </fieldset>
-        </form>
       {{else}}
         <p class="muted" data-test-copy-unavailable>
           DB のコピーは、このサーバーではまだ利用できません。

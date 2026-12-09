@@ -558,7 +558,7 @@ export default class SystemIndexTemplate extends Component {
                   >
                     <span class="usage-app">
                       <LinkTo
-                        @route="app.resources"
+                        @route="app.settings.resources"
                         @model={{app.slug}}
                         @query={{hash section="memory"}}
                         class="row-link usage-name"

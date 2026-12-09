@@ -321,13 +321,11 @@ module('Acceptance | backups', function (hooks) {
         .hasAttribute('aria-busy', 'true');
 
       // The run ends and leaves a new snapshot; nobody reloads the page.
-      // A volume a deployment created in the meantime shows up with it.
       running = false;
       snapshots = [
         { ...VOLUME, id: 'aaaa1111', time: '2026-11-18T03:00:10Z' },
         ...snapshots,
       ];
-      existing = [...existing, 'media'];
       await fakes.poller.tick();
       await settled();
 
@@ -337,7 +335,6 @@ module('Acceptance | backups', function (hooks) {
         .isNotDisabled()
         .hasText('今すぐ実行');
       assert.dom('[data-test-snapshot="aaaa1111"]').exists();
-      assert.dom('[data-test-volume="media"]').exists();
       assert.strictEqual(fakes.api.callsTo('POST', '/api/backups').length, 1);
     });
 
@@ -440,8 +437,28 @@ module('Acceptance | backups', function (hooks) {
   });
 
   module('settings', function () {
-    test('every volume of the app is listed, with its newest snapshot', async function (assert) {
+    test('the tab sums them up and leads to the settings page', async function (assert) {
+      app = { ...app, dump_interval_hours: 6 };
       await visit('/apps/blog/backups');
+
+      assert.dom('[data-test-backup-form]').doesNotExist();
+      assert
+        .dom('[data-test-backup-summary-volumes]')
+        .hasText('pgdata を除くすべて');
+      assert
+        .dom('[data-test-backup-summary-dump]')
+        .hasText('db: pg_dump -U postgres app');
+      assert.dom('[data-test-backup-summary-interval]').hasText('6 時間ごと');
+      assert
+        .dom('[data-test-backup-summary-before-deploy]')
+        .hasText('取らない');
+      assert
+        .dom('[data-test-backup-settings-summary] [data-test-settings-link]')
+        .hasAttribute('href', '/apps/blog/settings/backups?section=backup');
+    });
+
+    test('every volume of the app is listed, with its newest snapshot', async function (assert) {
+      await visit('/apps/blog/settings/backups');
 
       assert.strictEqual(
         fakes.api.callsTo('GET', '/api/apps/blog/volumes').length,
@@ -479,7 +496,7 @@ module('Acceptance | backups', function (hooks) {
     });
 
     test('only the changed backup settings are saved', async function (assert) {
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
 
       await click('[data-test-backup-save]');
       assert.dom('[data-test-backup-unchanged]').exists();
@@ -506,7 +523,7 @@ module('Acceptance | backups', function (hooks) {
     });
 
     test('a volume that never had a snapshot is excluded with its checkbox', async function (assert) {
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
       await click('[data-test-volume="cache"] [data-test-volume-include]');
 
       assert
@@ -534,7 +551,7 @@ module('Acceptance | backups', function (hooks) {
       // `pgdata` is excluded, but Docker has no such volume (any more).
       existing = ['uploads'];
 
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
 
       assert.dom('[data-test-volume]').exists({ count: 2 });
       assert
@@ -562,7 +579,7 @@ module('Acceptance | backups', function (hooks) {
     });
 
     test('a volume that does not exist yet is excluded by name', async function (assert) {
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
 
       assert
         .dom('[data-test-field-group="backup_exclude_volumes"]')
@@ -591,7 +608,7 @@ module('Acceptance | backups', function (hooks) {
     });
 
     test('Enter in the volume name field adds the name and does not save', async function (assert) {
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
       await fillIn('[data-test-exclude-name]', 'cache, tmp');
       await triggerKeyEvent('[data-test-exclude-name]', 'keydown', 'Enter');
 
@@ -614,9 +631,9 @@ module('Acceptance | backups', function (hooks) {
       );
 
       // `visit` would wait for the request that is held open.
-      void visit('/apps/blog/backups');
+      void visit('/apps/blog/settings/backups');
       await waitFor('[data-test-volumes-loading]');
-      await waitFor('[data-test-snapshot]');
+      await waitFor('[data-test-field="dump_hook_service"]');
 
       assert
         .dom('[data-test-volumes-loading]')
@@ -639,7 +656,7 @@ module('Acceptance | backups', function (hooks) {
     test('a failing volume list keeps the tab and shows what is known', async function (assert) {
       fakes.api.fail('GET', '/api/apps/blog/volumes', 500, 'internal');
 
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
 
       assert
         .dom('[data-test-volumes-error]')
@@ -647,8 +664,7 @@ module('Acceptance | backups', function (hooks) {
         .includesText('volume の一覧を取得できませんでした')
         .includesText('サーバーでエラーが発生しました');
       assert.dom('[data-test-error]').doesNotExist();
-      assert.dom('[data-test-backup-summary]').exists();
-      assert.dom('[data-test-snapshot]').exists({ count: 2 });
+      assert.dom('[data-test-backup-form]').exists();
       // What the snapshots and the exclusions tell stands in for the list.
       assert
         .dom('[data-test-volume="uploads"] [data-test-volume-include]')
@@ -682,7 +698,7 @@ module('Acceptance | backups', function (hooks) {
     test('a backend without the volume list works from the snapshots', async function (assert) {
       fakes.api.fail('GET', '/api/apps/blog/volumes', 404, 'not_found');
 
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
 
       assert.dom('[data-test-volumes-error]').doesNotExist();
       assert.dom('[data-test-unavailable]').doesNotExist();
@@ -695,7 +711,7 @@ module('Acceptance | backups', function (hooks) {
       existing = [];
       app = { ...app, backup_exclude_volumes: [] };
 
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
 
       assert.dom('[data-test-volumes]').doesNotExist();
       assert
@@ -705,7 +721,7 @@ module('Acceptance | backups', function (hooks) {
     });
 
     test('the dump hook is saved as a pair', async function (assert) {
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
       await fillIn('[data-test-field="dump_hook_command"]', '');
       await click('[data-test-backup-save]');
 
@@ -733,7 +749,7 @@ module('Acceptance | backups', function (hooks) {
         dump_hook_service: 'is not a service of the app',
       });
 
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
       await fillIn('[data-test-field="dump_hook_service"]', 'database');
       await click('[data-test-backup-save]');
 
@@ -750,7 +766,7 @@ module('Acceptance | backups', function (hooks) {
       app = { ...app, environment: 'production' };
       fakes.api.fail('PATCH', '/api/apps/blog', 403, 'reauth_required');
 
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
       await fillIn('[data-test-field="dump_hook_command"]', 'pg_dump app');
       await click('[data-test-backup-save]');
 
@@ -765,7 +781,7 @@ module('Acceptance | backups', function (hooks) {
     test('a backend that does not report the settings gets none', async function (assert) {
       app = makeApp();
 
-      await visit('/apps/blog/backups');
+      await visit('/apps/blog/settings/backups');
 
       assert.dom('[data-test-backup-settings-unavailable]').exists();
       assert.dom('[data-test-backup-form]').doesNotExist();
@@ -799,7 +815,9 @@ module('Acceptance | backups', function (hooks) {
       assert.dom('[data-test-no-snapshots] [data-test-backup-run]').exists();
       assert.dom('[data-test-backup-last-success]').hasText('まだありません');
       assert.dom('[data-test-backup-state]').hasText('まだ取得していません');
-      assert.dom('[data-test-no-volumes]').exists();
+      assert
+        .dom('[data-test-backup-summary-volumes]')
+        .hasText('すべての named volume');
       assert.dom('[data-test-dump-help]').doesNotExist();
     });
 
@@ -847,7 +865,7 @@ module('Acceptance | backups', function (hooks) {
 
       assert.dom('[data-test-backups-unconfigured]').doesNotExist();
       assert.dom('[data-test-snapshot="4bba301e"]').exists();
-      assert.dom('[data-test-volume]').exists({ count: 3 });
+      assert.dom('[data-test-backup-settings-summary]').exists();
     });
 
     test('a failing status offers a retry', async function (assert) {
@@ -870,7 +888,7 @@ module('Acceptance | backups', function (hooks) {
         .dom('[data-test-error]')
         .includesText('スナップショットの一覧を取得できませんでした');
       assert.dom('[data-test-backup-summary]').exists();
-      assert.dom('[data-test-backup-form]').exists();
+      assert.dom('[data-test-backup-settings-summary]').exists();
 
       fakes.api.on('GET', '/api/apps/blog/backups', { snapshots: [DUMP] });
       await click('[data-test-error] button');

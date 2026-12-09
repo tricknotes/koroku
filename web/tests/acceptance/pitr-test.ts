@@ -1,5 +1,5 @@
 import { module, test } from 'qunit';
-import { click, fillIn, visit } from '@ember/test-helpers';
+import { click, currentURL, fillIn, visit } from '@ember/test-helpers';
 import { setupApplicationTest } from 'koroku-console/tests/helpers';
 import {
   installFakes,
@@ -66,19 +66,26 @@ module('Acceptance | point-in-time recovery', function (hooks) {
   test('a staging app turns it on without a dialog and waits for a deployment', async function (assert) {
     await visit('/apps/blog/backups');
     assert.dom('[data-test-pitr-state]').hasText('使っていません');
+    assert.dom('[data-test-pitr-form]').doesNotExist();
+    await click('[data-test-pitr] [data-test-settings-link]');
+    assert.strictEqual(
+      currentURL(),
+      '/apps/blog/settings/backups?section=pitr',
+    );
     await fillIn('[data-test-field="pitr_service"]', 'db');
     await click('[data-test-pitr-save]');
     assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog')[0]?.body, {
       pitr_service: 'db',
     });
     assert.dom('[data-test-dialog]').doesNotExist();
+    await visit('/apps/blog/backups');
     assert.dom('[data-test-pitr-state]').hasText('次のデプロイから');
     assert.dom('[data-test-pitr-waiting]').includesText('次のデプロイ');
   });
 
   test('a production app is told that the database restarts', async function (assert) {
     app = { ...app, environment: 'production' };
-    await visit('/apps/blog/backups');
+    await visit('/apps/blog/settings/backups');
     await fillIn('[data-test-field="pitr_service"]', 'db');
     await click('[data-test-pitr-save]');
     assert
@@ -144,9 +151,15 @@ module('Acceptance | point-in-time recovery', function (hooks) {
   test('a member who views cannot change it', async function (assert) {
     app = { ...app, role: 'view', pitr_service: 'db' };
     pitr = status({ service: 'db', state: 'ready' });
-    await visit('/apps/blog/backups');
+    await visit('/apps/blog/settings/backups');
     assert.dom('[data-test-pitr-form] fieldset').isDisabled();
-    assert.dom('[data-test-pitr] [data-test-role-note="manage"]').exists();
+    assert
+      .dom('[data-test-pitr-settings] [data-test-role-note="manage"]')
+      .exists();
+    await visit('/apps/blog/backups');
+    assert
+      .dom('[data-test-pitr] [data-test-settings-link]')
+      .hasText('設定を見る');
   });
 });
 

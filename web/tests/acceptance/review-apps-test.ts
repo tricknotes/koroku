@@ -190,7 +190,10 @@ module('Acceptance | review apps', function (hooks) {
         '[data-test-review-app="blog-staging-pr-42"] [data-test-review-row-copy]',
       )
       .includesText('コピーに失敗');
-    assert.dom('[data-test-review-allow]').hasAttribute('aria-checked', 'true');
+    assert
+      .dom('[data-test-review-allow]')
+      .doesNotExist('the permission is a setting');
+    assert.dom('[data-test-review-not-allowed]').doesNotExist();
 
     await click('[data-test-review-create]');
     await waitFor('[data-test-review-pulls]');
@@ -222,11 +225,17 @@ module('Acceptance | review apps', function (hooks) {
         return { ...parent };
       });
     await visit('/apps/blog-staging/deploy?section=review-apps');
+    assert.dom('[data-test-review-create]').isDisabled();
+    assert.dom('[data-test-review-empty]').exists();
+    await click('[data-test-review-permission-link]');
+    assert.strictEqual(
+      currentURL(),
+      '/apps/blog-staging/settings/deploy?section=review-apps-permission',
+    );
+    assert.dom('#review-apps-permission').isFocused();
     assert
       .dom('[data-test-review-allow]')
       .hasAttribute('aria-checked', 'false');
-    assert.dom('[data-test-review-create]').isDisabled();
-    assert.dom('[data-test-review-empty]').exists();
 
     await click('[data-test-review-allow]');
     assert
@@ -243,7 +252,6 @@ module('Acceptance | review apps', function (hooks) {
       { review_apps_allowed: true },
     );
     assert.dom('[data-test-review-allow]').hasAttribute('aria-checked', 'true');
-    assert.dom('[data-test-review-create]').isEnabled();
 
     // Turning it off asks nothing and keeps the review apps.
     await click('[data-test-review-allow]');
@@ -254,6 +262,12 @@ module('Acceptance | review apps', function (hooks) {
     assert
       .dom('[data-test-review-allow]')
       .hasAttribute('aria-checked', 'false');
+
+    await click('[data-test-review-allow]');
+    await click('[data-test-dialog-confirm]');
+    await visit('/apps/blog-staging/deploy?section=review-apps');
+    assert.dom('[data-test-review-create]').isEnabled();
+    assert.dom('[data-test-review-not-allowed]').doesNotExist();
   });
 
   test('existing review apps stay when they are no longer allowed', async function (assert) {
@@ -272,12 +286,15 @@ module('Acceptance | review apps', function (hooks) {
       review_apps: [],
     });
     await visit('/apps/blog-staging/deploy?section=review-apps');
+    assert.dom('[data-test-review-not-allowed]').includesText('オーナー');
+    assert.dom('[data-test-review-create]').isDisabled();
+
+    await visit('/apps/blog-staging/settings/deploy');
     assert.dom('[data-test-review-allow]').doesNotExist();
     assert
       .dom('[data-test-review-allowed-state]')
       .includesText('許可されていません');
     assert.dom('[data-test-review-owner-needed]').includesText('オーナー');
-    assert.dom('[data-test-review-create]').isDisabled();
   });
 
   test('a member with a role on the parent reaches its review apps', async function (assert) {
@@ -286,9 +303,7 @@ module('Acceptance | review apps', function (hooks) {
     await visit('/');
     await click('[data-test-app="blog-staging"] [data-test-review-count-link]');
     await waitFor('[data-test-review-app]');
-    assert
-      .dom('[data-test-review-allowed-state]')
-      .includesText('許可されています');
+    assert.dom('[data-test-review-not-allowed]').doesNotExist();
     assert
       .dom('[data-test-review-create]')
       .doesNotExist('viewers do not create');

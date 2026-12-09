@@ -26,15 +26,15 @@ interface Signature {
   Element: HTMLElement;
   Args: {
     editor: SettingsEditor;
-    /** Led here by a link (`?section=env-requirements`). */
+    /** Led here by a link (`?section=env-source`). */
     focus: boolean;
   };
 }
 
 /**
  * Where the requirements check reads the variables the repository needs
- * (ARCHITECTURE 9.4), on the environment tab next to its results. Saving
- * checks again at once.
+ * (ARCHITECTURE 9.4), on the general settings page; the environment tab
+ * shows the results. Saving checks again at once.
  */
 export default class EnvSourceSettings extends Component<Signature> {
   get editor(): SettingsEditor {
@@ -61,8 +61,9 @@ export default class EnvSourceSettings extends Component<Signature> {
   <template>
     <section
       class="pane env-source"
-      id="env-requirements"
+      id="settings-env-source"
       tabindex="-1"
+      data-settings-section="env-source"
       aria-labelledby="env-source-title"
       data-test-env-source-group
       {{focusSection @focus}}

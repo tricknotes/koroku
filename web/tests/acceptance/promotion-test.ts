@@ -247,7 +247,7 @@ module('Acceptance | promotion', function (hooks) {
         ...app,
         ...(call.body as object),
       }));
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     const options = [
       ...document.querySelectorAll('[data-test-field="promote_from"] option'),
@@ -264,12 +264,12 @@ module('Acceptance | promotion', function (hooks) {
   test('the promotion source is offered to production apps only', async function (assert) {
     serveApp({ slug: 'blog', environment: 'staging', promote_from: '' });
     fakes.api.on('GET', '/api/apps', { apps: [] });
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
     assert.dom('[data-test-promotion-group]').doesNotExist();
 
     serveApp({ promote_from: '' });
     await visit('/');
-    await visit('/apps/blog/deploy?section=promotion');
+    await visit('/apps/blog/settings/deploy?section=promotion');
     assert.dom('[data-test-promotion-group]').exists();
     assert.dom('#promotion').isFocused('a link to the section lands there');
     assert.dom('[data-test-no-promotion-sources]').exists();

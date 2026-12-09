@@ -188,7 +188,7 @@ module('Acceptance | security', function (hooks) {
     fakes.api
       .on('GET', '/api/apps/blog', makeApp({ current_deployment: running }))
       .fail('DELETE', '/api/apps/blog', 403, 'reauth_required');
-    await visit('/apps/blog/settings');
+    await visit('/apps/blog/settings/danger');
 
     await click('[data-test-delete]');
     await fillIn('[data-test-dialog-input]', 'blog');
@@ -199,7 +199,7 @@ module('Acceptance | security', function (hooks) {
       '[data-test-dialog]:has([data-test-reauth-dialog]) [data-test-dialog-confirm]',
     );
     assert.deepEqual(fakes.browser.assigned, [
-      '/auth/github/login?return_to=%2Fapps%2Fblog%2Fsettings',
+      '/auth/github/login?return_to=%2Fapps%2Fblog%2Fsettings%2Fdanger',
     ]);
   });
 

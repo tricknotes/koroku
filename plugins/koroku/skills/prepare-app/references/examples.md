@@ -173,8 +173,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
 ```
 
-- private なイメージなら、koroku の設定タブの「コンテナレジストリの認証」に読み取り専用のトークンを入れる。
-- push での自動デプロイを使うなら、デプロイタブの「デプロイの設定」の「先に待つワークフロー」に `.github/workflows/image.yml` を入れる。入れないと push の直後にイメージがまだなく、デプロイログに `The registry has no image with that tag (manifest unknown)` と出て失敗する（稼働中の版はそのまま）。
+- private なイメージなら、koroku の設定タブの一般のページの「コンテナレジストリの認証」に読み取り専用のトークンを入れる。
+- push での自動デプロイを使うなら、設定タブのデプロイのページの「先に待つワークフロー」に `.github/workflows/image.yml` を入れる。入れないと push の直後にイメージがまだなく、デプロイログに `The registry has no image with that tag (manifest unknown)` と出て失敗する（稼働中の版はそのまま）。
 
 ## Node.js（Express、Next.js など）
 
@@ -198,4 +198,4 @@ jobs:
 
 - ビルド済みのファイルを nginx や Caddy のイメージに入れる Dockerfile を書き、`web` として公開する。DB もダンプフックも要らない。
 - ハッシュ付きのファイルのディレクトリに長期のキャッシュを付け、圧縮はビルド時に `.gz` を作って配る（nginx なら `location /assets/ { add_header Cache-Control "public, max-age=31536000, immutable"; }` と `gzip_static on;`）。
-- nginx は数 MB で動くので、koroku の「リソース」タブでメモリ上限を小さく（例 `64m`）し、本番アプリなら予約も小さく（例 `16m` か `0`）する。既定のままだと上限 512m・予約 256m になる。
+- nginx は数 MB で動くので、koroku の設定タブのリソースのページでメモリ上限を小さく（例 `64m`）し、本番アプリなら予約も小さく（例 `16m` か `0`）する。既定のままだと上限 512m・予約 256m になる。

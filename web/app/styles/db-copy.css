@@ -1,9 +1,6 @@
 /* Backups tab of a staging app: copying another app's database into it. */
 
 .copy-start,
-.copy-settings,
-.restore-settings,
-.pitr-settings,
 .pitr-restore {
   padding: var(--space-4);
 }
@@ -199,10 +196,6 @@
   justify-self: end;
 }
 
-.restore-settings {
-  margin-top: var(--space-4);
-}
-
 @media (width <= 56rem) {
   .restore-rows > .row-list-header {
     display: none;
@@ -255,7 +248,7 @@
 }
 
 .pitr-settings {
-  margin-top: var(--space-4);
+  margin-top: var(--space-2);
 }
 
 .pitr-gaps {

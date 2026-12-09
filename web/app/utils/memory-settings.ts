@@ -106,3 +106,29 @@ export function memoryPatch(
   else next[target.service] = value;
   return { [field]: next };
 }
+
+/** `web 1g、worker 256m`: per-service values in one line. */
+function perService(app: App, kind: MemoryKind): string {
+  return serviceValues(app, kind)
+    .map((v) => `${v.service} ${valueText(v.value)}`)
+    .join('、');
+}
+
+/** The limits in one line: `512m（全サービス共通）、web 1g`. */
+export function limitSummary(app: App): string {
+  const all = app.memory_limit
+    ? `${app.memory_limit}（全サービス共通）`
+    : '基盤の既定値（全サービス共通）';
+  const services = perService(app, 'limit');
+  return services ? `${all}、${services}` : all;
+}
+
+/** The reservations in one line, as the limits. */
+export function reservationSummary(app: App): string {
+  const value = app.memory_reservation ?? '';
+  const all = value
+    ? `${valueText(value)}（全サービス共通）`
+    : '各サービスの上限の半分（全サービス共通）';
+  const services = perService(app, 'reservation');
+  return services ? `${all}、${services}` : all;
+}

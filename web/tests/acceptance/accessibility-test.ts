@@ -137,13 +137,14 @@ module('Acceptance | accessibility', function (hooks) {
     assert.deepEqual(accessibilityProblems(), [], 'stop the app');
     await click('[data-test-dialog-cancel]');
 
+    await visit('/apps/blog/settings/deploy');
     await click('[data-test-field="relax_policy"]');
-    await click('[data-test-deploy-submit]');
+    await click('[data-test-header-deploy]');
     assert.dom('[data-test-unsaved-dialog]').exists();
     assert.deepEqual(accessibilityProblems(), [], 'unsaved deploy settings');
-    await click('[data-test-dialog-cancel]');
+    await click('[data-test-dialog-alt]');
 
-    await visit('/apps/blog/settings');
+    await visit('/apps/blog/settings/danger');
     await click('[data-test-delete]');
     assert.dom('[data-test-dialog-input]').exists();
     assert.deepEqual(accessibilityProblems(), [], 'delete the app');
@@ -155,7 +156,7 @@ module('Acceptance | accessibility', function (hooks) {
     assert.deepEqual(accessibilityProblems(), [], 'restore a volume');
     await click('[data-test-dialog-cancel]');
 
-    await visit('/apps/blog/settings?section=domains');
+    await visit('/apps/blog/settings/publish?section=domains');
     await click('[data-test-domain-delete]');
     assert.dom('[data-test-dialog]').exists();
     assert.deepEqual(accessibilityProblems(), [], 'delete a domain');

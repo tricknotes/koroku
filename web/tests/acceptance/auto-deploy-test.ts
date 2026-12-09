@@ -44,7 +44,7 @@ module('Acceptance | automatic deployment on push', function (hooks) {
   });
 
   test('a staging app turns it on without a dialog and shows the GitHub App setup', async function (assert) {
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     assert.dom('[data-test-field="auto_deploy"]').isNotChecked().isEnabled();
     assert.dom('[data-test-webhook-setup]').doesNotExist();
@@ -71,7 +71,7 @@ module('Acceptance | automatic deployment on push', function (hooks) {
 
   test('a production app asks before deploying pushes', async function (assert) {
     app = { ...app, environment: 'production' };
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     await click('[data-test-field="auto_deploy"]');
     await click('[data-test-deploy-settings-save]');
@@ -104,7 +104,7 @@ module('Acceptance | automatic deployment on push', function (hooks) {
   });
 
   test('it can wait for a workflow, with the App setup it needs', async function (assert) {
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     await click('[data-test-field="auto_deploy"]');
     assert
@@ -136,7 +136,7 @@ module('Acceptance | automatic deployment on push', function (hooks) {
           'must be a .yml or .yaml file directly in .github/workflows/',
       });
     });
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     await fillIn('[data-test-field="auto_deploy_workflow"]', 'image.yml');
     await click('[data-test-deploy-settings-save]');
@@ -149,7 +149,7 @@ module('Acceptance | automatic deployment on push', function (hooks) {
 
   test('a production app asks again when the workflow changes', async function (assert) {
     app = { ...app, environment: 'production', auto_deploy: true };
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     await fillIn(
       '[data-test-field="auto_deploy_workflow"]',
@@ -170,7 +170,7 @@ module('Acceptance | automatic deployment on push', function (hooks) {
     fakes.api.on('PATCH', '/api/apps/blog', () => {
       throw apiError(403, 'reauth_required');
     });
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     await click('[data-test-field="auto_deploy"]');
     await click('[data-test-deploy-settings-save]');
@@ -183,7 +183,7 @@ module('Acceptance | automatic deployment on push', function (hooks) {
     system = makeSystem({
       webhook: { url: WEBHOOK_URL, secret_configured: false },
     });
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     assert.dom('[data-test-field="auto_deploy"]').isChecked();
     assert
@@ -197,7 +197,7 @@ module('Acceptance | automatic deployment on push', function (hooks) {
       repo_full_name: '',
       repo_url: 'https://github.com/octo/oss.git',
     };
-    await visit('/apps/blog/deploy');
+    await visit('/apps/blog/settings/deploy');
 
     assert.dom('[data-test-field="auto_deploy"]').isDisabled();
     assert

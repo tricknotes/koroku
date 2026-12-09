@@ -51,7 +51,7 @@ module('Acceptance | settings', function (hooks) {
       .on('DELETE', '/api/apps/blog', undefined);
   });
 
-  test('it shows what the app is deployed from and how', async function (assert) {
+  test('the general page shows what the app is deployed from', async function (assert) {
     await visit('/apps/blog/settings');
 
     assert
@@ -60,29 +60,29 @@ module('Acceptance | settings', function (hooks) {
       .hasAttribute('href', 'https://github.com/octo/blog');
     assert.dom('[data-test-field="default_branch"]').hasValue('main');
     assert.dom('[data-test-field="compose_path"]').hasValue('');
+    assert.dom('[data-test-environment-option="staging"]').isChecked();
+    assert.dom('#settings-env-source').exists('the env source is general');
+    assert.dom('#settings-registry').exists();
+    assert
+      .dom('[data-test-field="web_service"]')
+      .doesNotExist('the public service lives on 公開');
+    assert.dom('[data-test-control]').doesNotExist('nothing to start here');
+  });
+
+  test('the publish page shows how the app is served', async function (assert) {
+    fakes.api.on('GET', '/api/apps/blog/domains', {
+      default_hostname: 'blog.dev.example.com',
+      domains: [],
+    });
+    await visit('/apps/blog/settings/publish');
+
     assert.dom('[data-test-field="web_service"]').hasValue('web');
     assert.dom('[data-test-field="web_port"]').hasValue('3000');
     assert.dom('[data-test-host-port]').hasText('127.0.0.1:20000');
     assert.dom('[data-test-field="healthcheck_path"]').hasValue('/');
-    assert.dom('[data-test-environment-option="staging"]').isChecked();
-    assert
-      .dom('[data-test-memory-summary-limit]')
-      .hasText('基盤の既定値（全サービス共通）、db 1g');
-    assert
-      .dom('[data-test-field="dump_hook_service"]')
-      .doesNotExist('the backup settings live on the backups tab');
-    for (const field of [
-      'auto_deploy',
-      'relax_policy',
-      'promote_from',
-      'idle_sleep',
-    ]) {
-      assert
-        .dom(`[data-test-field="${field}"]`)
-        .doesNotExist(`${field} lives on the tab it acts on`);
-    }
-    assert.dom('[data-test-env-source-option]').doesNotExist();
-    assert.dom('[data-test-control]').doesNotExist('nothing to start here');
+    assert.dom('[data-test-domains]').exists();
+    assert.dom('[data-test-field="access_protection"]').exists();
+    assert.dom('[data-test-field="default_branch"]').doesNotExist();
   });
 
   test('only the changed fields are sent', async function (assert) {
@@ -92,14 +92,12 @@ module('Acceptance | settings', function (hooks) {
     assert.dom('[data-test-settings-unchanged]').exists();
     assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog'), []);
 
-    await fillIn('[data-test-field="healthcheck_path"]', '/up');
     await fillIn('[data-test-field="default_branch"]', 'trunk');
     await click('[data-test-environment-option="production"]');
     await click('[data-test-settings-save]');
 
     assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog')[0]?.body, {
       default_branch: 'trunk',
-      healthcheck_path: '/up',
       environment: 'production',
     });
     assert.dom('[data-test-settings-saved]').exists();
@@ -107,19 +105,32 @@ module('Acceptance | settings', function (hooks) {
       .dom('[data-test-app-environment]')
       .hasText('本番', 'the header follows the saved app');
 
-    await fillIn('[data-test-field="web_service"]', 'app');
+    await fillIn('[data-test-field="default_branch"]', 'main');
     assert
       .dom('[data-test-settings-saved]')
       .doesNotExist('a new change clears the note');
-    // Enter in a field of another part of the page saves everything too.
+  });
+
+  test('the publish page saves its two forms together', async function (assert) {
+    fakes.api.on('GET', '/api/apps/blog/domains', {
+      default_hostname: 'blog.dev.example.com',
+      domains: [],
+    });
+    await visit('/apps/blog/settings/publish');
+
+    await fillIn('[data-test-field="healthcheck_path"]', '/up');
+    await click('[data-test-field="access_protection"]');
+    // Enter in a field of one form saves the other's edits too.
     await triggerEvent(
-      find('[data-test-field="default_branch"]')!.closest('form')!,
+      find('[data-test-field="web_service"]')!.closest('form')!,
       'submit',
     );
 
-    assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog')[1]?.body, {
-      web_service: 'app',
+    assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog')[0]?.body, {
+      healthcheck_path: '/up',
+      access_protection: true,
     });
+    assert.dom('[data-test-settings-saved]').exists();
   });
 
   test('the Compose file can be written in koroku', async function (assert) {
@@ -199,28 +210,36 @@ module('Acceptance | settings', function (hooks) {
     hooks.beforeEach(function () {
       fakes.api
         .on('GET', '/api/apps/blog/deployments', { deployments: [] })
+        .on('GET', '/api/apps/blog/domains', {
+          default_hostname: 'blog.dev.example.com',
+          domains: [],
+        })
         .on('GET', '/api/repos/octo/blog/branches', { branches: [] })
         .on('GET', '/api/repos/octo/blog/commits', { commits: [] });
     });
 
     test('without changes the deploy button goes straight on', async function (assert) {
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
       await click('[data-test-header-deploy]');
       assert.strictEqual(currentURL(), '/apps/blog/deploy');
       assert.dom('[data-test-unsaved-dialog]').doesNotExist();
     });
 
     test('unsaved changes are saved first when asked', async function (assert) {
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
       await fillIn('[data-test-field="healthcheck_path"]', '/up');
       await click('[data-test-header-deploy]');
 
       assert.dom('[data-test-unsaved-dialog]').exists();
-      assert.strictEqual(currentURL(), '/apps/blog/settings', 'held back');
+      assert.strictEqual(
+        currentURL(),
+        '/apps/blog/settings/publish',
+        'held back',
+      );
 
       await click('[data-test-dialog-cancel]');
       assert.dom('[data-test-unsaved-dialog]').doesNotExist();
-      assert.strictEqual(currentURL(), '/apps/blog/settings');
+      assert.strictEqual(currentURL(), '/apps/blog/settings/publish');
       assert
         .dom('[data-test-field="healthcheck_path"]')
         .hasValue('/up', 'cancelling keeps the edit');
@@ -236,7 +255,7 @@ module('Acceptance | settings', function (hooks) {
     });
 
     test('unsaved changes can be dropped', async function (assert) {
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
       await fillIn('[data-test-field="healthcheck_path"]', '/up');
       await click('[data-test-header-deploy]');
       await click('[data-test-dialog-alt]');
@@ -249,31 +268,50 @@ module('Acceptance | settings', function (hooks) {
       fakes.api.fail('PATCH', '/api/apps/blog', 422, 'validation_failed', {
         healthcheck_path: 'must start with /',
       });
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
       await fillIn('[data-test-field="healthcheck_path"]', '/up');
       await click('[data-test-header-deploy]');
       await click('[data-test-dialog-confirm]');
 
-      assert.strictEqual(currentURL(), '/apps/blog/settings');
+      assert.strictEqual(currentURL(), '/apps/blog/settings/publish');
       assert.dom(fieldError('healthcheck_path')).exists();
     });
 
-    test('the resources and environment tabs guard their settings too', async function (assert) {
+    test('another settings page asks too, a section of the same page does not', async function (assert) {
+      await visit('/apps/blog/settings/publish');
+      await fillIn('[data-test-field="healthcheck_path"]', '/up');
+
+      await visit('/apps/blog/settings/publish?section=domains');
+      assert.dom('[data-test-unsaved-dialog]').doesNotExist();
+      assert.dom('[data-test-field="healthcheck_path"]').hasValue('/up');
+
+      await click('[data-test-settings-page-link="app.settings.index"]');
+      assert
+        .dom('[data-test-unsaved-dialog]')
+        .exists()
+        .doesNotIncludeText('デプロイ', 'not a move to the deploy tab');
+      await click('[data-test-dialog-alt]');
+      assert.strictEqual(currentURL(), '/apps/blog/settings');
+      assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog'), []);
+    });
+
+    test('the resources and general pages guard their own editors', async function (assert) {
       fakes.api.on('GET', '/api/system', { idle_sleep: { available: true } });
-      await visit('/apps/blog/resources');
+      fakes.api.on('GET', '/api/apps/blog/services', { services: [] });
+      await visit('/apps/blog/settings/resources');
       await click('[data-test-field="idle_sleep"]');
       await click('[data-test-header-deploy]');
-      assert.dom('[data-test-unsaved-dialog]').includesText('休止の設定');
+      assert.dom('[data-test-unsaved-dialog]').exists();
       await click('[data-test-dialog-confirm]');
       assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog')[0]?.body, {
         idle_sleep: true,
       });
       assert.strictEqual(currentURL(), '/apps/blog/deploy');
 
-      await visit('/apps/blog/env');
+      await visit('/apps/blog/settings');
       await click('[data-test-env-source-option="off"]');
       await click('[data-test-tab="deploy"]');
-      assert.dom('[data-test-unsaved-dialog]').includesText('照合元');
+      assert.dom('[data-test-unsaved-dialog]').exists();
       await click('[data-test-dialog-alt]');
       assert.strictEqual(currentURL(), '/apps/blog/deploy');
       assert.strictEqual(
@@ -283,50 +321,21 @@ module('Acceptance | settings', function (hooks) {
       );
     });
 
-    test('deploying with unsaved deploy settings asks first', async function (assert) {
-      fakes.api.on(
-        'POST',
-        '/api/apps/blog/deployments',
-        makeDeployment({ id: 50, status: 'queued' }),
-      );
-      app = { ...app, role: 'owner' };
+    test('the deploy settings are only summed up on the deploy tab', async function (assert) {
+      app = { ...app, role: 'owner', relax_policy: true };
       await visit('/apps/blog/deploy');
-      await click('[data-test-field="relax_policy"]');
-      await click('[data-test-deploy-submit]');
 
-      assert.dom('[data-test-unsaved-dialog]').exists();
-      assert.dom('[data-test-dialog-confirm]').hasText('保存してデプロイ');
-      assert.deepEqual(
-        fakes.api.callsTo('POST', '/api/apps/blog/deployments'),
-        [],
-        'held back',
-      );
-
-      await click('[data-test-dialog-alt]');
-      assert.strictEqual(
-        fakes.api.callsTo('POST', '/api/apps/blog/deployments').length,
-        1,
-        'deployed with the saved settings',
-      );
-      assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog'), []);
+      assert.dom('[data-test-field="relax_policy"]').doesNotExist();
+      assert.dom('[data-test-deploy-settings-summary]').exists();
+      assert.dom('[data-test-summary-relax-policy]').hasText('緩めている');
       assert
-        .dom('[data-test-field="relax_policy"]')
-        .isChecked('the edit stays in the form');
-
-      await click('[data-test-deploy-submit]');
-      await click('[data-test-dialog-confirm]');
-      assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog')[0]?.body, {
-        relax_policy: true,
-      });
-      assert.strictEqual(
-        fakes.api.callsTo('POST', '/api/apps/blog/deployments').length,
-        2,
-        'saved, then deployed',
-      );
+        .dom('[data-test-deploy-settings-summary] [data-test-settings-link]')
+        .hasText('設定を変える')
+        .hasAttribute('href', '/apps/blog/settings/deploy');
     });
 
     test('relaxing the policy checks comes with a warning', async function (assert) {
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
 
       assert.dom('[data-test-relax-warning]').doesNotExist();
       assert.dom('[data-test-auto-rollback]').includesText('有効');
@@ -345,7 +354,7 @@ module('Acceptance | settings', function (hooks) {
     test('an app that already runs relaxed shows the warning at once', async function (assert) {
       app = { ...app, relax_policy: true };
 
-      await visit('/apps/blog/deploy');
+      await visit('/apps/blog/settings/deploy');
 
       assert.dom('[data-test-field="relax_policy"]').isChecked();
       assert.dom('[data-test-relax-warning]').exists();
@@ -379,7 +388,11 @@ module('Acceptance | settings', function (hooks) {
   });
 
   test('validation errors are shown next to the fields', async function (assert) {
-    await visit('/apps/blog/settings');
+    fakes.api.on('GET', '/api/apps/blog/domains', {
+      default_hostname: 'blog.dev.example.com',
+      domains: [],
+    });
+    await visit('/apps/blog/settings/publish');
 
     await fillIn('[data-test-field="web_port"]', '0');
     await click('[data-test-settings-save]');
@@ -388,6 +401,7 @@ module('Acceptance | settings', function (hooks) {
       .dom('[data-test-field="web_port"]')
       .hasAttribute('aria-invalid', 'true');
     assert.deepEqual(fakes.api.callsTo('PATCH', '/api/apps/blog'), []);
+    await fillIn('[data-test-field="web_port"]', '3000');
 
     fakes.api.on('PATCH', '/api/apps/blog', () => {
       throw apiError(422, 'validation_failed', {
@@ -395,7 +409,7 @@ module('Acceptance | settings', function (hooks) {
         mystery: 'is not understood',
       });
     });
-    await fillIn('[data-test-field="web_port"]', '3000');
+    await visit('/apps/blog/settings');
     await fillIn('[data-test-field="compose_path"]', '/etc/compose.yaml');
     await click('[data-test-settings-save]');
 
@@ -406,14 +420,21 @@ module('Acceptance | settings', function (hooks) {
     assert.dom('[data-test-settings-saved]').doesNotExist();
   });
 
-  module('access protection', function () {
+  module('access protection', function (hooks) {
+    hooks.beforeEach(function () {
+      fakes.api.on('GET', '/api/apps/blog/domains', {
+        default_hostname: 'blog.dev.example.com',
+        domains: [],
+      });
+    });
+
     test('a protected app edits the paths that skip the protection', async function (assert) {
       app = {
         ...app,
         access_protection: true,
         protection_exempt_paths: ['/webhooks/'],
       };
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
 
       assert.dom('[data-test-field="access_protection"]').isChecked();
       assert.dom('[data-test-app-protected]').hasText('保護');
@@ -443,7 +464,7 @@ module('Acceptance | settings', function (hooks) {
 
     test('paths that would open too much are refused before saving', async function (assert) {
       app = { ...app, access_protection: true, protection_exempt_paths: [] };
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
 
       for (const [path, message] of [
         ['/', '保護そのものを無効に'],
@@ -469,7 +490,7 @@ module('Acceptance | settings', function (hooks) {
 
     test('turning it off on a staging app saves at once and explains noindex', async function (assert) {
       app = { ...app, access_protection: true };
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
 
       await click('[data-test-field="access_protection"]');
       assert
@@ -487,7 +508,7 @@ module('Acceptance | settings', function (hooks) {
 
     test('a production app asks before the protection changes', async function (assert) {
       app = { ...app, environment: 'production', access_protection: false };
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
 
       await click('[data-test-field="access_protection"]');
       await click('[data-test-settings-save]');
@@ -513,7 +534,7 @@ module('Acceptance | settings', function (hooks) {
 
   module('delete', function () {
     test('deleting requires typing the app name', async function (assert) {
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/danger');
       await click('[data-test-delete]');
 
       assert.dom('[data-test-dialog]').includesText('blog');
@@ -543,7 +564,7 @@ module('Acceptance | settings', function (hooks) {
     test('deleting with volumes is chosen in the confirmation', async function (assert) {
       app = { ...app, environment: 'production' };
 
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/danger');
       await click('[data-test-delete]');
 
       assert.dom('[data-test-dialog]').includesText('本番アプリ');
@@ -566,7 +587,7 @@ module('Acceptance | settings', function (hooks) {
     });
 
     test('a canceled or failed delete leaves the app alone', async function (assert) {
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/danger');
       await click('[data-test-delete]');
       await click('[data-test-delete-volumes]');
       await click('[data-test-dialog-cancel]');
@@ -582,14 +603,14 @@ module('Acceptance | settings', function (hooks) {
       await fillIn('[data-test-dialog-input]', 'blog');
       await click('[data-test-dialog-confirm]');
 
-      assert.strictEqual(currentURL(), '/apps/blog/settings');
+      assert.strictEqual(currentURL(), '/apps/blog/settings/danger');
       assert
         .dom('[data-test-danger-zone] [data-test-error]')
         .includesText('ほかの処理が実行中です');
     });
   });
 
-  module('sections', function (hooks) {
+  module('pages', function (hooks) {
     hooks.beforeEach(function () {
       fakes.api.on('GET', '/api/apps/blog/domains', {
         default_hostname: 'blog.dev.example.com',
@@ -597,48 +618,44 @@ module('Acceptance | settings', function (hooks) {
       });
     });
 
-    test('the index leads to each section and marks it', async function (assert) {
+    test('the list leads to each page and marks it', async function (assert) {
       await visit('/apps/blog/settings');
 
-      const links = findAll('[data-test-settings-index-link]').map((link) =>
-        link.getAttribute('data-test-settings-index-link'),
+      const links = findAll('[data-test-settings-page-link]').map((link) =>
+        link.getAttribute('data-test-settings-page-link'),
       );
       assert.deepEqual(links, [
-        'source',
-        'publish',
-        'environment',
-        'protection',
-        'memory',
-        'registry',
-        'danger',
+        'app.settings.index',
+        'app.settings.publish',
+        'app.settings.deploy',
+        'app.settings.resources',
+        'app.settings.backups',
+        'app.settings.danger',
       ]);
-      const sections = findAll('[data-settings-section]').map((section) =>
-        section.getAttribute('data-settings-section'),
-      );
-      assert.deepEqual(sections, links, 'the index follows the page');
       assert
-        .dom('[data-test-settings-index-link="source"]')
-        .hasAttribute('aria-current', 'location')
-        .hasAttribute('href', '/apps/blog/settings?section=source');
+        .dom('[data-test-settings-page-link="app.settings.index"]')
+        .hasAttribute('aria-current', 'page')
+        .hasAttribute('href', '/apps/blog/settings');
 
-      await click('[data-test-settings-index-link="environment"]');
-      assert.strictEqual(
-        currentURL(),
-        '/apps/blog/settings?section=environment',
-      );
-      assert.dom('#settings-environment').isFocused();
+      await click('[data-test-settings-page-link="app.settings.publish"]');
+      assert.strictEqual(currentURL(), '/apps/blog/settings/publish');
       assert
-        .dom('[data-test-settings-index-link="environment"]')
-        .hasAttribute('aria-current', 'location');
-      assert.dom('[data-test-settings-jump-select]').hasValue('environment');
+        .dom('[data-test-settings-page-link="app.settings.publish"]')
+        .hasAttribute('aria-current', 'page');
+      assert
+        .dom('[data-test-settings-page-link="app.settings.index"]')
+        .doesNotHaveAttribute('aria-current');
+      assert
+        .dom('[data-test-settings-jump-select]')
+        .hasValue('app.settings.publish');
     });
 
-    test('the jump control does the same on a narrow screen', async function (assert) {
+    test('the select does the same on a narrow screen', async function (assert) {
       await visit('/apps/blog/settings');
 
-      await fillIn('[data-test-settings-jump-select]', 'registry');
-      assert.strictEqual(currentURL(), '/apps/blog/settings?section=registry');
-      assert.dom('#settings-registry').isFocused();
+      await fillIn('[data-test-settings-jump-select]', 'app.settings.danger');
+      assert.strictEqual(currentURL(), '/apps/blog/settings/danger');
+      assert.dom('[data-test-danger-zone]').exists();
 
       // Which of the two shows depends on the width of the window.
       const narrow = window.matchMedia('(width < 64rem)').matches;
@@ -651,22 +668,14 @@ module('Acceptance | settings', function (hooks) {
     });
 
     test('a link to a section opens the page there', async function (assert) {
-      await visit('/apps/blog/settings?section=memory');
+      await visit('/apps/blog/settings?section=environment');
+      assert.dom('#settings-environment').isFocused();
 
-      assert.dom('#settings-memory').isFocused();
-      assert
-        .dom('[data-test-settings-index-link="memory"]')
-        .hasAttribute('aria-current', 'location');
-
-      await visit('/apps/blog/settings?section=domains');
+      await visit('/apps/blog/settings/publish?section=domains');
       assert.dom('#domains').isFocused();
       assert
-        .dom('[data-test-settings-index-link="publish"]')
-        .hasAttribute(
-          'aria-current',
-          'location',
-          'the domains are part of 公開',
-        );
+        .dom('[data-test-settings-page-link="app.settings.publish"]')
+        .hasAttribute('aria-current', 'page');
     });
 
     test('the domains sit in 公開, outside the settings forms', async function (assert) {
@@ -680,7 +689,7 @@ module('Acceptance | settings', function (hooks) {
         last_checked_at: null,
         last_error: '',
       });
-      await visit('/apps/blog/settings');
+      await visit('/apps/blog/settings/publish');
 
       assert.dom('#settings-publish [data-test-domains]').exists();
       assert.dom('#settings-publish [data-test-field="web_service"]').exists();
@@ -706,12 +715,19 @@ module('Acceptance | settings', function (hooks) {
       assert.dom('[data-test-field="web_service"]').hasValue('app');
     });
 
-    test('only those who may delete see the danger zone in the index', async function (assert) {
+    test('only those who may delete see the danger page in the list', async function (assert) {
       app = { ...app, role: 'manage' };
       await visit('/apps/blog/settings');
-      assert.dom('[data-test-settings-index-link="danger"]').doesNotExist();
-      assert.dom('[data-test-danger-zone]').doesNotExist();
-      assert.dom('[data-test-settings-index-link="memory"]').exists();
+      assert
+        .dom('[data-test-settings-page-link="app.settings.danger"]')
+        .doesNotExist();
+      assert
+        .dom('[data-test-settings-page-link="app.settings.resources"]')
+        .exists();
+
+      await visit('/apps/blog/settings/danger');
+      assert.dom('[data-test-delete]').doesNotExist();
+      assert.dom('[data-test-role-note="owner"]').exists();
     });
   });
 });

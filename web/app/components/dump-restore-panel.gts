@@ -9,13 +9,9 @@ import type PollerService from 'koroku-console/services/poller';
 import type AppContext from 'koroku-console/utils/app-context';
 import {
   CopySettingsForm,
-  findPreset,
-  HOOK_PRESETS,
   isRestore,
   restoreProblem,
 } from 'koroku-console/utils/db-copy';
-import { inputValue, preventDefault, setValue } from 'koroku-console/utils/dom';
-import { fieldErrors } from 'koroku-console/utils/errors';
 import {
   formatBytes,
   formatDateTimeJst,
@@ -30,10 +26,9 @@ import ConfirmDialog from './confirm-dialog';
 import DbCopyDetail from './db-copy-detail';
 import EmptyState from './empty-state';
 import ErrorMessage from './error-message';
-import FormField from './form-field';
-import Icon from './icon';
 import RelativeTime from './relative-time';
 import RoleNote from './role-note';
+import SettingsLink from './settings-link';
 import RowList from './row-list';
 import StatusIndicator from './status-indicator';
 
@@ -87,7 +82,8 @@ interface Signature {
 /**
  * Restoring the app's own dump snapshots (ARCHITECTURE 10.8): what it
  * needs, the confirmation for the dump chosen in the snapshot list, and the
- * history with the log of each restore.
+ * history with the log of each restore. The load hook it uses is set on the
+ * backup settings page.
  */
 export default class DumpRestorePanel extends Component<Signature> {
   @service declare api: ApiService;
@@ -102,17 +98,13 @@ export default class DumpRestorePanel extends Component<Signature> {
   /** The restore whose log is open; the newest by default. */
   @tracked openId: number | null = null;
 
-  /** The load hook, edited here on production apps only (see below). */
-  @tracked form: CopySettingsForm;
-  @tracked saving = false;
-  @tracked saved = false;
-  @tracked saveError: unknown = null;
-  @tracked errors: Record<string, string> = {};
+  /** Whether the backend knows database copies and restores at all. */
+  available: boolean;
 
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
-    this.form = new CopySettingsForm(this.app);
-    if (!this.form.available) return;
+    this.available = new CopySettingsForm(this.app).available;
+    if (!this.available) return;
     void this.restores.load();
     this.poller.every(this, RUNNING_INTERVAL, () => this.follow());
   }
@@ -136,21 +128,6 @@ export default class DumpRestorePanel extends Component<Signature> {
   /** What keeps the app from being restored; '' when nothing does. */
   get problem(): string {
     return restoreProblem(this.app);
-  }
-
-  /** Where a staging app sets its load hook. */
-  get loadHookHint(): string {
-    if (this.isProduction) return '';
-    if (this.app.load_hook_service && this.app.load_hook_command) return '';
-    return 'ロードフックは、下の「本番のデータをコピー」のコピーの設定で設定します。';
-  }
-
-  /**
-   * The load hook is set in the copy settings of a staging app. A
-   * production app has no copy settings, so it is set here.
-   */
-  get editsLoadHook(): boolean {
-    return this.isProduction && !this.readOnly;
   }
 
   get running(): DbCopy | undefined {
@@ -210,43 +187,8 @@ export default class DumpRestorePanel extends Component<Signature> {
     await this.args.model.reload();
   };
 
-  applyPreset = (event: Event) => {
-    const preset = findPreset(inputValue(event));
-    if (preset) this.form.applyPreset(preset);
-    (event.target as HTMLSelectElement).value = '';
-    this.saved = false;
-  };
-
-  touch = () => {
-    this.saved = false;
-  };
-
-  save = async () => {
-    this.saved = false;
-    this.saveError = null;
-    this.errors = this.form.validate();
-    if (Object.keys(this.errors).length > 0) return;
-    const patch = this.form.patch(this.app);
-    if (Object.keys(patch).length === 0) {
-      this.saved = true;
-      return;
-    }
-    this.saving = true;
-    try {
-      const app = await this.api.updateApp(this.slug, patch);
-      this.args.model.set(app);
-      this.form = new CopySettingsForm(app);
-      this.saved = true;
-    } catch (error) {
-      this.saveError = error;
-      this.errors = fieldErrors(error);
-    } finally {
-      this.saving = false;
-    }
-  };
-
   <template>
-    {{#if this.form.available}}
+    {{#if this.available}}
       <section
         class="pane dump-restore"
         aria-labelledby="dump-restore-title"
@@ -254,6 +196,13 @@ export default class DumpRestorePanel extends Component<Signature> {
       >
         <div class="pane-header">
           <h2 class="pane-title" id="dump-restore-title">ダンプから戻す</h2>
+          <div class="tab-section-actions">
+            <SettingsLink
+              @app={{this.app}}
+              @route="app.settings.backups"
+              @section="load-hook"
+            />
+          </div>
         </div>
         <p class="backup-note">
           スナップショットの一覧のダンプの行にある「この時点に戻す」で、DB
@@ -268,111 +217,11 @@ export default class DumpRestorePanel extends Component<Signature> {
         {{#if this.problem}}
           <p class="muted" data-test-restore-problem>
             {{this.problem}}
-            {{this.loadHookHint}}
           </p>
         {{/if}}
 
-        {{#if this.editsLoadHook}}
-          <form
-            class="box restore-settings"
-            novalidate
-            aria-labelledby="restore-settings-title"
-            data-test-restore-settings
-            {{on "submit" (preventDefault this.save)}}
-            {{on "input" this.touch}}
-          >
-            <div class="form-group">
-              <div>
-                <h3 class="form-group-title" id="restore-settings-title">
-                  ロードフック
-                </h3>
-                <p class="form-group-description">
-                  指定したサービスのコンテナでコマンドを実行し、標準入力からダンプを読ませます。ダンプフックと同じ種類の
-                  DB にしてください。
-                </p>
-              </div>
-              <div class="form-group-body">
-                <FormField @label="種類から入力" as |field|>
-                  <select
-                    id={{field.id}}
-                    data-test-restore-load-preset
-                    {{on "change" this.applyPreset}}
-                  >
-                    <option value="">選択すると下の欄を埋めます</option>
-                    {{#each HOOK_PRESETS key="id" as |preset|}}
-                      <option value={{preset.id}}>{{preset.label}}</option>
-                    {{/each}}
-                  </select>
-                </FormField>
-                <div class="form-grid">
-                  <FormField
-                    @label="サービス"
-                    @error={{this.errors.load_hook_service}}
-                    data-test-field-group="load_hook_service"
-                    as |field|
-                  >
-                    <input
-                      id={{field.id}}
-                      type="text"
-                      spellcheck="false"
-                      autocomplete="off"
-                      placeholder="db"
-                      value={{this.form.loadHookService}}
-                      aria-describedby={{field.describedBy}}
-                      aria-invalid={{field.invalid}}
-                      data-test-field="load_hook_service"
-                      {{on "input" (setValue this.form "loadHookService")}}
-                    />
-                  </FormField>
-                  <FormField
-                    class="field-wide"
-                    @label="コマンド"
-                    @error={{this.errors.load_hook_command}}
-                    data-test-field-group="load_hook_command"
-                    as |field|
-                  >
-                    <input
-                      id={{field.id}}
-                      type="text"
-                      class="mono"
-                      spellcheck="false"
-                      autocomplete="off"
-                      placeholder="pg_restore --clean --if-exists --no-owner -d app"
-                      value={{this.form.loadHookCommand}}
-                      aria-describedby={{field.describedBy}}
-                      aria-invalid={{field.invalid}}
-                      data-test-field="load_hook_command"
-                      {{on "input" (setValue this.form "loadHookCommand")}}
-                    />
-                  </FormField>
-                </div>
-              </div>
-            </div>
-            <div aria-live="polite">
-              <ErrorMessage @error={{this.saveError}} />
-            </div>
-            <div class="form-footer">
-              <Button
-                @type="submit"
-                @variant="primary"
-                @busy={{this.saving}}
-                @busyLabel="保存中…"
-                data-test-restore-settings-save
-              >保存</Button>
-              <p class="form-status" aria-live="polite">
-                {{#if this.saved}}
-                  <span class="form-saved" data-test-restore-settings-saved>
-                    <Icon @name="check" />
-                    保存しました。
-                  </span>
-                {{/if}}
-              </p>
-            </div>
-          </form>
-        {{else if this.isProduction}}
-          {{#if this.readOnly}}
-            <RoleNote @needed="manage" @what="ダンプから戻す操作と設定" />
-          {{/if}}
+        {{#if this.readOnly}}
+          <RoleNote @needed="manage" @what="ダンプから戻す操作" />
         {{/if}}
 
         <h3 class="subsection-title">履歴</h3>

@@ -148,9 +148,9 @@ export default class EnvRequirementsPanel extends Component<Signature> {
             <span class={{if this.hasPath "mono"}}>{{this.file}}</span>
             と照合できませんでした。{{this.reason}}
             <LinkTo
-              @route="app.env"
+              @route="app.settings.index"
               @model={{@slug}}
-              @query={{hash section="env-requirements"}}
+              @query={{hash section="env-source"}}
               data-test-env-reqs-source-link
             >照合元の設定</LinkTo>
           </span>
@@ -176,6 +176,12 @@ export default class EnvRequirementsPanel extends Component<Signature> {
               {{else}}
                 未設定でも既定値で動きます。
               {{/if}}
+              <LinkTo
+                @route="app.settings.index"
+                @model={{@slug}}
+                @query={{hash section="env-source"}}
+                data-test-env-reqs-source-link
+              >照合元の設定</LinkTo>
             </p>
             <ul class="env-reqs-list" data-test-env-reqs-list>
               {{#each this.missingList key="key" as |v|}}
@@ -215,6 +221,12 @@ export default class EnvRequirementsPanel extends Component<Signature> {
               が必要とする
               {{this.total}}
               件の変数は、すべて設定済みです。
+              <LinkTo
+                @route="app.settings.index"
+                @model={{@slug}}
+                @query={{hash section="env-source"}}
+                data-test-env-reqs-source-link
+              >照合元の設定</LinkTo>
             </span>
           </p>
         {{else}}
@@ -230,6 +242,12 @@ export default class EnvRequirementsPanel extends Component<Signature> {
                 は環境変数を参照していません（<code>{{VAR_SYNTAX}}</code>
                 がありません）。
               {{/if}}
+              <LinkTo
+                @route="app.settings.index"
+                @model={{@slug}}
+                @query={{hash section="env-source"}}
+                data-test-env-reqs-source-link
+              >照合元の設定</LinkTo>
             </span>
           </p>
         {{/if}}

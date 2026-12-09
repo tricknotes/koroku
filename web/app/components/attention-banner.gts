@@ -97,7 +97,7 @@ function line(item: AttentionItem): Line {
         kind: item.kind,
         subject: item.slug,
         text: `に確認待ちのドメインが ${item.count} 件あります。`,
-        route: 'app.settings',
+        route: 'app.settings.publish',
         models: [item.slug],
         query: { section: 'domains' },
         link: 'ドメインを確認',

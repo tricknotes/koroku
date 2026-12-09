@@ -333,13 +333,4 @@ module('Acceptance | memory history', function (hooks) {
       .dom('[data-test-resource-service="job"] [data-test-resource-cpu]')
       .includesText('—');
   });
-
-  test('the settings point to the resources tab', async function (assert) {
-    fakes.api.on('GET', '/api/apps/blog/memory', history([]));
-    await visit('/apps/blog/settings');
-
-    assert.dom('[data-test-memory-history]').doesNotExist();
-    await click('[data-test-settings-resources-link]');
-    assert.dom('[data-test-memory-history]').exists();
-  });
 });

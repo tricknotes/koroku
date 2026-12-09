@@ -1,4 +1,5 @@
 import Component from '@glimmer/component';
+import { hash } from '@ember/helper';
 import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
 import { on } from '@ember/modifier';
@@ -149,6 +150,17 @@ export default class ReviewAppsPanel extends Component<Signature> {
         {{/if}}
       </:actions>
       <:default>
+        {{#if this.notAllowed}}
+          <p class="review-not-allowed" data-test-review-not-allowed>
+            オーナーが許可するまで、新しいレビューアプリは作れません。
+            <LinkTo
+              @route="app.settings.deploy"
+              @model={{@parent.slug}}
+              @query={{hash section="review-apps-permission"}}
+              data-test-review-permission-link
+            >レビューアプリの許可</LinkTo>
+          </p>
+        {{/if}}
         <p class="pane-description">
           pull request
           ごとに、このアプリの設定・環境変数・データを写したアプリを作ります。

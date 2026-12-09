@@ -208,7 +208,7 @@ module('Acceptance | environment variable requirements', function (hooks) {
       assert.dom('[data-test-env-row]').exists({ count: 1 });
       assert
         .dom('[data-test-env-reqs-source-link]')
-        .hasAttribute('href', '/apps/blog/env?section=env-requirements');
+        .hasAttribute('href', '/apps/blog/settings?section=env-source');
 
       fakes.api.fail('GET', REQUIREMENTS, 500, 'internal');
       await visit('/apps/blog');
@@ -347,14 +347,14 @@ module('Acceptance | environment variable requirements', function (hooks) {
     });
   });
 
-  test('the source is chosen on the environment tab, next to the results', async function (assert) {
+  test('the source is chosen on the general settings page', async function (assert) {
     fakes.api.on('PATCH', '/api/apps/blog', (call: FakeCall) => {
       app = { ...app, ...(call.body as Partial<App>) };
       return app;
     });
-    await visit('/apps/blog/env?section=env-requirements');
+    await visit('/apps/blog/settings?section=env-source');
 
-    assert.dom('#env-requirements').isFocused();
+    assert.dom('#settings-env-source').isFocused();
     const before = fakes.api.callsTo('GET', REQUIREMENTS).length;
 
     assert.dom('[data-test-env-source-option="compose"]').isChecked();
@@ -369,10 +369,12 @@ module('Acceptance | environment variable requirements', function (hooks) {
       env_example_path: 'config/.env.sample',
     });
     assert.dom('[data-test-env-source-saved]').exists();
+
+    await visit('/apps/blog/env');
     assert.strictEqual(
       fakes.api.callsTo('GET', REQUIREMENTS).length,
       before + 1,
-      'checked again with the new source',
+      'the environment tab checks with the new source',
     );
   });
 });

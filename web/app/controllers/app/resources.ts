@@ -2,8 +2,8 @@ import Controller from '@ember/controller';
 import { tracked } from '@glimmer/tracking';
 
 /**
- * `?section=memory`, `?section=idle-sleep` or `?section=compose` leads to that section of the
- * resources tab (ARCHITECTURE 9.1); `compose` also opens it.
+ * `?section=compose` leads to the Compose setup of the resources tab and
+ * opens it (ARCHITECTURE 9.1, 9.10).
  */
 export default class AppResourcesController extends Controller {
   queryParams = ['section'];
