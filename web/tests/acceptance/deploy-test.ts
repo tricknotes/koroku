@@ -156,6 +156,28 @@ module('Acceptance | deploy', function (hooks) {
       assert.dom('[data-test-deployment="43"]').exists();
     });
 
+    test('a started deployment opens and is scrolled to', async function (assert) {
+      serveApp({ slug: 'blog-staging' });
+      await visit('/apps/blog-staging/deploy');
+      const scrolled: (string | null)[] = [];
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this.getAttribute('data-test-deployment'));
+      };
+
+      try {
+        await click('[data-test-deploy-submit]');
+      } finally {
+        Element.prototype.scrollIntoView = original;
+      }
+
+      assert.deepEqual(scrolled, ['43'], 'scrolled to once, not on each poll');
+      assert
+        .dom('[data-test-deployment="43"] .deploy-toggle')
+        .hasAttribute('aria-expanded', 'true');
+    });
+
     test('a production app deploys only after confirming the dialog', async function (assert) {
       serveApp({ environment: 'production' });
 

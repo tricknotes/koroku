@@ -198,7 +198,10 @@ export default class AppDeployTemplate extends Component<Signature> {
 
   /** The deployment whose steps are open below its row. */
   @tracked selectedId: number | null = null;
-  /** The deployment opened from a link, scrolled into view once. */
+  /**
+   * The deployment scrolled into view once: opened from a link, or just
+   * started here (the history is below the form and the promotion panel).
+   */
   @tracked scrollTargetId: number | null = null;
 
   isScrollTarget = (deployment: Deployment): boolean =>
@@ -527,7 +530,7 @@ export default class AppDeployTemplate extends Component<Signature> {
       if (target.sha) body.sha = target.sha;
       const deployment = await this.api.createDeployment(this.app.slug, body);
       await this.history.load({ quiet: true });
-      this.selectedId = deployment.id;
+      this.follow(deployment);
       await this.args.model.reload();
     } catch (error) {
       this.error = error;
@@ -587,7 +590,7 @@ export default class AppDeployTemplate extends Component<Signature> {
       );
       this.rollbackTarget = null;
       await this.history.load({ quiet: true });
-      this.selectedId = deployment.id;
+      this.follow(deployment);
       await this.args.model.reload();
     } catch (error) {
       this.rollbackError = error;
@@ -603,9 +606,15 @@ export default class AppDeployTemplate extends Component<Signature> {
   /** A promotion was queued from the panel: show it like a deployment. */
   promoted = async (deployment: Deployment) => {
     await this.history.load({ quiet: true });
-    this.selectedId = deployment.id;
+    this.follow(deployment);
     await this.args.model.reload();
   };
+
+  /** Opens a deployment that was just started and brings it into view. */
+  private follow(deployment: Deployment): void {
+    this.selectedId = deployment.id;
+    this.scrollTargetId = deployment.id;
+  }
 
   /** Opens the steps of a deployment, or closes them again. */
   toggle = (deployment: Deployment) => {
