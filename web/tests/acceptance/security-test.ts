@@ -209,7 +209,11 @@ module('Acceptance | security', function (hooks) {
     await click('[data-test-dialog-confirm]');
 
     assert.dom('[data-test-reauth-dialog="ask"]').exists();
-    assert.strictEqual(currentURL(), '/apps/blog/settings', 'nothing reloads');
+    assert.strictEqual(
+      currentURL(),
+      '/apps/blog/settings/danger',
+      'nothing reloads',
+    );
 
     fakes.api.on('DELETE', '/api/apps/blog', undefined);
     await logInAgain(fakes);
@@ -230,7 +234,7 @@ module('Acceptance | security', function (hooks) {
     fakes.api
       .on('GET', '/api/apps/blog', makeApp())
       .fail('DELETE', '/api/apps/blog', 403, 'reauth_required');
-    await visit('/apps/blog/settings');
+    await visit('/apps/blog/settings/danger');
 
     await click('[data-test-delete]');
     await fillIn('[data-test-dialog-input]', 'blog');
@@ -248,7 +252,7 @@ module('Acceptance | security', function (hooks) {
     fakes.api
       .on('GET', '/api/apps/blog', makeApp())
       .fail('DELETE', '/api/apps/blog', 403, 'reauth_required');
-    await visit('/apps/blog/settings');
+    await visit('/apps/blog/settings/danger');
 
     await click('[data-test-delete]');
     await fillIn('[data-test-dialog-input]', 'blog');
