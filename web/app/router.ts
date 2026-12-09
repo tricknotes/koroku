@@ -29,5 +29,6 @@ Router.map(function () {
     this.route('admin');
   });
   this.route('security');
+  this.route('reauthenticated');
   this.route('not-found', { path: '/*path' });
 });

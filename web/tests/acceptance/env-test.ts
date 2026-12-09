@@ -4,6 +4,7 @@ import {
   currentURL,
   fillIn,
   findAll,
+  settled,
   triggerKeyEvent,
   visit,
   waitFor,
@@ -17,6 +18,7 @@ import {
   type FakeCall,
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
+import { freshSession } from 'koroku-console/tests/helpers/reauth';
 import type { App } from 'koroku-console/utils/types';
 
 const SECRET = 'postgres://app:hunter2@db/app';
@@ -856,9 +858,25 @@ module(
       assert.dom('[data-test-env-bulk]').doesNotExist();
 
       await click('[data-test-env-reauth]');
-      assert.deepEqual(fakes.browser.assigned, [
-        '/auth/github/login?return_to=%2Fapps%2Fblog%2Fenv',
+      assert.deepEqual(fakes.browser.opened, [
+        '/auth/github/login?return_to=%2Freauthenticated',
       ]);
+      assert.deepEqual(fakes.browser.assigned, [], 'the page stays');
+      assert.dom('[data-test-reauth-dialog="waiting"]').exists();
+
+      // The login in the other window brings the values back here.
+      fakes.api.on('GET', '/api/session', freshSession()).on('GET', ENV, {
+        vars: [{ key: 'DATABASE_URL', value: 'postgres://db/app' }],
+        removed: [],
+        compared: true,
+        values_hidden: false,
+      });
+      fakes.browser.finishLogin();
+      await settled();
+
+      assert.dom('[data-test-reauth-dialog]').doesNotExist();
+      assert.dom('[data-test-env-hidden]').doesNotExist();
+      assert.dom('[data-test-env-edit]').exists();
     });
   },
 );

@@ -573,8 +573,7 @@ export default class AppDeployTemplate extends Component<Signature> {
 
   /**
    * Starts the rollback and opens its live log, like a deployment. Errors
-   * stay in the dialog, next to what was asked; a re-login is asked for by
-   * its own dialog, so this one gives way.
+   * stay in the dialog, next to what was asked.
    */
   confirmRollback = async () => {
     const target = this.rollbackTarget;
@@ -591,10 +590,6 @@ export default class AppDeployTemplate extends Component<Signature> {
       this.selectedId = deployment.id;
       await this.args.model.reload();
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'reauth_required') {
-        this.rollbackTarget = null;
-        return;
-      }
       this.rollbackError = error;
       // The release is gone since the list was read: show that in it.
       if (error instanceof ApiError && error.code === 'release_unavailable') {

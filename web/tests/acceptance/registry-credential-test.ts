@@ -2,12 +2,18 @@ import { module, test } from 'qunit';
 import { click, fillIn, visit } from '@ember/test-helpers';
 import { setupApplicationTest } from 'koroku-console/tests/helpers';
 import {
+  apiError,
   installFakes,
   makeApp,
   makeDeployment,
   type FakeCall,
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
+import {
+  logInAgain,
+  REAUTH_CONFIRM,
+  STALE_SESSION,
+} from 'koroku-console/tests/helpers/reauth';
 import type {
   App,
   RegistryCredential,
@@ -230,26 +236,72 @@ module('Acceptance | registry credential', function (hooks) {
     assert.dom('[data-test-registry-empty]').exists();
   });
 
-  test('without a recent login it asks to log in again before the form', async function (assert) {
+  test('a stale login is renewed in a window, and the save goes through with the form kept', async function (assert) {
+    let fresh = false;
     fakes.api
-      .on('GET', '/api/session', {
-        authenticated: true,
-        user: { id: 1, login: 'octo', avatar_url: '' },
-        reauth_until: '2026-01-01T00:00:00Z',
-      })
-      .on('GET', PATH, SET);
+      .on('GET', '/api/session', STALE_SESSION)
+      .on('GET', PATH, NONE)
+      .on('PUT', PATH, (call: FakeCall) => {
+        if (!fresh) {
+          fresh = true;
+          throw apiError(403, 'reauth_required');
+        }
+        const body = call.body as RegistryCredentialInput;
+        return {
+          configured: true,
+          registry: body.registry,
+          username: body.username,
+          updated_at: '2026-11-18T03:00:00Z',
+        };
+      });
     await visit('/apps/blog/settings');
 
     await click('[data-test-registry-edit]');
-    assert.dom('[data-test-reauth-dialog]').exists();
-    assert.dom('[data-test-registry-form]').doesNotExist();
+    await fillIn('[data-test-registry-field="username"]', 'octo-bot');
+    await fillIn('[data-test-registry-field="token"]', 'ghp_example');
+    await click('[data-test-registry-save]');
 
-    await click('[data-test-registry-remove]');
-    assert
-      .dom('[data-test-dialog]')
-      .doesNotIncludeText('コンテナレジストリの認証を削除しますか');
-    assert.dom('[data-test-reauth-dialog]').exists();
-    assert.deepEqual(fakes.api.callsTo('DELETE', PATH), []);
+    assert.dom('[data-test-reauth-dialog="ask"]').exists();
+    assert.dom('[data-test-registry-field="token"]').hasValue('ghp_example');
+
+    await logInAgain(fakes);
+
+    const bodies = fakes.api.callsTo('PUT', PATH).map((c) => c.body);
+    assert.strictEqual(bodies.length, 2);
+    assert.deepEqual(bodies[1], {
+      registry: 'ghcr.io',
+      username: 'octo-bot',
+      token: 'ghp_example',
+    });
+    assert.dom('[data-test-reauth-dialog]').doesNotExist();
+    assert.dom('[data-test-registry-saved]').exists();
+    assert.deepEqual(fakes.browser.assigned, []);
+  });
+
+  test('giving up on the re-login leaves the form and says why it was not saved', async function (assert) {
+    fakes.api
+      .on('GET', '/api/session', STALE_SESSION)
+      .on('GET', PATH, NONE)
+      .on('PUT', PATH, () => {
+        throw apiError(403, 'reauth_required');
+      });
+    await visit('/apps/blog/settings');
+
+    await click('[data-test-registry-edit]');
+    await fillIn('[data-test-registry-field="username"]', 'octo-bot');
+    await fillIn('[data-test-registry-field="token"]', 'ghp_example');
+    await click('[data-test-registry-save]');
+    await click(REAUTH_CONFIRM);
+    assert.dom('[data-test-reauth-dialog="waiting"]').exists();
+
+    await click(
+      '[data-test-dialog]:has([data-test-reauth-dialog]) [data-test-dialog-cancel]',
+    );
+    assert.dom('[data-test-reauth-dialog]').doesNotExist();
+    assert.strictEqual(fakes.api.callsTo('PUT', PATH).length, 1);
+    assert.dom('[data-test-registry-form]').exists();
+    assert.dom('[data-test-registry-field="token"]').hasValue('ghp_example');
+    assert.dom('[data-test-registry-error]').includesText('再ログイン');
   });
 
   test('below manage it can be seen but not changed', async function (assert) {

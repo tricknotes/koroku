@@ -18,11 +18,7 @@ import TimeUntil from './time-until';
 import showModal from 'koroku-console/modifiers/show-modal';
 import type ApiService from 'koroku-console/services/api';
 import type SessionService from 'koroku-console/services/session';
-import {
-  ApiError,
-  errorMessage,
-  fieldErrors,
-} from 'koroku-console/utils/errors';
+import { errorMessage, fieldErrors } from 'koroku-console/utils/errors';
 import { inputValue } from 'koroku-console/utils/dom';
 import Loadable from 'koroku-console/utils/loadable';
 import type {
@@ -107,11 +103,6 @@ export default class ApiTokens extends Component {
 
   openCreate = () => {
     this.actionError = null;
-    // Creating needs a recent login; ask before the form, not after it.
-    if (!this.session.recentlyAuthenticated) {
-      this.session.promptReauth();
-      return;
-    }
     this.name = '';
     this.lifetime = 30;
     this.formError = null;
@@ -139,12 +130,7 @@ export default class ApiTokens extends Component {
       );
       await this.tokens.load({ quiet: true });
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'reauth_required') {
-        // The re-login dialog takes over; this one would sit underneath.
-        this.creating = false;
-      } else {
-        this.formError = error;
-      }
+      this.formError = error;
     } finally {
       this.saving = false;
     }

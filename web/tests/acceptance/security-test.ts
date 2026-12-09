@@ -1,5 +1,5 @@
 import { module, test } from 'qunit';
-import { click, currentURL, fillIn, visit } from '@ember/test-helpers';
+import { click, currentURL, fillIn, settled, visit } from '@ember/test-helpers';
 import { setupApplicationTest } from 'koroku-console/tests/helpers';
 import {
   brokenReferences,
@@ -11,6 +11,11 @@ import {
   makeDeployment,
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
+import {
+  freshSession,
+  logInAgain,
+  REAUTH_CONFIRM,
+} from 'koroku-console/tests/helpers/reauth';
 import type { LoginEvent, LoginSession } from 'koroku-console/utils/types';
 
 const CHROME_MAC =
@@ -178,9 +183,18 @@ module('Acceptance | security', function (hooks) {
       .dom('[data-test-reauth-state]')
       .hasText('次に危険な操作をするときは再ログインが必要です');
     await click('[data-test-reauth-now]');
-    assert.deepEqual(fakes.browser.assigned, [
-      '/auth/github/login?return_to=%2Fsecurity',
+    assert.deepEqual(fakes.browser.opened, [
+      '/auth/github/login?return_to=%2Freauthenticated',
     ]);
+    assert.dom('[data-test-reauth-dialog="waiting"]').exists();
+
+    fakes.api.on('GET', '/api/session', freshSession());
+    fakes.browser.finishLogin();
+    await settled();
+    assert
+      .dom('[data-test-reauth-state]')
+      .includesText('再ログインなしで操作できます');
+    assert.dom('[data-test-reauth-now]').doesNotExist();
   });
 
   test('a refused operation asks to log in again and comes back', async function (assert) {
@@ -194,13 +208,74 @@ module('Acceptance | security', function (hooks) {
     await fillIn('[data-test-dialog-input]', 'blog');
     await click('[data-test-dialog-confirm]');
 
-    assert.dom('[data-test-reauth-dialog]').exists();
+    assert.dom('[data-test-reauth-dialog="ask"]').exists();
+    assert.strictEqual(currentURL(), '/apps/blog/settings', 'nothing reloads');
+
+    fakes.api.on('DELETE', '/api/apps/blog', undefined);
+    await logInAgain(fakes);
+
+    assert.deepEqual(fakes.browser.opened, [
+      '/auth/github/login?return_to=%2Freauthenticated',
+    ]);
+    assert.deepEqual(fakes.browser.assigned, []);
+    assert.strictEqual(
+      fakes.api.callsTo('DELETE', '/api/apps/blog').length,
+      2,
+      'the refused delete went again by itself',
+    );
+    assert.strictEqual(currentURL(), '/');
+  });
+
+  test('a lost login window can be opened again', async function (assert) {
+    fakes.api
+      .on('GET', '/api/apps/blog', makeApp())
+      .fail('DELETE', '/api/apps/blog', 403, 'reauth_required');
+    await visit('/apps/blog/settings');
+
+    await click('[data-test-delete]');
+    await fillIn('[data-test-dialog-input]', 'blog');
+    await click('[data-test-dialog-confirm]');
+    await click(REAUTH_CONFIRM);
+    assert.dom('[data-test-reauth-dialog="waiting"]').exists();
+
+    await click(REAUTH_CONFIRM);
+    assert.strictEqual(fakes.browser.opened.length, 2);
+    assert.dom('[data-test-reauth-dialog="waiting"]').exists();
+  });
+
+  test('when the window is blocked, logging in on this page is offered with a warning', async function (assert) {
+    fakes.browser.popupsBlocked = true;
+    fakes.api
+      .on('GET', '/api/apps/blog', makeApp())
+      .fail('DELETE', '/api/apps/blog', 403, 'reauth_required');
+    await visit('/apps/blog/settings');
+
+    await click('[data-test-delete]');
+    await fillIn('[data-test-dialog-input]', 'blog');
+    await click('[data-test-dialog-confirm]');
+    await click(REAUTH_CONFIRM);
+
+    assert.dom('[data-test-reauth-dialog="blocked"]').exists();
+    assert.dom('[data-test-reauth-here-warning]').includesText('入力した内容');
+    assert.deepEqual(fakes.browser.assigned, []);
+
     await click(
-      '[data-test-dialog]:has([data-test-reauth-dialog]) [data-test-dialog-confirm]',
+      '[data-test-dialog]:has([data-test-reauth-dialog]) [data-test-dialog-alt]',
     );
     assert.deepEqual(fakes.browser.assigned, [
       '/auth/github/login?return_to=%2Fapps%2Fblog%2Fsettings%2Fdanger',
     ]);
+  });
+
+  test('the page the login window comes back to tells the others and closes', async function (assert) {
+    await visit('/reauthenticated');
+
+    assert.strictEqual(fakes.browser.logins, 1);
+    assert.strictEqual(fakes.browser.closedWindows, 1);
+    assert
+      .dom('[data-test-reauthenticated]')
+      .includesText('再ログインしました')
+      .includesText('閉じてかまいません');
   });
 
   test('the reasons for refused logins are explained', async function (assert) {

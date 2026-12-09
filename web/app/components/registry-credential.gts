@@ -11,13 +11,8 @@ import FormField from './form-field';
 import Icon from './icon';
 import RelativeTime from './relative-time';
 import type ApiService from 'koroku-console/services/api';
-import type SessionService from 'koroku-console/services/session';
 import { inputValue } from 'koroku-console/utils/dom';
-import {
-  ApiError,
-  errorMessage,
-  fieldErrors,
-} from 'koroku-console/utils/errors';
+import { errorMessage, fieldErrors } from 'koroku-console/utils/errors';
 import Loadable from 'koroku-console/utils/loadable';
 import type { RegistryCredential } from 'koroku-console/utils/types';
 
@@ -49,7 +44,6 @@ interface RegistryCredentialSignature {
  */
 export default class RegistryCredentialPanel extends Component<RegistryCredentialSignature> {
   @service declare api: ApiService;
-  @service declare session: SessionService;
 
   credential = new Loadable<RegistryCredential>(() =>
     this.api.getRegistryCredential(this.args.slug),
@@ -133,11 +127,6 @@ export default class RegistryCredentialPanel extends Component<RegistryCredentia
   startEdit = () => {
     this.saved = false;
     this.removeError = null;
-    // Saving needs a recent login; ask before the form, not after it.
-    if (!this.session.recentlyAuthenticated) {
-      this.session.promptReauth();
-      return;
-    }
     const current = this.credential.value;
     this.registry = current?.registry || DEFAULT_REGISTRY;
     this.username = current?.username ?? '';
@@ -187,12 +176,7 @@ export default class RegistryCredentialPanel extends Component<RegistryCredentia
       this.editing = false;
       this.saved = true;
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'reauth_required') {
-        // The re-login dialog takes over.
-        this.editing = false;
-      } else {
-        this.formError = error;
-      }
+      this.formError = error;
     } finally {
       this.saving = false;
     }
@@ -201,10 +185,6 @@ export default class RegistryCredentialPanel extends Component<RegistryCredentia
   requestRemove = () => {
     this.saved = false;
     this.removeError = null;
-    if (!this.session.recentlyAuthenticated) {
-      this.session.promptReauth();
-      return;
-    }
     this.confirmingRemove = true;
   };
 
@@ -219,9 +199,7 @@ export default class RegistryCredentialPanel extends Component<RegistryCredentia
         await this.api.deleteRegistryCredential(this.args.slug),
       );
     } catch (error) {
-      if (!(error instanceof ApiError && error.code === 'reauth_required')) {
-        this.removeError = error;
-      }
+      this.removeError = error;
     } finally {
       this.removing = false;
       this.confirmingRemove = false;

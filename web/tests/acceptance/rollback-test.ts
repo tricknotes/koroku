@@ -4,11 +4,13 @@ import { setupApplicationTest } from 'koroku-console/tests/helpers';
 import {
   SHA_A,
   SHA_B,
+  apiError,
   installFakes,
   makeApp,
   makeDeployment,
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
+import { logInAgain } from 'koroku-console/tests/helpers/reauth';
 import type { App, Deployment } from 'koroku-console/utils/types';
 
 const SHA_C = 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00';
@@ -180,14 +182,24 @@ module('Acceptance | rollback', function (hooks) {
     );
   });
 
-  test('a production rollback says it is production and asks to log in again when needed', async function (assert) {
+  test('a production rollback says it is production and goes ahead after logging in again', async function (assert) {
     serveApp({ environment: 'production' });
-    fakes.api.fail(
-      'POST',
-      '/api/apps/blog/deployments',
-      403,
-      'reauth_required',
-    );
+    let fresh = false;
+    fakes.api.on('POST', '/api/apps/blog/deployments', () => {
+      if (!fresh) {
+        fresh = true;
+        throw apiError(403, 'reauth_required');
+      }
+      const created = makeDeployment({
+        id: 45,
+        status: 'queued',
+        started_at: null,
+        finished_at: null,
+        source_deployment_id: 42,
+      });
+      deployments = [created, ...deployments];
+      return created;
+    });
     await visit('/apps/blog/deploy');
 
     await click('[data-test-deployment="42"] [data-test-rollback]');
@@ -197,11 +209,18 @@ module('Acceptance | rollback', function (hooks) {
     assert.dom('[data-test-rollback-production]').hasText('本番');
 
     await click('[data-test-dialog-confirm]');
+    assert.dom('[data-test-reauth-dialog="ask"]').exists();
 
-    assert
-      .dom('[data-test-rollback-dialog]')
-      .doesNotExist('the rollback dialog gives way');
-    assert.dom('[data-test-reauth-dialog]').exists();
+    await logInAgain(fakes);
+
+    assert.deepEqual(
+      fakes.api
+        .callsTo('POST', '/api/apps/blog/deployments')
+        .map((c) => c.body),
+      [{ rollback_to: 42 }, { rollback_to: 42 }],
+    );
+    assert.dom('[data-test-dialog]').doesNotExist();
+    assert.dom('[data-test-deployment="45"] [data-test-log]').exists();
   });
 
   test('a release that went away meanwhile is explained in the dialog', async function (assert) {

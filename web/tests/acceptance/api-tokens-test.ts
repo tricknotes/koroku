@@ -6,10 +6,12 @@ import {
   unnamedControls,
 } from 'koroku-console/tests/helpers/a11y';
 import {
+  apiError,
   installFakes,
   makeApp,
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
+import { logInAgain, STALE_SESSION } from 'koroku-console/tests/helpers/reauth';
 import type { ApiToken } from 'koroku-console/utils/types';
 
 const VALUE = 'koroku_ro_' + 'A'.repeat(43);
@@ -129,19 +131,34 @@ module('Acceptance | API tokens', function (hooks) {
     assert.dom('[data-test-token-value]').doesNotExist();
   });
 
-  test('creating without a recent login asks to log in again first', async function (assert) {
-    fakes.api.on('GET', '/api/session', {
-      authenticated: true,
-      user: { id: 1, login: 'octo', avatar_url: '' },
-      reauth_until: '2026-01-01T00:00:00Z',
-    });
+  test('creating with a stale login logs in again in a window and then creates', async function (assert) {
+    let fresh = false;
+    fakes.api
+      .on('GET', '/api/session', STALE_SESSION)
+      .on('POST', '/api/tokens', () => {
+        if (!fresh) {
+          fresh = true;
+          throw apiError(403, 'reauth_required');
+        }
+        return {
+          token: makeToken({ id: 'new0000000000001', name: 'laptop' }),
+          value: VALUE,
+        };
+      });
     await visit('/security');
 
     await click('[data-test-token-create]');
+    await fillIn('[data-test-token-name-input]', 'laptop');
+    await click('[data-test-token-dialog] [data-test-dialog-confirm]');
 
-    assert.dom('[data-test-token-dialog]').doesNotExist();
-    assert.dom('[data-test-reauth-dialog]').exists();
-    assert.deepEqual(fakes.api.callsTo('POST', '/api/tokens'), []);
+    assert.dom('[data-test-reauth-dialog="ask"]').exists();
+    assert.dom('[data-test-token-name-input]').hasValue('laptop');
+
+    await logInAgain(fakes);
+
+    assert.strictEqual(fakes.api.callsTo('POST', '/api/tokens').length, 2);
+    assert.dom('[data-test-reauth-dialog]').doesNotExist();
+    assert.dom('[data-test-token-value]').hasText(VALUE);
   });
 
   test('a token is revoked after a confirmation', async function (assert) {

@@ -9,7 +9,6 @@ import ToggleSwitch from './toggle-switch';
 import type ApiService from 'koroku-console/services/api';
 import type SessionService from 'koroku-console/services/session';
 import type AppContext from 'koroku-console/utils/app-context';
-import { ApiError } from 'koroku-console/utils/errors';
 import { parentProblem } from 'koroku-console/utils/review';
 
 interface Signature {
@@ -72,10 +71,7 @@ export default class ReviewAppsPermission extends Component<Signature> {
       this.args.context.set(app);
       this.confirming = false;
     } catch (error) {
-      // The re-login dialog takes a stale login over.
-      if (!(error instanceof ApiError && error.code === 'reauth_required')) {
-        this.error = error;
-      }
+      this.error = error;
       this.confirming = false;
     } finally {
       this.busy = false;

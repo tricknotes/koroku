@@ -18,6 +18,7 @@ import {
   type FakeCall,
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
+import { logInAgain, STALE_SESSION } from 'koroku-console/tests/helpers/reauth';
 import type {
   App,
   AppVolume,
@@ -159,6 +160,23 @@ module('Acceptance | backups', function (hooks) {
           'docker compose -p koroku-blog exec -T db psql',
           'the example uses the service of the dump hook',
         );
+    });
+
+    test('a dump download with a stale login logs in again first, then downloads', async function (assert) {
+      fakes.api.on('GET', '/api/session', STALE_SESSION);
+      await visit('/apps/blog/backups');
+
+      await click(
+        '[data-test-snapshot="77aa00ff"] [data-test-snapshot-download]',
+      );
+      assert.dom('[data-test-reauth-dialog="ask"]').exists();
+      assert.deepEqual(fakes.browser.assigned, []);
+
+      await logInAgain(fakes);
+      assert.deepEqual(
+        fakes.browser.assigned.map((url) => new URL(url).pathname),
+        ['/api/apps/blog/backups/77aa00ff/download'],
+      );
     });
 
     test("this app's failed targets stand out, with the stale warning", async function (assert) {

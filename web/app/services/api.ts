@@ -66,6 +66,12 @@ export type Query = Record<
 export interface RequestOptions {
   query?: Query;
   body?: unknown;
+  /**
+   * false: a refusal is final. Otherwise a request refused for a stale
+   * login is sent once more after logging in again, and one refused as
+   * unauthenticated once more if the session turns out to be alive.
+   */
+  retry?: boolean;
 }
 
 /** Path plus query string; empty, null and undefined values are left out. */
@@ -174,11 +180,27 @@ export default class ApiService extends Service {
       );
       return result as T;
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
+      if (!(error instanceof ApiError)) throw error;
+      const retry = options.retry !== false;
+      const again = { ...options, retry: false };
+      if (error.status === 401) {
+        // A login in another window replaces the session; a request sent
+        // with the old cookie meanwhile is refused, but the user is still
+        // logged in (ARCHITECTURE 10.3).
+        if (retry) {
+          await this.session.refresh();
+          if (this.session.authenticated) {
+            return this.request(method, path, again);
+          }
+        }
         this.session.invalidate();
       }
-      if (error instanceof ApiError && error.code === 'reauth_required') {
-        this.session.promptReauth();
+      if (
+        retry &&
+        error.code === 'reauth_required' &&
+        (await this.session.requestReauth())
+      ) {
+        return this.request(method, path, again);
       }
       throw error;
     }
@@ -187,7 +209,8 @@ export default class ApiService extends Service {
   // Session
 
   getSession(): Promise<SessionResponse> {
-    return this.request('GET', '/api/session');
+    // The session is what a refused request is checked against.
+    return this.request('GET', '/api/session', { retry: false });
   }
 
   logout(): Promise<void> {

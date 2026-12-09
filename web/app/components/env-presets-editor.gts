@@ -1,14 +1,11 @@
 import Component from '@glimmer/component';
-import { service } from '@ember/service';
 import { on } from '@ember/modifier';
 import { fn } from '@ember/helper';
 import { tracked } from '@glimmer/tracking';
 import { modifier } from 'ember-modifier';
 import Badge from './badge';
-import Banner from './banner';
 import Button from './button';
 import Icon from './icon';
-import type SessionService from 'koroku-console/services/session';
 import { inputValue } from 'koroku-console/utils/dom';
 import {
   frameworkLabel,
@@ -49,7 +46,6 @@ interface EnvPresetsEditorSignature {
  * removable, and rows of the user's own.
  */
 export default class EnvPresetsEditor extends Component<EnvPresetsEditorSignature> {
-  @service declare session: SessionService;
   /** The row the user just added, whose key gets the focus. */
   @tracked addedId = '';
 
@@ -59,13 +55,6 @@ export default class EnvPresetsEditor extends Component<EnvPresetsEditorSignatur
 
   get skipped(): { key: string; service: string }[] {
     return this.args.presets?.skipped ?? [];
-  }
-
-  /** Saving variables needs a recent login, and logging in loses the form. */
-  get needsReauth(): boolean {
-    return (
-      !this.session.recentlyAuthenticated && this.args.draft.vars.length > 0
-    );
   }
 
   keyError = (row: EnvDraftRow): string | undefined =>
@@ -92,8 +81,6 @@ export default class EnvPresetsEditor extends Component<EnvPresetsEditorSignatur
   };
 
   isAdded = (row: EnvDraftRow): boolean => row.id === this.addedId;
-
-  reauthenticate = () => this.session.reauthenticate();
 
   <template>
     <div class="env-presets" data-test-env-presets>
@@ -231,25 +218,6 @@ export default class EnvPresetsEditor extends Component<EnvPresetsEditorSignatur
 
       {{#if @error}}
         <p class="field-error" data-test-env-presets-error>{{@error}}</p>
-      {{/if}}
-
-      {{#if this.needsReauth}}
-        <Banner
-          @tone="warning"
-          @title="環境変数を一緒に保存するには再ログインが必要です"
-          data-test-env-presets-reauth
-        >
-          <:default>
-            再ログインすると入力が消えるので、先に再ログインするか、変数を外して作成し、あとで「環境変数」タブで足してください。
-          </:default>
-          <:actions>
-            <Button
-              @size="small"
-              data-test-env-presets-reauth-button
-              {{on "click" this.reauthenticate}}
-            >GitHub で再ログイン</Button>
-          </:actions>
-        </Banner>
       {{/if}}
     </div>
   </template>
