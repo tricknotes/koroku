@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -622,5 +625,47 @@ func TestSessionCookieCannotBePlantedByASiblingApp(t *testing.T) {
 	// HTTPS consoles announce HSTS.
 	if got := b.do(http.MethodGet, "/", "", nil).Header().Get("Strict-Transport-Security"); !strings.HasPrefix(got, "max-age=") {
 		t.Errorf("Strict-Transport-Security = %q", got)
+	}
+}
+
+// sessionInPage reads the session written into the page's head.
+func sessionInPage(t *testing.T, page string) map[string]any {
+	t.Helper()
+	_, rest, found := strings.Cut(page, `<meta name="koroku-session" content="`)
+	if !found {
+		t.Fatalf("the page has no session: %q", page)
+	}
+	content, _, _ := strings.Cut(rest, `">`)
+	var session map[string]any
+	if err := json.Unmarshal([]byte(html.UnescapeString(content)), &session); err != nil {
+		t.Fatalf("the session in the page: %v (%q)", err, content)
+	}
+	return session
+}
+
+func TestPageCarriesTheSession(t *testing.T) {
+	srv, _ := newAuthServer(t, defaultGitHub())
+	b := newBrowser(t, srv.Handler())
+
+	page := b.do(http.MethodGet, "/apps/blog", "", nil)
+	if got := sessionInPage(t, page.Body.String()); got["authenticated"] != false || got["user"] != nil {
+		t.Errorf("before login: %v", got)
+	}
+
+	b.login("code-owner")
+	page = b.do(http.MethodGet, "/apps/blog", "", nil)
+	if cc := page.Header().Get("Cache-Control"); cc != "private, no-cache" {
+		t.Errorf("Cache-Control = %q", cc)
+	}
+	got := sessionInPage(t, page.Body.String())
+	var want map[string]any
+	if err := json.Unmarshal(b.do(http.MethodGet, "/api/session", "", nil).Body.Bytes(), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) || got["authenticated"] != true {
+		t.Errorf("the page says %v, /api/session says %v", got, want)
+	}
+	if !strings.Contains(page.Body.String(), "<title>console</title>") || !strings.HasSuffix(page.Body.String(), "</head><body></body>") {
+		t.Errorf("the page lost its content: %q", page.Body)
 	}
 }

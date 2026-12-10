@@ -16,6 +16,7 @@ import type {
   AppVolume,
   BackupOverview,
   Deployment,
+  SessionResponse,
   SystemInfo,
 } from 'koroku-console/utils/types';
 
@@ -240,6 +241,15 @@ export class FakeBrowser extends BrowserService {
 
   override get search(): string {
     return this.query;
+  }
+
+  /** What koroku wrote into the page; null as on the development server. */
+  embeddedSession: SessionResponse | null = null;
+
+  override takeEmbeddedSession(): SessionResponse | null {
+    const session = this.embeddedSession;
+    this.embeddedSession = null;
+    return session;
   }
 
   override assign(url: string): void {

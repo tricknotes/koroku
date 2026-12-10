@@ -376,27 +376,31 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	sess, ok := sessionFrom(r)
+	writeJSON(w, http.StatusOK, s.sessionBody(sess, ok))
+}
+
+// sessionBody is what `GET /api/session` answers for a request with the
+// session sess (ok: it has one).
+func (s *Server) sessionBody(sess store.Session, ok bool) map[string]any {
 	if s.auth.InsecureNoAuth {
-		writeJSON(w, http.StatusOK, map[string]any{
+		return map[string]any{
 			"authenticated": true,
 			"user":          map[string]any{"id": 0, "login": "local", "avatar_url": "", "owner": true},
 			"reauth_until":  nil,
-		})
-		return
+		}
 	}
-	sess, ok := sessionFrom(r)
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
-		return
+		return map[string]any{"authenticated": false}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"authenticated": true,
 		"user": map[string]any{
 			"id": sess.GitHubUserID, "login": sess.Login, "avatar_url": sess.AvatarURL,
 			"owner": sess.GitHubUserID == s.auth.AllowedUserID,
 		},
 		"reauth_until": sess.CreatedAt.Add(ReauthWindow),
-	})
+	}
 }
 
 func (s *Server) callbackURL() string { return s.auth.ConsoleURL + "/auth/github/callback" }

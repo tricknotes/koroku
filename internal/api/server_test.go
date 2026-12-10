@@ -65,7 +65,7 @@ func newTestServer(t *testing.T, mutate func(*Options)) *Server {
 			DockerVersion: "29.8.0",
 		}},
 		Web: fstest.MapFS{
-			"index.html":        {Data: []byte("<!doctype html><title>console</title>")},
+			"index.html":        {Data: []byte("<!doctype html><head><title>console</title></head><body></body>")},
 			"assets/app-abc.js": {Data: []byte("console.log('app')")},
 			"robots.txt":        {Data: []byte("User-agent: *\nDisallow: /\n")},
 			"favicon.ico":       {Data: []byte("\x00\x00\x01\x00\x01\x00 \x00")},
@@ -151,7 +151,7 @@ func TestSPAServing(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>console</title>") {
 			t.Errorf("status = %d, body = %q", rec.Code, rec.Body)
 		}
-		if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		if cc := rec.Header().Get("Cache-Control"); cc != "private, no-cache" {
 			t.Errorf("Cache-Control = %q", cc)
 		}
 	})
@@ -266,6 +266,13 @@ func TestSPACompressedBuild(t *testing.T) {
 	} {
 		t.Run("gzip accepted "+tc.target, func(t *testing.T) {
 			rec := get(tc.target, "br, gzip")
+			if tc.contentType == "text/html" {
+				// The page is written per request (it carries the session).
+				if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != tc.body {
+					t.Errorf("status = %d, Content-Encoding = %q, body = %q", rec.Code, rec.Header().Get("Content-Encoding"), rec.Body)
+				}
+				return
+			}
 			if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
 				t.Fatalf("status = %d, Content-Encoding = %q", rec.Code, rec.Header().Get("Content-Encoding"))
 			}
