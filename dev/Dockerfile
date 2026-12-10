@@ -66,7 +66,7 @@ ENV PATH=/cache/go/bin:$PATH
 
 FROM go AS full
 
-ARG PNPM_VERSION=12.23.0
+ARG PNPM_VERSION=12.28.0
 
 # fonts-noto-cjk gives Chromium glyphs for Japanese text, so screenshots of
 # the management UI taken in this image are readable.
