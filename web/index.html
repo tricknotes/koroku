@@ -18,6 +18,25 @@
     {{content-for "head-footer"}}
   </head>
   <body>
+    <!--
+      Shown from the moment the stylesheet is there until the console's code
+      has run and drawn the real top bar in its place (templates/application
+      removes this). Same classes as the real one, so nothing moves.
+    -->
+    <div id="page-shell" aria-hidden="true">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <span class="wordmark">
+            <svg class="icon" viewBox="0 0 16 16" focusable="false">
+              <path class="icon-fill" d="M3.5 1.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"></path>
+              <path class="icon-cut" d="M5 5.25h6M5 8h6M5 10.75h3.25"></path>
+            </svg>
+            koroku
+          </span>
+        </div>
+      </header>
+    </div>
+
     {{content-for "body"}}
 
     <script src="/@embroider/virtual/vendor.js"></script>

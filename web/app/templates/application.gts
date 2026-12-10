@@ -1,5 +1,6 @@
 import Component from '@glimmer/component';
 import { tracked } from '@glimmer/tracking';
+import type Owner from '@ember/owner';
 import { service } from '@ember/service';
 import { LinkTo } from '@ember/routing';
 import type RouterService from '@ember/routing/router-service';
@@ -18,6 +19,12 @@ import type SessionService from 'koroku-console/services/session';
 export default class ApplicationTemplate extends Component {
   @service declare session: SessionService;
   @service declare router: RouterService;
+
+  constructor(owner: Owner, args: object) {
+    super(owner, args);
+    // The top bar that index.html shows until this one is drawn.
+    document.getElementById('page-shell')?.remove();
+  }
 
   @tracked loggingOut = false;
   @tracked logoutError: unknown = null;

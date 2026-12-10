@@ -47,13 +47,29 @@ const OPEN_LOGIN_WINDOW = (result) => `(() => {
  * name, path, what to wait for, and optionally: viewport, `dark`, `keys`
  * (pressed before the capture, to show keyboard focus), `click` / `clicks`
  * (selectors, clicked in order), `script` and `then` (see `capture`),
- * `settle` (how long to wait before the capture, in milliseconds), or
+ * `settle` (how long to wait before the capture, in milliseconds), `block`
+ * (URL patterns the page is not allowed to load), or
  * `mutates` for a shot that changes what the mock answers (it is reset
  * afterwards).
  */
 const SHOTS = [
   { name: 'list-healthy', path: '/?scenario=healthy', wait: LIST },
   { name: 'list-warnings', path: '/?scenario=warnings', wait: LIST },
+  // What index.html shows until the console's code has run: the code is
+  // kept from loading, so the shell stays.
+  {
+    name: 'page-shell',
+    path: '/?scenario=healthy',
+    wait: '#page-shell',
+    block: ['*/assets/main-*.js'],
+  },
+  {
+    name: 'page-shell-phone',
+    path: '/?scenario=healthy',
+    wait: '#page-shell',
+    block: ['*/assets/main-*.js'],
+    ...PHONE,
+  },
   // Opening an app that takes a while: the loading substate of the app
   // detail (templates/app-loading), with the bar along the top edge.
   {
@@ -3740,6 +3756,10 @@ async function capture(browser, shot, theme) {
   await page('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-color-scheme', value: theme }],
   });
+  if (shot.block) {
+    await page('Network.enable');
+    await page('Network.setBlockedURLs', { urls: shot.block });
+  }
   // `theme=system` clears a theme pinned by an earlier visit.
   const separator = shot.path.includes('?') ? '&' : '?';
   await page('Page.navigate', {
