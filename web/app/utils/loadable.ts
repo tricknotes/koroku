@@ -4,6 +4,7 @@ import {
   unavailability,
   type Unavailability,
 } from 'koroku-console/utils/errors';
+import type { Kept } from 'koroku-console/services/read-cache';
 
 /**
  * Tracked state of one asynchronous read: the value, whether it is loading
@@ -21,26 +22,46 @@ export default class Loadable<T> {
   @tracked stale = false;
 
   private sequence = 0;
+  /** The value on screen is the kept one of an earlier visit. */
+  private fromEarlier = false;
 
-  constructor(private readonly fetcher: () => Promise<T>) {}
+  /**
+   * With `kept`, the value of an earlier visit is there from the start
+   * and each new one is kept for the next.
+   */
+  constructor(
+    private readonly fetcher: () => Promise<T>,
+    private readonly kept?: Kept<T>,
+  ) {
+    const earlier = kept?.read();
+    if (earlier !== undefined) {
+      this.value = earlier;
+      this.loaded = true;
+      this.fromEarlier = true;
+    }
+  }
 
   /**
    * Fetches the value. With `quiet` the previous value stays visible while
-   * the request runs and a failure keeps it (used for polling).
+   * the request runs and a failure keeps it (used for polling). The first
+   * fetch over a value kept from an earlier visit is quiet too.
    */
   async load(options: { quiet?: boolean } = {}): Promise<void> {
     const sequence = ++this.sequence;
-    if (!options.quiet) this.loading = true;
+    const quiet = options.quiet || this.fromEarlier;
+    this.fromEarlier = false;
+    if (!quiet) this.loading = true;
     try {
       const value = await this.fetcher();
       if (sequence !== this.sequence) return;
+      this.kept?.write(value);
       this.value = value;
       this.error = null;
       this.loaded = true;
       this.stale = false;
     } catch (error) {
       if (sequence !== this.sequence) return;
-      if (options.quiet && this.loaded) {
+      if (quiet && this.loaded) {
         this.stale = true;
         return;
       }
@@ -55,6 +76,8 @@ export default class Loadable<T> {
   /** Replaces the value without a request (after a mutation returned it). */
   set(value: T): void {
     this.sequence++;
+    this.fromEarlier = false;
+    this.kept?.write(value);
     this.value = value;
     this.error = null;
     this.loaded = true;
@@ -65,6 +88,8 @@ export default class Loadable<T> {
   /** Forgets the value and any request still running (back to not loaded). */
   reset(): void {
     this.sequence++;
+    this.fromEarlier = false;
+    this.kept?.forget();
     this.value = null;
     this.error = null;
     this.loaded = false;

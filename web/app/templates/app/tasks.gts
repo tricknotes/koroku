@@ -23,6 +23,8 @@ import TabSection from 'koroku-console/components/tab-section';
 import TaskRunDetail from 'koroku-console/components/task-run-detail';
 import TimeUntil from 'koroku-console/components/time-until';
 import type ApiService from 'koroku-console/services/api';
+import type ReadCacheService from 'koroku-console/services/read-cache';
+import type { Kept } from 'koroku-console/services/read-cache';
 import type PollerService from 'koroku-console/services/poller';
 import type SessionService from 'koroku-console/services/session';
 import type AppContext from 'koroku-console/utils/app-context';
@@ -135,13 +137,26 @@ interface Signature {
  */
 export default class AppTasksTemplate extends Component<Signature> {
   @service declare api: ApiService;
+  @service('read-cache') declare readCache: ReadCacheService;
+
+  /** Where a read keeps its last value for the next visit of this screen. */
+  private keep<T>(key: () => string): Kept<T> {
+    return this.readCache.slot<T>(key);
+  }
   @service declare poller: PollerService;
   @service declare session: SessionService;
 
-  tasks = new Loadable<TaskList>(() => this.api.listTasks(this.app.slug));
-  runs = new Loadable<TaskRun[]>(() => this.api.listTaskRuns(this.app.slug));
-  services = new Loadable<ServiceStatus[]>(() =>
-    this.api.listServices(this.app.slug),
+  tasks = new Loadable<TaskList>(
+    () => this.api.listTasks(this.app.slug),
+    this.keep(() => `tasks:${this.app.slug}`),
+  );
+  runs = new Loadable<TaskRun[]>(
+    () => this.api.listTaskRuns(this.app.slug),
+    this.keep(() => `task-runs:${this.app.slug}`),
+  );
+  services = new Loadable<ServiceStatus[]>(
+    () => this.api.listServices(this.app.slug),
+    this.keep(() => `services:${this.app.slug}`),
   );
 
   // The command typed on the spot.

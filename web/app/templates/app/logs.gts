@@ -19,6 +19,8 @@ import LogStream from 'koroku-console/components/log-stream';
 import ToggleSwitch from 'koroku-console/components/toggle-switch';
 import type AppLogsController from 'koroku-console/controllers/app/logs';
 import type ApiService from 'koroku-console/services/api';
+import type ReadCacheService from 'koroku-console/services/read-cache';
+import type { Kept } from 'koroku-console/services/read-cache';
 import type EventSourceService from 'koroku-console/services/event-source';
 import type { Stream } from 'koroku-console/services/event-source';
 import type StorageService from 'koroku-console/services/storage';
@@ -118,11 +120,18 @@ interface Signature {
  */
 export default class AppLogsTemplate extends Component<Signature> {
   @service declare api: ApiService;
+  @service('read-cache') declare readCache: ReadCacheService;
+
+  /** Where a read keeps its last value for the next visit of this screen. */
+  private keep<T>(key: () => string): Kept<T> {
+    return this.readCache.slot<T>(key);
+  }
   @service('event-source') declare eventSource: EventSourceService;
   @service declare storage: StorageService;
 
-  services = new Loadable<ServiceStatus[]>(() =>
-    this.api.listServices(this.slug),
+  services = new Loadable<ServiceStatus[]>(
+    () => this.api.listServices(this.slug),
+    this.keep(() => `services:${this.slug}`),
   );
   archives = new Loadable<LogArchive[]>(() =>
     this.api.listLogArchives(this.slug, this.service),

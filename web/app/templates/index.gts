@@ -18,6 +18,8 @@ import RelativeTime from 'koroku-console/components/relative-time';
 import RowList from 'koroku-console/components/row-list';
 import StatusIndicator from 'koroku-console/components/status-indicator';
 import type ApiService from 'koroku-console/services/api';
+import type ReadCacheService from 'koroku-console/services/read-cache';
+import type { Kept } from 'koroku-console/services/read-cache';
 import type PollerService from 'koroku-console/services/poller';
 import type SessionService from 'koroku-console/services/session';
 import {
@@ -115,12 +117,27 @@ function when(deployment: Deployment): string | null {
 
 export default class IndexTemplate extends Component {
   @service declare api: ApiService;
+  @service('read-cache') declare readCache: ReadCacheService;
+
+  /** Where a read keeps its last value for the next visit of this screen. */
+  private keep<T>(key: () => string): Kept<T> {
+    return this.readCache.slot<T>(key);
+  }
   @service declare poller: PollerService;
   @service declare session: SessionService;
 
-  apps = new Loadable<App[]>(() => this.api.listApps());
-  system = new Loadable<SystemInfo>(() => this.api.getSystem());
-  backups = new Loadable<BackupOverview>(() => this.api.getBackups());
+  apps = new Loadable<App[]>(
+    () => this.api.listApps(),
+    this.keep(() => 'apps'),
+  );
+  system = new Loadable<SystemInfo>(
+    () => this.api.getSystem(),
+    this.keep(() => 'system'),
+  );
+  backups = new Loadable<BackupOverview>(
+    () => this.api.getBackups(),
+    this.keep(() => 'backups'),
+  );
 
   constructor(owner: Owner, args: object) {
     super(owner, args);

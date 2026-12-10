@@ -9,6 +9,8 @@ import Icon from 'koroku-console/components/icon';
 import MembersPanel from 'koroku-console/components/members-panel';
 import StatusIndicator from 'koroku-console/components/status-indicator';
 import type ApiService from 'koroku-console/services/api';
+import type ReadCacheService from 'koroku-console/services/read-cache';
+import type { Kept } from 'koroku-console/services/read-cache';
 import Loadable from 'koroku-console/utils/loadable';
 import type { GitHubAppStatus, SystemInfo } from 'koroku-console/utils/types';
 
@@ -61,9 +63,21 @@ function idText(id: number): string {
  */
 export default class SystemAdminTemplate extends Component {
   @service declare api: ApiService;
+  @service('read-cache') declare readCache: ReadCacheService;
 
-  system = new Loadable<SystemInfo>(() => this.api.getSystem());
-  github = new Loadable<GitHubAppStatus>(() => this.api.getGitHubApp());
+  /** Where a read keeps its last value for the next visit of this screen. */
+  private keep<T>(key: () => string): Kept<T> {
+    return this.readCache.slot<T>(key);
+  }
+
+  system = new Loadable<SystemInfo>(
+    () => this.api.getSystem(),
+    this.keep(() => 'system'),
+  );
+  github = new Loadable<GitHubAppStatus>(
+    () => this.api.getGitHubApp(),
+    this.keep(() => 'github-app'),
+  );
 
   constructor(owner: Owner, args: object) {
     super(owner, args);

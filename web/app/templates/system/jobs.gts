@@ -13,6 +13,8 @@ import RowList from 'koroku-console/components/row-list';
 import StatusIndicator from 'koroku-console/components/status-indicator';
 import TimeUntil from 'koroku-console/components/time-until';
 import type ApiService from 'koroku-console/services/api';
+import type ReadCacheService from 'koroku-console/services/read-cache';
+import type { Kept } from 'koroku-console/services/read-cache';
 import type PollerService from 'koroku-console/services/poller';
 import { backupHealth } from 'koroku-console/utils/backup-status';
 import { formatDuration } from 'koroku-console/utils/format';
@@ -104,10 +106,22 @@ function latestRuns(overview: BackupOverview): BackupRun[] {
  */
 export default class SystemJobsTemplate extends Component {
   @service declare api: ApiService;
+  @service('read-cache') declare readCache: ReadCacheService;
+
+  /** Where a read keeps its last value for the next visit of this screen. */
+  private keep<T>(key: () => string): Kept<T> {
+    return this.readCache.slot<T>(key);
+  }
   @service declare poller: PollerService;
 
-  system = new Loadable<SystemInfo>(() => this.api.getSystem());
-  backups = new Loadable<BackupOverview>(() => this.api.getBackups());
+  system = new Loadable<SystemInfo>(
+    () => this.api.getSystem(),
+    this.keep(() => 'system'),
+  );
+  backups = new Loadable<BackupOverview>(
+    () => this.api.getBackups(),
+    this.keep(() => 'backups'),
+  );
 
   @tracked startingBackup = false;
   @tracked backupError: unknown = null;

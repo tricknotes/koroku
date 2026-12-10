@@ -27,6 +27,8 @@ import scrollIntoViewWhen from 'koroku-console/modifiers/scroll-into-view-when';
 import ReviewAppsPanel from 'koroku-console/components/review-apps-panel';
 import { hasReviewTab } from 'koroku-console/utils/review';
 import type ApiService from 'koroku-console/services/api';
+import type ReadCacheService from 'koroku-console/services/read-cache';
+import type { Kept } from 'koroku-console/services/read-cache';
 import type PollerService from 'koroku-console/services/poller';
 import type AppContext from 'koroku-console/utils/app-context';
 import type AppDeployController from 'koroku-console/controllers/app/deploy';
@@ -155,6 +157,12 @@ interface Signature {
 
 export default class AppDeployTemplate extends Component<Signature> {
   @service declare api: ApiService;
+  @service('read-cache') declare readCache: ReadCacheService;
+
+  /** Where a read keeps its last value for the next visit of this screen. */
+  private keep<T>(key: () => string): Kept<T> {
+    return this.readCache.slot<T>(key);
+  }
   @service declare poller: PollerService;
 
   branches = new Loadable<Branch[]>(() =>
@@ -163,13 +171,15 @@ export default class AppDeployTemplate extends Component<Signature> {
   commits = new Loadable<Commit[]>(() =>
     this.api.listCommits(this.app.repo_full_name, this.branch),
   );
-  history = new Loadable<Deployment[]>(async () => {
-    const { deployments, pendingAutoDeploy } = await this.api.deploymentHistory(
-      this.app.slug,
-    );
-    this.pendingAutoDeploy = pendingAutoDeploy;
-    return deployments;
-  });
+  history = new Loadable<Deployment[]>(
+    async () => {
+      const { deployments, pendingAutoDeploy } =
+        await this.api.deploymentHistory(this.app.slug);
+      this.pendingAutoDeploy = pendingAutoDeploy;
+      return deployments;
+    },
+    this.keep(() => `deployments:${this.app.slug}:history`),
+  );
   /**
    * A push received while a command runs on the app, deployed once the
    * command ends (ARCHITECTURE 5.2).

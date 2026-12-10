@@ -3,6 +3,7 @@ import type ApiService from 'koroku-console/services/api';
 import AppContext from 'koroku-console/utils/app-context';
 import { ApiError } from 'koroku-console/utils/errors';
 import Loadable from 'koroku-console/utils/loadable';
+import type { Kept } from 'koroku-console/services/read-cache';
 import type { App } from 'koroku-console/utils/types';
 import { makeApp } from 'koroku-console/tests/helpers/fakes';
 
@@ -29,7 +30,69 @@ function queue<T>(): { fetcher: () => Promise<T>; requests: Pending<T>[] } {
   };
 }
 
+/** A place for one kept value, as `service:read-cache` hands out. */
+function slot<T>(initial?: T): Kept<T> & { value: T | undefined } {
+  const kept = {
+    value: initial,
+    read: () => kept.value,
+    write: (value: T) => void (kept.value = value),
+    forget: () => void (kept.value = undefined),
+  };
+  return kept;
+}
+
 module('Unit | Utility | loadable', function () {
+  test('a value kept from an earlier visit is there at once and refreshed quietly', async function (assert) {
+    const { fetcher, requests } = queue<string>();
+    const kept = slot('earlier');
+    const data = new Loadable(fetcher, kept);
+
+    assert.true(data.loaded, 'shown without asking');
+    assert.strictEqual(data.value, 'earlier');
+
+    const loading = data.load();
+    assert.false(data.loading, 'no loading state over what is on screen');
+    requests[0]!.resolve('fresh');
+    await loading;
+
+    assert.strictEqual(data.value, 'fresh');
+    assert.strictEqual(kept.value, 'fresh', 'kept for the next visit');
+    assert.false(data.stale);
+  });
+
+  test('a kept value stays, marked stale, when its refresh fails', async function (assert) {
+    const { fetcher, requests } = queue<string>();
+    const data = new Loadable(fetcher, slot('earlier'));
+
+    const loading = data.load();
+    requests[0]!.reject(new Error('down'));
+    await loading;
+
+    assert.strictEqual(data.value, 'earlier');
+    assert.true(data.stale);
+    assert.strictEqual(data.error, null);
+
+    const again = data.load();
+    assert.true(data.loading, 'asking again by hand is a plain load');
+    requests[1]!.resolve('fresh');
+    await again;
+    assert.false(data.stale);
+  });
+
+  test('set keeps the value and reset forgets it', function (assert) {
+    const { fetcher } = queue<string>();
+    const kept = slot<string>();
+    const data = new Loadable(fetcher, kept);
+
+    assert.false(data.loaded, 'nothing kept: not loaded');
+
+    data.set('changed here');
+    assert.strictEqual(kept.value, 'changed here');
+
+    data.reset();
+    assert.strictEqual(kept.value, undefined);
+  });
+
   test('it is loading until the first answer, then loaded', async function (assert) {
     const { fetcher, requests } = queue<string>();
     const data = new Loadable(fetcher);

@@ -4,6 +4,7 @@ import type RouterService from '@ember/routing/router-service';
 import type { SessionUser } from 'koroku-console/utils/types';
 import type ApiService from './api';
 import type BrowserService from './browser';
+import type ReadCacheService from './read-cache';
 
 /** Where the OAuth flow starts; `return_to` brings the user back. */
 export function loginUrl(returnTo?: string): string {
@@ -25,6 +26,7 @@ export default class SessionService extends Service {
   @service declare api: ApiService;
   @service declare router: RouterService;
   @service declare browser: BrowserService;
+  @service('read-cache') declare readCache: ReadCacheService;
 
   @tracked authenticated = false;
   @tracked user: SessionUser | null = null;
@@ -69,6 +71,8 @@ export default class SessionService extends Service {
   invalidate(): void {
     this.authenticated = false;
     this.user = null;
+    // What was read belongs to who was logged in.
+    this.readCache.clear();
     if (this.router.currentRouteName !== 'login') {
       this.router.transitionTo('login');
     }

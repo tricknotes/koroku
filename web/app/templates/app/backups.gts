@@ -22,6 +22,8 @@ import RowList from 'koroku-console/components/row-list';
 import StatusIndicator from 'koroku-console/components/status-indicator';
 import TimeUntil from 'koroku-console/components/time-until';
 import type ApiService from 'koroku-console/services/api';
+import type ReadCacheService from 'koroku-console/services/read-cache';
+import type { Kept } from 'koroku-console/services/read-cache';
 import type PollerService from 'koroku-console/services/poller';
 import type SessionService from 'koroku-console/services/session';
 import type BrowserService from 'koroku-console/services/browser';
@@ -101,16 +103,29 @@ interface Signature {
 
 export default class AppBackupsTemplate extends Component<Signature> {
   @service declare api: ApiService;
+  @service('read-cache') declare readCache: ReadCacheService;
+
+  /** Where a read keeps its last value for the next visit of this screen. */
+  private keep<T>(key: () => string): Kept<T> {
+    return this.readCache.slot<T>(key);
+  }
   @service declare poller: PollerService;
   @service declare session: SessionService;
   @service declare browser: BrowserService;
 
-  overview = new Loadable<BackupOverview>(() => this.api.getBackups());
-  /** This app's outcome only: other apps' failures stay out of this tab. */
-  status = new Loadable<AppBackupStatus>(() =>
-    this.api.getAppBackupStatus(this.slug),
+  overview = new Loadable<BackupOverview>(
+    () => this.api.getBackups(),
+    this.keep(() => 'backups'),
   );
-  snapshots = new Loadable<Snapshot[]>(() => this.api.listSnapshots(this.slug));
+  /** This app's outcome only: other apps' failures stay out of this tab. */
+  status = new Loadable<AppBackupStatus>(
+    () => this.api.getAppBackupStatus(this.slug),
+    this.keep(() => `backup-status:${this.slug}`),
+  );
+  snapshots = new Loadable<Snapshot[]>(
+    () => this.api.listSnapshots(this.slug),
+    this.keep(() => `snapshots:${this.slug}`),
+  );
 
   @tracked starting = false;
   @tracked runError: unknown = null;

@@ -16,6 +16,8 @@ import ServiceReservation from 'koroku-console/components/service-reservation';
 import SettingsSummary from 'koroku-console/components/settings-summary';
 import TabSection from 'koroku-console/components/tab-section';
 import type ApiService from 'koroku-console/services/api';
+import type ReadCacheService from 'koroku-console/services/read-cache';
+import type { Kept } from 'koroku-console/services/read-cache';
 import type PollerService from 'koroku-console/services/poller';
 import type AppResourcesController from 'koroku-console/controllers/app/resources';
 import type AppContext from 'koroku-console/utils/app-context';
@@ -68,10 +70,17 @@ interface Signature {
  */
 export default class AppResourcesTemplate extends Component<Signature> {
   @service declare api: ApiService;
+  @service('read-cache') declare readCache: ReadCacheService;
+
+  /** Where a read keeps its last value for the next visit of this screen. */
+  private keep<T>(key: () => string): Kept<T> {
+    return this.readCache.slot<T>(key);
+  }
   @service declare poller: PollerService;
 
-  services = new Loadable<ServiceStatus[]>(() =>
-    this.api.listServices(this.app.slug),
+  services = new Loadable<ServiceStatus[]>(
+    () => this.api.listServices(this.app.slug),
+    this.keep(() => `services:${this.app.slug}`),
   );
 
   constructor(owner: Owner, args: Signature['Args']) {
