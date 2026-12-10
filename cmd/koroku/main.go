@@ -27,6 +27,7 @@ import (
 	"github.com/tricknotes/koroku/internal/gitrepo"
 	"github.com/tricknotes/koroku/internal/idle"
 	"github.com/tricknotes/koroku/internal/logs"
+	"github.com/tricknotes/koroku/internal/memo"
 	"github.com/tricknotes/koroku/internal/objstore"
 	"github.com/tricknotes/koroku/internal/pitr"
 	"github.com/tricknotes/koroku/internal/review"
@@ -187,7 +188,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 	// The long-running work registers here; koroku upgrade and koroku drain
 	// wait for it through the control socket (ARCHITECTURE 10.10).
 	gate := &drain.Gate{Now: clk.Now}
-	prober := system.Host{DataDir: cfg.DataDir, Runner: run}
+	prober := system.Host{
+		DataDir: cfg.DataDir, Runner: run,
+		DockerVersions: memo.New[struct{}, string](system.DockerVersionTTL, clk),
+	}
 	fetcher := gitrepo.Fetcher{Runner: run, AllowFileURLs: cfg.Deploy.AllowFileRepos}
 
 	// Routing: the whole Caddy configuration is derived from the database

@@ -5,6 +5,7 @@ package system
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tricknotes/koroku/internal/memo"
 	"github.com/tricknotes/koroku/internal/runner"
 )
 
@@ -59,7 +61,13 @@ type Host struct {
 	Runner runner.Runner
 	// MeminfoPath overrides /proc/meminfo in tests.
 	MeminfoPath string
+	// DockerVersions, when set, keeps the answer of `docker version`: the
+	// host status line asks for it on every poll (ARCHITECTURE 9.11).
+	DockerVersions *memo.Cache[struct{}, string]
 }
+
+// DockerVersionTTL is how long a Docker upgrade may go unnoticed.
+const DockerVersionTTL = 5 * time.Minute
 
 // Info implements Prober.
 func (h Host) Info(ctx context.Context) Info {
@@ -155,6 +163,17 @@ func (h Host) dockerVersion(ctx context.Context) string {
 	if h.Runner == nil {
 		return ""
 	}
+	// A failure is not kept, so Docker coming back shows at once.
+	version, _ := h.DockerVersions.Get(ctx, struct{}{}, func(ctx context.Context) (string, error) {
+		if v := h.readDockerVersion(ctx); v != "" {
+			return v, nil
+		}
+		return "", errors.New("docker version: no answer")
+	})
+	return version
+}
+
+func (h Host) readDockerVersion(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	out, err := runner.Output(ctx, h.Runner, runner.Cmd{

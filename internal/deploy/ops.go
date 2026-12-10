@@ -811,15 +811,27 @@ type usage struct {
 // containers with `docker stats`. Containers that are not running are absent
 // from the result.
 func (e *Engine) containerUsage(ctx context.Context, containers []string) map[string]usage {
-	result := map[string]usage{}
 	if len(containers) == 0 {
-		return result
+		return nil
 	}
+	// The figures are a nicety; the listing works without them.
+	result, _ := e.usages.Get(ctx, strings.Join(containers, " "), func(ctx context.Context) (map[string]usage, error) {
+		return e.measureUsage(ctx, containers)
+	})
+	return result
+}
+
+// usageTTL is how old the figures of `docker stats` may be. The command
+// takes seconds (it measures the CPU twice), and the screens that show the
+// figures ask for them every few seconds.
+const usageTTL = 5 * time.Second
+
+func (e *Engine) measureUsage(ctx context.Context, containers []string) (map[string]usage, error) {
+	result := map[string]usage{}
 	args := append([]string{"stats", "--no-stream", "--format", "json"}, containers...)
 	out, err := runner.Output(ctx, e.opts.Runner, runner.Cmd{Name: "docker", Args: args})
 	if err != nil {
-		// The figures are a nicety; the listing works without them.
-		return result
+		return nil, fmt.Errorf("docker stats: %w", err)
 	}
 	for _, line := range bytes.Split(bytes.TrimSpace(out), []byte("\n")) {
 		var row struct{ Name, MemUsage, CPUPerc string }
@@ -838,5 +850,5 @@ func (e *Engine) containerUsage(ctx context.Context, containers []string) map[st
 		}
 		result[row.Name] = u
 	}
-	return result
+	return result, nil
 }
