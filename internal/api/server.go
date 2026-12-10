@@ -3,13 +3,19 @@
 package api
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
+	"path"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -463,6 +469,10 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 
 // spaHandler serves built frontend files and falls back to index.html so
 // that client-side routes work on reload.
+//
+// The build keeps its text files gzip-compressed (name + ".gz") to hold the
+// binary's size down, and leaves files that do not compress (images) as they
+// are. A compressed file goes out as it is to a client that accepts gzip.
 func (s *Server) spaHandler() http.Handler {
 	var files http.Handler
 	if s.web != nil {
@@ -473,8 +483,8 @@ func (s *Server) spaHandler() http.Handler {
 			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 			return
 		}
-		index, err := s.readIndex()
-		if err != nil {
+		indexGzipped, ok := s.webFile("index.html")
+		if !ok {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("The frontend is not built. Run `make web` and rebuild koroku.\n"))
@@ -482,12 +492,16 @@ func (s *Server) spaHandler() http.Handler {
 		}
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if name != "" && name != "index.html" {
-			if info, err := fs.Stat(s.web, name); err == nil && !info.IsDir() {
+			if gzipped, ok := s.webFile(name); ok {
 				if strings.HasPrefix(name, "assets/") {
 					// Vite emits content-hashed file names under assets/.
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				}
-				files.ServeHTTP(w, r)
+				if gzipped {
+					s.serveGzippedWebFile(w, r, name)
+				} else {
+					files.ServeHTTP(w, r)
+				}
 				return
 			}
 			if strings.HasPrefix(name, "assets/") {
@@ -498,18 +512,91 @@ func (s *Server) spaHandler() http.Handler {
 				return
 			}
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		if indexGzipped {
+			s.serveGzippedWebFile(w, r, "index.html")
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.Method == http.MethodHead {
+			return
+		}
+		index, err := fs.ReadFile(s.web, "index.html")
+		if err != nil {
 			return
 		}
 		_, _ = w.Write(index)
 	})
 }
 
-func (s *Server) readIndex() ([]byte, error) {
+// webFile reports whether the frontend build has the file name, and whether
+// it is there only in its compressed form.
+func (s *Server) webFile(name string) (gzipped, ok bool) {
 	if s.web == nil {
-		return nil, fs.ErrNotExist
+		return false, false
 	}
-	return fs.ReadFile(s.web, "index.html")
+	if info, err := fs.Stat(s.web, name); err == nil && !info.IsDir() {
+		return false, true
+	}
+	if info, err := fs.Stat(s.web, name+".gz"); err == nil && !info.IsDir() {
+		return true, true
+	}
+	return false, false
+}
+
+// serveGzippedWebFile answers with the file the build holds as name + ".gz".
+func (s *Server) serveGzippedWebFile(w http.ResponseWriter, r *http.Request, name string) {
+	data, err := fs.ReadFile(s.web, name+".gz")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	ctype := mime.TypeByExtension(path.Ext(name))
+	if ctype == "" {
+		// Only text files are compressed, and sniffing would look at the
+		// compressed bytes.
+		ctype = "text/plain; charset=utf-8"
+	}
+	h.Set("Content-Type", ctype)
+	h.Add("Vary", "Accept-Encoding")
+	if acceptsGzip(r) {
+		h.Set("Content-Encoding", "gzip")
+		h.Set("Content-Length", strconv.Itoa(len(data)))
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(data)
+		}
+		return
+	}
+	if r.Method == http.MethodHead {
+		return
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		s.log.Error("read compressed frontend file", "name", name, "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	_, _ = io.Copy(w, zr)
+}
+
+// acceptsGzip reports whether the request's Accept-Encoding allows gzip.
+func acceptsGzip(r *http.Request) bool {
+	for _, value := range r.Header.Values("Accept-Encoding") {
+		for _, item := range strings.Split(value, ",") {
+			coding, params, _ := strings.Cut(strings.TrimSpace(item), ";")
+			coding = strings.ToLower(strings.TrimSpace(coding))
+			if coding != "gzip" && coding != "*" {
+				continue
+			}
+			q := strings.ReplaceAll(strings.ToLower(params), " ", "")
+			if v, ok := strings.CutPrefix(q, "q="); ok {
+				if f, err := strconv.ParseFloat(v, 64); err == nil && f == 0 {
+					continue
+				}
+			}
+			return true
+		}
+	}
+	return false
 }

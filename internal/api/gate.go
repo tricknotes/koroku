@@ -3,7 +3,8 @@ package api
 import (
 	"context"
 	"errors"
-	"html/template"
+	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -397,27 +398,38 @@ type gatePage struct {
 	LinkText string
 }
 
-// gatePageTemplate is a plain page without scripts (the console's CSP
-// applies to it too).
-var gatePageTemplate = template.Must(template.New("gate").Parse(`<!doctype html>
+// gatePageHTML renders a plain page without scripts (the console's CSP
+// applies to it too). The fields are escaped as HTML text only: LinkURL has
+// to be a URL koroku built itself, since nothing here rejects a scheme such
+// as javascript:.
+func gatePageHTML(page gatePage) string {
+	title := html.EscapeString(page.Title)
+	var b strings.Builder
+	b.WriteString(`<!doctype html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{{.Title}}</title>
+<title>` + title + `</title>
 </head>
 <body style="font-family: sans-serif; margin: 20vh auto 0; max-width: 32rem; padding: 0 1rem; color: #333;">
-<h1 style="font-size: 1.25rem;">{{.Title}}</h1>
-<p>{{.Message}}</p>
-{{if .LinkURL}}<p><a href="{{.LinkURL}}">{{.LinkText}}</a></p>{{end}}
+<h1 style="font-size: 1.25rem;">` + title + `</h1>
+<p>` + html.EscapeString(page.Message) + `</p>
+`)
+	if page.LinkURL != "" {
+		b.WriteString(`<p><a href="` + html.EscapeString(page.LinkURL) + `">` + html.EscapeString(page.LinkText) + `</a></p>`)
+	}
+	b.WriteString(`
 </body>
 </html>
-`))
+`)
+	return b.String()
+}
 
 func writeGatePage(w http.ResponseWriter, status int, page gatePage) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = gatePageTemplate.Execute(w, page)
+	_, _ = io.WriteString(w, gatePageHTML(page))
 }

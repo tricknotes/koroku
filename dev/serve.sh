@@ -81,9 +81,9 @@ if [ ! -f "$state/restic.key" ]; then
 fi
 
 # The frontend is served by the Vite dev server, but the binary embeds
-# web/dist, so the directory has to exist.
-mkdir -p web/dist
-[ -n "$(ls -A web/dist)" ] || touch web/dist/.keep
+# web/embedded, so the directory has to exist.
+mkdir -p web/embedded
+[ -n "$(ls -A web/embedded)" ] || touch web/embedded/.keep
 
 # A linked worktree's VCS metadata is not always reachable from here.
 bin=/tmp/koroku-dev

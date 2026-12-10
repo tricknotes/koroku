@@ -23,7 +23,10 @@ WEB_INSTALLED := web/node_modules/.modules.yaml
 # the stamp, that is, when anything else wrote web/dist since.
 WEB_BUILT := web/tmp/make-built
 
-# Build the Ember app into web/dist, which the Go binary embeds.
+# Build the Ember app into web/dist and copy it to web/embedded, which the Go
+# binary embeds. The copy holds the text files gzip-compressed (-n leaves the
+# time out, so the same build gives the same bytes); the server sends them as
+# they are.
 web: $(WEB_BUILT)
 
 $(WEB_INSTALLED): web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml
@@ -32,7 +35,10 @@ $(WEB_INSTALLED): web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml
 
 $(WEB_BUILT): $(WEB_INSTALLED) $(WEB_SOURCES) web/dist/index.html
 	cd web && pnpm build
-	touch web/dist/.keep
+	rm -rf web/embedded && cp -r web/dist web/embedded
+	find web/embedded -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' \
+		-o -name '*.svg' -o -name '*.txt' -o -name '*.json' \) -exec gzip -9 -n {} +
+	touch web/embedded/.keep
 	mkdir -p $(@D) && touch $@
 
 # Missing before the first build; the rule above then builds.

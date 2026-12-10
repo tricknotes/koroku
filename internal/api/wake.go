@@ -3,7 +3,8 @@ package api
 import (
 	"context"
 	"errors"
-	"html/template"
+	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -159,22 +160,29 @@ var (
 	}
 )
 
-// wakePageTemplate is a plain page without scripts or outside resources.
-var wakePageTemplate = template.Must(template.New("wake").Parse(`<!doctype html>
+// wakePageHTML renders a plain page without scripts or outside resources.
+func wakePageHTML(page wakePage) string {
+	title := html.EscapeString(page.Title)
+	refresh := ""
+	if page.Refresh {
+		refresh = `<meta http-equiv="refresh" content="` + strconv.Itoa(wakeRetryAfter) + `">`
+	}
+	return `<!doctype html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-{{if .Refresh}}<meta http-equiv="refresh" content="{{.RetryAfter}}">{{end}}
-<title>{{.Title}}</title>
+` + refresh + `
+<title>` + title + `</title>
 </head>
 <body style="font-family: sans-serif; margin: 20vh auto 0; max-width: 32rem; padding: 0 1rem; color: #333;">
-<h1 style="font-size: 1.25rem;">{{.Title}}</h1>
-<p>{{.Message}}</p>
+<h1 style="font-size: 1.25rem;">` + title + `</h1>
+<p>` + html.EscapeString(page.Message) + `</p>
 </body>
 </html>
-`))
+`
+}
 
 // writeWakePage answers a browser's GET with an HTML page and anything else
 // with one line of text.
@@ -195,10 +203,7 @@ func writeWakePage(w http.ResponseWriter, r *http.Request, status int, page wake
 	if r.Method == http.MethodHead {
 		return
 	}
-	_ = wakePageTemplate.Execute(w, struct {
-		wakePage
-		RetryAfter int
-	}{page, wakeRetryAfter})
+	_, _ = io.WriteString(w, wakePageHTML(page))
 }
 
 // handleWakeApp wakes a sleeping app from the console and answers with the
