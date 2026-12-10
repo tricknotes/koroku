@@ -65,6 +65,26 @@
             {
               "handle": [
                 {
+                  "encodings": {
+                    "gzip": {},
+                    "zstd": {}
+                  },
+                  "handler": "encode",
+                  "match": {
+                    "headers": {
+                      "Content-Type": [
+                        "application/json*",
+                        "text/plain*"
+                      ]
+                    }
+                  },
+                  "minimum_length": 1024,
+                  "prefer": [
+                    "zstd",
+                    "gzip"
+                  ]
+                },
+                {
                   "flush_interval": -1,
                   "handler": "reverse_proxy",
                   "headers": {
