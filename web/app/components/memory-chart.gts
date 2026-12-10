@@ -119,7 +119,7 @@ export default class MemoryChart extends Component<Signature> {
     const last = this.geometry.points.length - 1;
     if (last < 0) return;
     const current = this.active ?? last;
-    let next: number | null = current;
+    let next: number | null;
     switch (event.key) {
       case 'ArrowLeft':
         next = Math.max(0, current - 1);
