@@ -39,6 +39,7 @@ import (
 
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/drain"
+	"github.com/tricknotes/koroku/internal/memo"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/secrets"
 )
@@ -368,7 +369,16 @@ type Manager struct {
 
 	repoMu    sync.Mutex
 	repoReady bool
+
+	// listings holds `restic snapshots` by tag. koroku is the only writer
+	// of the repository while it runs, so a listing stays true until one
+	// of its own commands changes the snapshots (ARCHITECTURE 9.11).
+	listings *memo.Cache[string, []record]
 }
+
+// listingTTL bounds how long a change made to the repository from outside
+// this process (restic run by hand) stays unseen.
+const listingTTL = 10 * time.Minute
 
 // New validates opts and returns a Manager. It runs no command.
 func New(opts Options) (*Manager, error) {
@@ -391,8 +401,9 @@ func New(opts Options) (*Manager, error) {
 		}
 	}
 	return &Manager{
-		opts:   opts,
-		masker: secrets.NewMasker(opts.Repository.AccessKeyID, opts.Repository.SecretAccessKey),
+		opts:     opts,
+		masker:   secrets.NewMasker(opts.Repository.AccessKeyID, opts.Repository.SecretAccessKey),
+		listings: memo.New[string, []record](listingTTL, opts.Clock),
 	}, nil
 }
 

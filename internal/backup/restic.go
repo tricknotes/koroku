@@ -9,6 +9,7 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -243,6 +244,10 @@ func (m *Manager) restic(ctx context.Context, c resticCall) error {
 		cmd.Stdout = stdout
 	}
 	err := m.opts.Runner.Run(ctx, cmd)
+	if changesSnapshots(c.args[0]) {
+		// Also after a failure: the command may have got as far as writing.
+		m.listings.Invalidate()
+	}
 	_ = stderr.Flush()
 	if stdout != nil {
 		_ = stdout.Flush()
@@ -251,6 +256,16 @@ func (m *Manager) restic(ctx context.Context, c resticCall) error {
 		return &commandError{Command: "restic " + c.args[0], Err: err, Detail: errTail.String()}
 	}
 	return nil
+}
+
+// changesSnapshots reports whether a restic subcommand can add or remove
+// snapshots.
+func changesSnapshots(subcommand string) bool {
+	switch subcommand {
+	case "backup", "forget", "init":
+		return true
+	}
+	return false
 }
 
 // jsonErrors forwards only restic's JSON error messages to a tail and drops
@@ -394,6 +409,14 @@ func (r record) snapshot() Snapshot {
 // records lists the snapshots carrying tag, newest first. A repository that
 // does not exist yet has no snapshots.
 func (m *Manager) records(ctx context.Context, tag string) ([]record, error) {
+	recs, err := m.listings.Get(ctx, tag, func(ctx context.Context) ([]record, error) {
+		return m.listRecords(ctx, tag)
+	})
+	// Callers filter the list in place.
+	return slices.Clone(recs), err
+}
+
+func (m *Manager) listRecords(ctx context.Context, tag string) ([]record, error) {
 	list := func() ([]byte, error) {
 		var out bytes.Buffer
 		err := m.restic(ctx, resticCall{

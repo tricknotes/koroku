@@ -469,3 +469,44 @@ func TestBackupDumpStoresOnlyTheDump(t *testing.T) {
 		t.Error("a failing dump hook must fail BackupDump")
 	}
 }
+
+func TestSnapshotListingIsKeptUntilTheRepositoryChanges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	day := time.Date(2026, 11, 18, 18, 0, 0, 0, time.UTC)
+	e.host.addRecord(day, "/data", "app:blog", "kind:volume", "target:uploads")
+	count := func(want int) {
+		t.Helper()
+		got, err := e.m.Snapshots(ctx, blog)
+		if err != nil {
+			t.Fatalf("Snapshots: %v", err)
+		}
+		if len(got) != want {
+			t.Fatalf("snapshots = %+v, want %d", got, want)
+		}
+	}
+	listings := func() int { return len(e.host.calls("restic snapshots")) }
+
+	count(1)
+	count(1)
+	if n := listings(); n != 1 {
+		t.Fatalf("restic snapshots ran %d times, want 1", n)
+	}
+
+	// Written behind koroku's back: seen once the listing has aged out.
+	e.host.addRecord(day, "/data", "app:blog", "kind:volume", "target:uploads")
+	count(1)
+	e.clock.Advance(listingTTL)
+	count(2)
+
+	// koroku's own commands that change snapshots drop the listing.
+	before := listings()
+	if err := e.m.Forget(ctx); err != nil {
+		t.Fatalf("Forget: %v", err)
+	}
+	afterForget := listings()
+	count(2)
+	if n := listings(); n != afterForget+1 {
+		t.Fatalf("restic snapshots ran %d times after forget (%d before it), want one more than %d", n, before, afterForget)
+	}
+}

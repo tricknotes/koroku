@@ -23,6 +23,7 @@ import (
 	"github.com/tricknotes/koroku/internal/drain"
 	"github.com/tricknotes/koroku/internal/github"
 	"github.com/tricknotes/koroku/internal/gitrepo"
+	"github.com/tricknotes/koroku/internal/memo"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/secrets"
 	"github.com/tricknotes/koroku/internal/store"
@@ -179,7 +180,11 @@ func (o *Options) applyDefaults() {
 // Engine accepts deployments and runs them one at a time.
 type Engine struct {
 	opts Options
-	wake chan struct{}
+
+	// usages holds what `docker stats` said about a set of containers
+	// (ARCHITECTURE 9.11).
+	usages *memo.Cache[string, map[string]usage]
+	wake   chan struct{}
 
 	mu      sync.Mutex
 	cancels map[int64]context.CancelCauseFunc
@@ -236,6 +241,8 @@ func New(opts Options) *Engine {
 		lifetime: context.Background(),
 
 		finishTimeout: 30 * time.Second,
+
+		usages: memo.New[string, map[string]usage](usageTTL, opts.Clock),
 	}
 }
 
