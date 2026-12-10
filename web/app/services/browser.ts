@@ -20,6 +20,20 @@ export default class BrowserService extends Service {
     return window.location.search;
   }
 
+  /** The page is not on screen: a background tab or a minimised window. */
+  get hidden(): boolean {
+    return document.hidden;
+  }
+
+  /** Calls `handler` whenever the page comes back on screen; returns how to stop. */
+  onShown(handler: () => void): () => void {
+    const listener = () => {
+      if (!document.hidden) handler();
+    };
+    document.addEventListener('visibilitychange', listener);
+    return () => document.removeEventListener('visibilitychange', listener);
+  }
+
   assign(url: string): void {
     window.location.assign(url);
   }

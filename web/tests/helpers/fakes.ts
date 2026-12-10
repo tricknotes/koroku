@@ -242,6 +242,29 @@ export class FakeBrowser extends BrowserService {
     return this.query;
   }
 
+  private pageHidden = false;
+  private shownHandlers = new Set<() => void>();
+
+  override get hidden(): boolean {
+    return this.pageHidden;
+  }
+
+  override onShown(handler: () => void): () => void {
+    this.shownHandlers.add(handler);
+    return () => this.shownHandlers.delete(handler);
+  }
+
+  /** The page goes to the background, as when another tab is chosen. */
+  hide(): void {
+    this.pageHidden = true;
+  }
+
+  /** The page comes back on screen. */
+  show(): void {
+    this.pageHidden = false;
+    for (const handler of [...this.shownHandlers]) handler();
+  }
+
   override assign(url: string): void {
     this.assigned.push(url);
   }
