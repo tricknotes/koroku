@@ -2,6 +2,7 @@ import { module, test } from 'qunit';
 import { destroy } from '@ember/destroyable';
 import { settled } from '@ember/test-helpers';
 import { setupTest } from 'koroku-console/tests/helpers';
+import { FakeBrowser } from 'koroku-console/tests/helpers/fakes';
 import type PollerService from 'koroku-console/services/poller';
 
 /** Short enough to tick many times within a test, long enough to observe. */
@@ -26,9 +27,12 @@ module('Unit | Service | poller', function (hooks) {
   setupTest(hooks);
 
   let poller: PollerService;
+  let browser: FakeBrowser;
   let owner: object;
 
   hooks.beforeEach(function () {
+    this.owner.register('service:browser', FakeBrowser);
+    browser = this.owner.lookup('service:browser') as FakeBrowser;
     poller = this.owner.lookup('service:poller');
     owner = {};
   });
@@ -138,5 +142,41 @@ module('Unit | Service | poller', function (hooks) {
 
     assert.strictEqual(theirs, seen, 'the destroyed one stopped');
     assert.true(mine > before, 'the other one goes on');
+  });
+
+  test('it does not call back while the page is hidden', async function (assert) {
+    let calls = 0;
+    poller.every(owner, INTERVAL, () => {
+      calls += 1;
+    });
+    await until(() => calls >= 1);
+
+    browser.hide();
+    // A tick that was already on its way may still land.
+    await wait(INTERVAL * 3);
+    const seen = calls;
+    await wait(INTERVAL * 6);
+
+    assert.strictEqual(calls, seen, 'no tick while nobody is looking');
+
+    browser.show();
+
+    assert.strictEqual(calls, seen + 1, 'the overdue tick runs at once');
+    await until(() => calls >= seen + 3);
+    assert.true(calls >= seen + 3, 'and the schedule goes on');
+  });
+
+  test('a page shown again before a tick came due keeps its schedule', async function (assert) {
+    let calls = 0;
+    poller.every(owner, 40, () => {
+      calls += 1;
+    });
+
+    browser.hide();
+    browser.show();
+
+    assert.strictEqual(calls, 0, 'nothing was overdue');
+    await until(() => calls >= 1);
+    assert.true(calls >= 1);
   });
 });
