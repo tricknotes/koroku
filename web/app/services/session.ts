@@ -53,7 +53,8 @@ export default class SessionService extends Service {
 
   private async fetchSession(): Promise<void> {
     try {
-      const session = await this.api.getSession();
+      const session =
+        this.browser.takeEmbeddedSession() ?? (await this.api.getSession());
       this.authenticated = session.authenticated;
       this.user = session.authenticated ? (session.user ?? null) : null;
       this.reauthUntil = session.reauth_until

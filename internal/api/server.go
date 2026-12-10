@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -512,21 +514,63 @@ func (s *Server) spaHandler() http.Handler {
 				return
 			}
 		}
-		w.Header().Set("Cache-Control", "no-cache")
-		if indexGzipped {
-			s.serveGzippedWebFile(w, r, "index.html")
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if r.Method == http.MethodHead {
-			return
-		}
-		index, err := fs.ReadFile(s.web, "index.html")
-		if err != nil {
-			return
-		}
-		_, _ = w.Write(index)
+		s.servePage(w, r, indexGzipped)
 	})
+}
+
+// sessionMetaName is the <meta> of the page that carries the session.
+const sessionMetaName = "koroku-session"
+
+// servePage answers with index.html, with what `GET /api/session` would say
+// to this request written into its head. The console needs the session
+// before it can show anything, and asking for it only once its code runs
+// would cost a round trip in the middle of every page load.
+func (s *Server) servePage(w http.ResponseWriter, r *http.Request, gzipped bool) {
+	page, err := s.indexPage(gzipped)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	h := w.Header()
+	// The page differs by who asks.
+	h.Set("Cache-Control", "private, no-cache")
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	if r.Method == http.MethodHead {
+		return
+	}
+	head, rest, found := strings.Cut(page, "</head>")
+	if !found {
+		_, _ = io.WriteString(w, page)
+		return
+	}
+	sess, ok := s.lookupSession(r)
+	body, err := json.Marshal(s.sessionBody(sess, ok))
+	if err != nil {
+		_, _ = io.WriteString(w, page)
+		return
+	}
+	_, _ = io.WriteString(w, head+`<meta name="`+sessionMetaName+`" content="`+html.EscapeString(string(body))+`">`+"</head>"+rest)
+}
+
+// indexPage reads index.html of the frontend build.
+func (s *Server) indexPage(gzipped bool) (string, error) {
+	if !gzipped {
+		data, err := fs.ReadFile(s.web, "index.html")
+		return string(data), err
+	}
+	data, err := fs.ReadFile(s.web, "index.html.gz")
+	if err != nil {
+		return "", err
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return "", fmt.Errorf("read index.html.gz: %w", err)
+	}
+	page, err := io.ReadAll(zr)
+	if err != nil {
+		return "", fmt.Errorf("read index.html.gz: %w", err)
+	}
+	return string(page), nil
 }
 
 // webFile reports whether the frontend build has the file name, and whether

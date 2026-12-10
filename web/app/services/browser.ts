@@ -1,4 +1,5 @@
 import Service from '@ember/service';
+import type { SessionResponse } from 'koroku-console/utils/types';
 
 /**
  * Carries "a login just finished" between the console's windows. The login
@@ -18,6 +19,33 @@ export default class BrowserService extends Service {
   /** Query string of the page as it was loaded (`?login_error=...`). */
   get search(): string {
     return window.location.search;
+  }
+
+  /**
+   * The session koroku wrote into the page it served (a `<meta>` in the
+   * head), so that the first screen does not wait for `GET /api/session`.
+   * It describes the moment the page was loaded: it is handed out once,
+   * and null where the page has none (the development server).
+   */
+  takeEmbeddedSession(): SessionResponse | null {
+    const meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="koroku-session"]',
+    );
+    if (!meta) return null;
+    meta.remove();
+    try {
+      const session: unknown = JSON.parse(meta.content);
+      if (
+        typeof session === 'object' &&
+        session !== null &&
+        typeof (session as SessionResponse).authenticated === 'boolean'
+      ) {
+        return session as SessionResponse;
+      }
+    } catch {
+      // Not what koroku writes: ask the API instead.
+    }
+    return null;
   }
 
   assign(url: string): void {
