@@ -17,7 +17,7 @@
 # broccoli-debug
 /DEBUG/
 
-# The Go binary embeds dist/, so a placeholder keeps the directory in git.
-!/dist/
-/dist/*
-!/dist/.keep
+# The Go binary embeds embedded/ (the compressed copy of dist/ that `make web`
+# writes), so a placeholder keeps the directory in git.
+/embedded/*
+!/embedded/.keep

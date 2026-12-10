@@ -77,7 +77,8 @@ bin/dev sh -c 'cd web && pnpm build && node mock/screenshots.mjs <名前の接�
 bin/dev make build    # フロントエンド込みの bin/koroku（linux/amd64）
 ```
 
-- フロントエンドのソース（`web/app`、`web/public`、`web/config`、設定ファイル、lockfile）が前回の `make build` から変わっていなければ、`web/dist` をそのまま使い、Vite のビルドを省く。`pnpm test` など別のものが `web/dist` を書いたあとは、ビルドし直す（テスト用の開発ビルドを埋め込まないため）。必ずビルドし直すには `make clean` してから実行する。
+- フロントエンドのソース（`web/app`、`web/public`、`web/config`、設定ファイル、lockfile）が前回の `make build` から変わっていなければ、前回の成果物をそのまま使い、Vite のビルドを省く。`pnpm test` など別のものが `web/dist` を書いたあとは、ビルドし直す（テスト用の開発ビルドを埋め込まないため）。必ずビルドし直すには `make clean` してから実行する。
+- バイナリに埋め込むのは `web/dist` ではなく、`make web` がそこから作る `web/embedded`。バイナリを小さくするため、テキストのファイル（HTML、JS、CSS など）を gzip で圧縮して `<名前>.gz` として持ち、gzip を受け付けるクライアントにはそのまま返す。
 
 ## ディレクトリ構成
 

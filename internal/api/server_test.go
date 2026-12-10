@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -220,6 +222,103 @@ func TestSPAWithoutBuild(t *testing.T) {
 			}
 		})
 	}
+}
+
+func gzipped(t *testing.T, content string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write([]byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestSPACompressedBuild(t *testing.T) {
+	const index, script = "<!doctype html><title>console</title>", "console.log('app')"
+	h := newTestServer(t, func(o *Options) {
+		o.Web = fstest.MapFS{
+			"index.html.gz":        {Data: gzipped(t, index)},
+			"assets/app-abc.js.gz": {Data: gzipped(t, script)},
+			"robots.txt.gz":        {Data: gzipped(t, "User-agent: *\n")},
+			"favicon.ico":          {Data: []byte("\x00\x00\x01\x00\x01\x00 \x00")},
+		}
+	}).Handler()
+	get := func(target, acceptEncoding string) *httptest.ResponseRecorder {
+		req := localRequest(http.MethodGet, target, nil)
+		if acceptEncoding != "" {
+			req.Header.Set("Accept-Encoding", acceptEncoding)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, tc := range []struct {
+		target, contentType, cacheControl, body string
+	}{
+		{"/", "text/html", "no-cache", index},
+		{"/apps/demo/deployments", "text/html", "no-cache", index},
+		{"/assets/app-abc.js", "text/javascript", "immutable", script},
+		{"/robots.txt", "text/plain", "", "User-agent: *\n"},
+	} {
+		t.Run("gzip accepted "+tc.target, func(t *testing.T) {
+			rec := get(tc.target, "br, gzip")
+			if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
+				t.Fatalf("status = %d, Content-Encoding = %q", rec.Code, rec.Header().Get("Content-Encoding"))
+			}
+			if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, tc.contentType) {
+				t.Errorf("Content-Type = %q", ct)
+			}
+			if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, tc.cacheControl) {
+				t.Errorf("Cache-Control = %q", cc)
+			}
+			if vary := rec.Header().Get("Vary"); vary != "Accept-Encoding" {
+				t.Errorf("Vary = %q", vary)
+			}
+			zr, err := gzip.NewReader(rec.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body bytes.Buffer
+			if _, err := body.ReadFrom(zr); err != nil || body.String() != tc.body {
+				t.Errorf("body = %q, err = %v", body.String(), err)
+			}
+		})
+		for _, acceptEncoding := range []string{"", "identity", "gzip;q=0"} {
+			t.Run("gzip not accepted "+tc.target+" "+acceptEncoding, func(t *testing.T) {
+				rec := get(tc.target, acceptEncoding)
+				if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != tc.body {
+					t.Errorf("status = %d, Content-Encoding = %q, body = %q", rec.Code, rec.Header().Get("Content-Encoding"), rec.Body)
+				}
+				if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, tc.contentType) {
+					t.Errorf("Content-Type = %q", ct)
+				}
+			})
+		}
+	}
+	t.Run("uncompressed file", func(t *testing.T) {
+		rec := get("/favicon.ico", "gzip")
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "" {
+			t.Errorf("status = %d, Content-Encoding = %q", rec.Code, rec.Header().Get("Content-Encoding"))
+		}
+	})
+	t.Run("asset of another build is not found", func(t *testing.T) {
+		if rec := get("/assets/route-app-old.js", "gzip"); rec.Code != http.StatusNotFound {
+			t.Errorf("status = %d", rec.Code)
+		}
+	})
+	t.Run("HEAD has no body", func(t *testing.T) {
+		req := localRequest(http.MethodHead, "/assets/app-abc.js", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Body.Len() != 0 || rec.Header().Get("Content-Encoding") != "gzip" {
+			t.Errorf("status = %d, body length = %d", rec.Code, rec.Body.Len())
+		}
+	})
 }
 
 func TestPanicIsRecovered(t *testing.T) {
