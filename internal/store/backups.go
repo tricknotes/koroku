@@ -193,7 +193,7 @@ type intervalDump struct {
 // intervalDumps returns, per dump target of the app, its newest result from
 // an interval run after the given run, newest run first.
 func (s *Store) intervalDumps(ctx context.Context, appID, afterRunID int64) ([]intervalDump, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT r.id, r.finished_at, t.kind, t.target, t.status, t.error, t.duration_ms
 		 FROM backup_run_targets t JOIN backup_runs r ON r.id = t.run_id
 		 WHERE t.app_id = ? AND t.kind = 'dump' AND r.trigger = ? AND r.status != 'running'
@@ -235,7 +235,7 @@ func (s *Store) backupRun(ctx context.Context, id int64) (BackupRun, error) {
 		started  int64
 		finished sql.NullInt64
 	)
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT id, trigger, status, error, started_at, finished_at FROM backup_runs WHERE id = ?`, id).
 		Scan(&run.ID, &run.Trigger, &run.Status, &run.Error, &started, &finished)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -257,7 +257,7 @@ func (s *Store) LatestAppDump(ctx context.Context, appID int64) (*BackupTarget, 
 		finished sql.NullInt64
 		ms       int64
 	)
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT r.finished_at, t.kind, t.target, t.status, t.error, t.duration_ms
 		 FROM backup_run_targets t JOIN backup_runs r ON r.id = t.run_id
 		 WHERE t.app_id = ? AND t.kind = 'dump' AND r.status != 'running' AND r.targets_recorded = 1
@@ -278,7 +278,7 @@ func (s *Store) LatestAppDump(ctx context.Context, appID int64) (*BackupTarget, 
 // run, or nil when it never was.
 func (s *Store) LastAppDumpSuccess(ctx context.Context, appID int64) (*time.Time, error) {
 	var finished sql.NullInt64
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT MAX(r.finished_at) FROM backup_run_targets t JOIN backup_runs r ON r.id = t.run_id
 		 WHERE t.app_id = ? AND t.kind = 'dump' AND t.status != 'failed' AND r.targets_recorded = 1`,
 		appID).Scan(&finished)
@@ -306,7 +306,7 @@ func (s *Store) latestBackupOutcome(ctx context.Context, covers, mine string, ar
 		started  int64
 		finished sql.NullInt64
 	)
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&run.ID, &run.Trigger, &run.Status, &run.Error, &started, &finished)
+	err := s.ro.QueryRowContext(ctx, query, args...).Scan(&run.ID, &run.Trigger, &run.Status, &run.Error, &started, &finished)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -316,7 +316,7 @@ func (s *Store) latestBackupOutcome(ctx context.Context, covers, mine string, ar
 	run.StartedAt = fromMillis(started)
 	run.FinishedAt = fromNullMillis(finished)
 	out := &BackupOutcome{Run: run}
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT t.kind, t.target, t.status, t.error, t.duration_ms FROM backup_run_targets t
 		 WHERE t.run_id = ? AND `+mine+` ORDER BY t.kind, t.target`,
 		append([]any{run.ID}, args...)...)
@@ -347,7 +347,7 @@ func (s *Store) latestBackupOutcome(ctx context.Context, covers, mine string, ar
 // the dump only, so they do not count (ARCHITECTURE 10.8).
 func (s *Store) LastAppBackupSuccess(ctx context.Context, appID int64) (*time.Time, error) {
 	var finished sql.NullInt64
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT MAX(r.finished_at) FROM backup_runs r
 		 WHERE r.targets_recorded = 1 AND r.trigger != 'interval'
 		   AND EXISTS (SELECT 1 FROM backup_run_targets t WHERE t.run_id = r.id AND t.app_id = ?)
@@ -377,7 +377,7 @@ func (s *Store) FailInterruptedBackupRuns(ctx context.Context, now time.Time) er
 // would push the daily ones out of the list; they are left out, and the
 // apps' screens show their results (ARCHITECTURE 10.8).
 func (s *Store) ListBackupRuns(ctx context.Context, limit int) ([]BackupRun, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT id, trigger, status, error, started_at, finished_at
 		 FROM backup_runs WHERE trigger != ? ORDER BY id DESC LIMIT ?`, BackupTriggerInterval, limit)
 	if err != nil {
@@ -408,7 +408,7 @@ func (s *Store) ListBackupRuns(ctx context.Context, limit int) ([]BackupRun, err
 // succeeded, or nil when none has.
 func (s *Store) LastSuccessfulBackup(ctx context.Context) (*time.Time, error) {
 	var finished sql.NullInt64
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT MAX(finished_at) FROM backup_runs WHERE status = ? AND trigger IN (?, ?)`,
 		BackupSucceeded, BackupTriggerScheduled, BackupTriggerManual).Scan(&finished)
 	if err != nil {

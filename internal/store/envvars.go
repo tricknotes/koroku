@@ -14,7 +14,7 @@ type EnvVar struct {
 
 // ListEnvVars returns the env vars of an app ordered by key.
 func (s *Store) ListEnvVars(ctx context.Context, appID int64) ([]EnvVar, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT key, value_encrypted FROM env_vars WHERE app_id = ? ORDER BY key`, appID)
 	if err != nil {
 		return nil, fmt.Errorf("list env vars: %w", err)

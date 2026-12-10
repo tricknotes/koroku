@@ -18,7 +18,7 @@ func TestDumpIntervalMigrationKeepsTheBackupHistory(t *testing.T) {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	s := &Store{db: db}
+	s := &Store{db: db, ro: db}
 	migrations, err := loadMigrations()
 	if err != nil {
 		t.Fatal(err)

@@ -1208,6 +1208,8 @@ staging のようにたまにしか開かないアプリを、アクセスがな
 
 データは SQLite の 1 ファイル（`koroku.db`）にある。マイグレーションは埋め込みの SQL を起動時に適用する。
 
+接続は、書き込み用の 1 本と、読み取り専用（`query_only`）の 4 本に分ける。書き込みを 1 本に絞るのは、ロックの取り合いと再試行をなくすため。読み取りを分けるのは、画面が同時に投げる数本の API が、時間のかかる書き込み（基盤のバックアップの `VACUUM INTO` など）や互いの後ろに並ばないようにするため。WAL なので読み取りは書き込みと並んで進み、コミット済みの内容は次の読み取りから見える。トランザクションの中の読み取りと、行を返す書き込み（`RETURNING`）は書き込み用の接続を使う。
+
 | テーブル | 内容 |
 | --- | --- |
 | `apps` | slug、リポジトリ（`repo_id`、`repo_full_name` か `repo_url`）、Compose の置き場所と本文（`compose_source`、`compose_content`、6.3）、Compose ファイルのパス、公開サービスとポート、割当ホストポート、ヘルスチェックパス、`environment`、`desired_state`、`relax_policy`、メモリ上限、メモリの予約（`memory_reservation`、`service_memory_reservations`、6.2）、稼働中のデプロイ、バックアップの設定（除外 volume、ダンプフック、ダンプの間隔 `dump_interval_hours`、デプロイ前取得。10.2、10.8）、時点指定の復旧のサービス（`pitr_service`、10.9）、DB のコピーの設定（ロードフック、コピー後のコマンド。10.6）、必要な変数の読み方（`env_source`、`env_example_path`、9.4）、アクセスの保護（`access_protection`、`protection_exempt_paths`、8.3）、昇格元のアプリ（`promote_from_app_id`、9.7）、自動デプロイ（`auto_deploy`、`auto_deploy_branch`、`auto_deploy_workflow`、5.2）、アクセスがない間の休止（`idle_sleep`、`idle_sleep_minutes`、`sleeping_since`、8.4）、レビューアプリの許可（`review_apps_allowed`、9.9）、無停止デプロイ（`blue_green`、`alt_host_port`、`web_color`、7.2） |

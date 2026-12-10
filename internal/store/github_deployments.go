@@ -24,7 +24,7 @@ type GitHubDeployment struct {
 // or ErrNotFound when none was created.
 func (s *Store) GetGitHubDeployment(ctx context.Context, deploymentID int64) (GitHubDeployment, error) {
 	g := GitHubDeployment{DeploymentID: deploymentID}
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT github_id, state FROM github_deployments WHERE deployment_id = ?`, deploymentID,
 	).Scan(&g.GitHubID, &g.State)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -68,7 +68,7 @@ func (s *Store) SetGitHubDeploymentState(ctx context.Context, deploymentID int64
 // deployment whose success reached GitHub, or ErrNotFound when there is none.
 func (s *Store) NewestSucceededGitHubDeployment(ctx context.Context, appID int64) (int64, error) {
 	var id int64
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT g.github_id FROM github_deployments g JOIN deployments d ON d.id = g.deployment_id
 		 WHERE d.app_id = ? AND g.state = 'success'
 		 ORDER BY d.id DESC LIMIT 1`, appID,
@@ -86,7 +86,7 @@ func (s *Store) NewestSucceededGitHubDeployment(ctx context.Context, appID int64
 // since but whose GitHub deployment has no final status yet (koroku stopped,
 // or GitHub failed, before it was sent), newest first.
 func (s *Store) StaleGitHubDeployments(ctx context.Context, since time.Time, limit int) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT d.id FROM deployments d JOIN github_deployments g ON g.deployment_id = d.id
 		 WHERE d.status IN (?, ?, ?) AND g.state NOT IN ('success', 'failure', 'error')
 		   AND d.finished_at >= ?

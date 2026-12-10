@@ -62,7 +62,7 @@ func (s *Store) CreateSession(ctx context.Context, sess Session) error {
 
 // GetSession returns the unexpired session with the given token hash.
 func (s *Store) GetSession(ctx context.Context, tokenHash string, now time.Time) (Session, error) {
-	sess, err := scanSession(s.db.QueryRowContext(ctx,
+	sess, err := scanSession(s.ro.QueryRowContext(ctx,
 		`SELECT `+sessionColumns+` FROM sessions WHERE token_hash = ? AND expires_at > ?`,
 		tokenHash, toMillis(now)))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -81,7 +81,7 @@ const AllUsers int64 = -1
 // ListSessions returns the unexpired sessions of a user (or of everyone,
 // with AllUsers), newest first.
 func (s *Store) ListSessions(ctx context.Context, githubUserID int64, now time.Time) ([]Session, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+sessionColumns+` FROM sessions
 		 WHERE (? = -1 OR github_user_id = ?) AND expires_at > ? ORDER BY created_at DESC, id`,
 		githubUserID, githubUserID, toMillis(now))
@@ -222,7 +222,7 @@ func (s *Store) AddLoginEvent(ctx context.Context, ev LoginEvent) error {
 // ListLoginEvents returns the newest login attempts of a user (or of
 // everyone, with AllUsers) first.
 func (s *Store) ListLoginEvents(ctx context.Context, githubUserID int64, limit int) ([]LoginEvent, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT at, outcome, github_user_id, login, ip, user_agent
 		 FROM login_events WHERE (? = -1 OR github_user_id = ?) ORDER BY id DESC LIMIT ?`,
 		githubUserID, githubUserID, limit)

@@ -127,7 +127,7 @@ func scanReviewApp(row rowScanner) (ReviewApp, error) {
 // GetReviewApp returns the review row of an app, or ErrNotFound when the
 // app is not a review app.
 func (s *Store) GetReviewApp(ctx context.Context, appID int64) (ReviewApp, error) {
-	r, err := scanReviewApp(s.db.QueryRowContext(ctx,
+	r, err := scanReviewApp(s.ro.QueryRowContext(ctx,
 		`SELECT `+reviewColumns+` FROM review_apps WHERE app_id = ?`, appID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ReviewApp{}, fmt.Errorf("review app %d: %w", appID, ErrNotFound)
@@ -147,7 +147,7 @@ func (s *Store) ListReviewApps(ctx context.Context, parentID int64) ([]ReviewApp
 		query += ` WHERE parent_app_id = ?`
 		args = append(args, parentID)
 	}
-	rows, err := s.db.QueryContext(ctx, query+` ORDER BY parent_app_id, pr_number DESC`, args...)
+	rows, err := s.ro.QueryContext(ctx, query+` ORDER BY parent_app_id, pr_number DESC`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list review apps: %w", err)
 	}
@@ -212,7 +212,7 @@ type ReviewSummary struct {
 // SummarizeReviewApps counts the review apps of a parent from the
 // database alone: the containers are not asked about.
 func (s *Store) SummarizeReviewApps(ctx context.Context, parentID int64) (ReviewSummary, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT
+	rows, err := s.ro.QueryContext(ctx, `SELECT
 			COALESCE((SELECT status FROM deployments d WHERE d.app_id = ra.app_id ORDER BY d.id DESC LIMIT 1), ''),
 			ra.data_copy,
 			COALESCE((SELECT status FROM db_copies c WHERE c.target_app_id = ra.app_id
@@ -246,7 +246,7 @@ func (s *Store) SummarizeReviewApps(ctx context.Context, parentID int64) (Review
 // database into target, or "" when there is none.
 func (s *Store) LatestCopyStatus(ctx context.Context, targetID, sourceID int64) (string, error) {
 	var status string
-	err := s.db.QueryRowContext(ctx, `SELECT status FROM db_copies
+	err := s.ro.QueryRowContext(ctx, `SELECT status FROM db_copies
 		WHERE target_app_id = ? AND source_app_id = ? ORDER BY id DESC LIMIT 1`, targetID, sourceID).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil

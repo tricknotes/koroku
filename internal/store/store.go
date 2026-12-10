@@ -28,8 +28,21 @@ var ErrNotFound = errors.New("not found")
 
 // Store wraps the SQLite database.
 type Store struct {
+	// db is the one connection that writes. A single writer needs no
+	// retries on a locked database, and it keeps an in-memory database
+	// alive for the lifetime of the store.
 	db *sql.DB
+	// ro is where plain reads go: several connections that cannot write,
+	// so that a read does not queue behind a write or another read. WAL
+	// lets them run next to the writer, and each sees everything committed
+	// before it began. It is db itself for a store that has one connection
+	// (in memory, read-only).
+	ro *sql.DB
 }
+
+// readConnections is how many reads run at once. A screen of the console
+// asks for half a dozen things at the same time.
+const readConnections = 4
 
 // Open opens (creating if needed) the database at path and applies pending
 // migrations. Use ":memory:" for an in-memory database in tests.
@@ -52,24 +65,35 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	// A single connection serializes writers and keeps an in-memory database
-	// alive for the lifetime of the store. The workload is tiny.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{db: db, ro: db}
 	if err := s.migrate(ctx); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	if path != ":memory:" {
-		// The database holds session hashes and encrypted secrets. SQLite
-		// creates it with the process umask; make it private regardless of
-		// how the directory above is set up. The -wal and -shm files
-		// inherit the mode of the main file.
-		if err := os.Chmod(path, 0o600); err != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("restrict database permissions: %w", err)
-		}
+	if path == ":memory:" {
+		// Every connection to an in-memory database would be a database of
+		// its own, so only a file gets the reading connections.
+		return s, nil
 	}
+	// The database holds session hashes and encrypted secrets. SQLite
+	// creates it with the process umask; make it private regardless of how
+	// the directory above is set up. The -wal and -shm files inherit the
+	// mode of the main file.
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("restrict database permissions: %w", err)
+	}
+	reading := url.Values{}
+	reading.Add("_pragma", "busy_timeout(5000)")
+	reading.Add("_pragma", "query_only(ON)")
+	ro, err := sql.Open("sqlite", dsn+"?"+reading.Encode())
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("open database for reading: %w", err)
+	}
+	ro.SetMaxOpenConns(readConnections)
+	s.ro = ro
 	return s, nil
 }
 
@@ -89,7 +113,7 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{db: db, ro: db}
 	migrations, err := loadMigrations()
 	if err != nil {
 		_ = db.Close()
@@ -113,7 +137,13 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
 }
 
 // Close releases the database.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	var err error
+	if s.ro != s.db {
+		err = s.ro.Close()
+	}
+	return errors.Join(err, s.db.Close())
+}
 
 // DB exposes the underlying handle for callers that need raw access (backup).
 func (s *Store) DB() *sql.DB { return s.db }
@@ -168,7 +198,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 	applied := map[int]bool{}
-	rows, err := s.db.QueryContext(ctx, `SELECT version FROM schema_migrations`)
+	rows, err := s.ro.QueryContext(ctx, `SELECT version FROM schema_migrations`)
 	if err != nil {
 		return fmt.Errorf("read schema_migrations: %w", err)
 	}
@@ -214,7 +244,7 @@ func (s *Store) applyMigration(ctx context.Context, m migration) error {
 // SchemaVersion returns the highest applied migration version.
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	var v sql.NullInt64
-	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
+	if err := s.ro.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil {
 		return 0, fmt.Errorf("read schema version: %w", err)
 	}
 	return int(v.Int64), nil
