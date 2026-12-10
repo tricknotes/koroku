@@ -349,7 +349,7 @@ func validate(in Input) error {
 func consoleRoute(in Input) obj {
 	return obj{
 		"match": []obj{{"host": []string{in.ConsoleHost}}},
-		"handle": []obj{{
+		"handle": []obj{consoleEncoding(), {
 			"handler":   "reverse_proxy",
 			"upstreams": []obj{{"dial": in.ConsoleUpstream}},
 			"headers":   dropWakeHeader(),
@@ -358,6 +358,23 @@ func consoleRoute(in Input) obj {
 			"load_balancing": korokuRetries(),
 		}},
 		"terminal": true,
+	}
+}
+
+// consoleEncoding compresses what the API of the console answers with: JSON
+// and plain text. The match names the types on purpose. Caddy's own default
+// takes every text type, and compressing the event streams (text/event-stream)
+// would put the encoder's buffer between a log line and the browser. The
+// files of the console arrive compressed from koroku and pass as they are.
+func consoleEncoding() obj {
+	return obj{
+		"handler":        "encode",
+		"encodings":      obj{"zstd": obj{}, "gzip": obj{}},
+		"prefer":         []string{"zstd", "gzip"},
+		"minimum_length": 1024,
+		"match": obj{
+			"headers": obj{"Content-Type": []string{"application/json*", "text/plain*"}},
+		},
 	}
 }
 
