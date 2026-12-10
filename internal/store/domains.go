@@ -64,7 +64,7 @@ func scanDomain(row rowScanner) (Domain, error) {
 }
 
 func (s *Store) queryDomains(ctx context.Context, query string, args ...any) ([]Domain, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.ro.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list domains: %w", err)
 	}
@@ -112,7 +112,7 @@ func (s *Store) AddDomain(ctx context.Context, appID int64, hostname string, now
 
 // GetDomain returns a domain of the given app.
 func (s *Store) GetDomain(ctx context.Context, appID, id int64) (Domain, error) {
-	return scanDomain(s.db.QueryRowContext(ctx,
+	return scanDomain(s.ro.QueryRowContext(ctx,
 		`SELECT `+domainColumns+` FROM app_domains WHERE id = ? AND app_id = ?`, id, appID))
 }
 

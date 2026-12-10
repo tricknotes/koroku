@@ -23,7 +23,7 @@ type RegistryCredential struct {
 func (s *Store) GetRegistryCredential(ctx context.Context, appID int64) (RegistryCredential, error) {
 	c := RegistryCredential{AppID: appID}
 	var updated int64
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT registry, username, token_encrypted, updated_at FROM registry_credentials WHERE app_id = ?`,
 		appID).Scan(&c.Registry, &c.Username, &c.TokenEncrypted, &updated)
 	if errors.Is(err, sql.ErrNoRows) {

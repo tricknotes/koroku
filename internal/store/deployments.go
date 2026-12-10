@@ -249,13 +249,13 @@ func (s *Store) enqueue(ctx context.Context, appID int64, ref, sha, message stri
 
 // GetDeployment returns one deployment.
 func (s *Store) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
-	return scanDeployment(s.db.QueryRowContext(ctx,
+	return scanDeployment(s.ro.QueryRowContext(ctx,
 		`SELECT `+deploymentColumns+` FROM deployments WHERE id = ?`, id))
 }
 
 // ListDeployments returns the newest deployments of an app.
 func (s *Store) ListDeployments(ctx context.Context, appID int64, limit int) ([]Deployment, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+deploymentColumns+` FROM deployments WHERE app_id = ? ORDER BY id DESC LIMIT ?`, appID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list deployments: %w", err)
@@ -279,7 +279,7 @@ func (s *Store) ListDeployments(ctx context.Context, appID int64, limit int) ([]
 // at or after since, newest first, at most limit of them. The memory
 // history marks them (ARCHITECTURE 9.5).
 func (s *Store) ListDeploymentsFinishedSince(ctx context.Context, appID int64, since time.Time, limit int) ([]Deployment, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+deploymentColumns+` FROM deployments WHERE app_id = ? AND finished_at >= ? ORDER BY id DESC LIMIT ?`,
 		appID, toMillis(since), limit)
 	if err != nil {
@@ -338,7 +338,7 @@ func (s *Store) SetDeploymentSwitchedAt(ctx context.Context, id int64, at *time.
 // HasActiveDeployment reports whether the app has a queued or running deployment.
 func (s *Store) HasActiveDeployment(ctx context.Context, appID int64) (bool, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM deployments WHERE app_id = ? AND status IN (?, ?)`,
 		appID, StatusQueued, StatusRunning).Scan(&n)
 	if err != nil {
@@ -349,7 +349,7 @@ func (s *Store) HasActiveDeployment(ctx context.Context, appID int64) (bool, err
 
 // NextQueuedDeployment returns the oldest queued deployment, or ErrNotFound.
 func (s *Store) NextQueuedDeployment(ctx context.Context) (Deployment, error) {
-	return scanDeployment(s.db.QueryRowContext(ctx,
+	return scanDeployment(s.ro.QueryRowContext(ctx,
 		`SELECT `+deploymentColumns+` FROM deployments WHERE status = ? ORDER BY id LIMIT 1`, StatusQueued))
 }
 
@@ -415,7 +415,7 @@ func (s *Store) CancelQueuedDeployment(ctx context.Context, id int64, now time.T
 // FailInterruptedDeployments marks deployments left running by a previous
 // process as failed. It is called once at startup.
 func (s *Store) FailInterruptedDeployments(ctx context.Context, now time.Time) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM deployments WHERE status = ? ORDER BY id`, StatusRunning)
+	rows, err := s.ro.QueryContext(ctx, `SELECT id FROM deployments WHERE status = ? ORDER BY id`, StatusRunning)
 	if err != nil {
 		return nil, fmt.Errorf("fail interrupted deployments: %w", err)
 	}
@@ -451,7 +451,7 @@ func (s *Store) SetDeploymentCommit(ctx context.Context, id int64, sha, message 
 
 // SucceededDeployments returns the newest succeeded deployments of an app.
 func (s *Store) SucceededDeployments(ctx context.Context, appID int64, limit int) ([]Deployment, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+deploymentColumns+` FROM deployments WHERE app_id = ? AND status = ?
 		 ORDER BY id DESC LIMIT ?`, appID, StatusSucceeded, limit)
 	if err != nil {
@@ -538,7 +538,7 @@ func (s *Store) DeploymentMemoryReservations(ctx context.Context, ids ...int64) 
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT id, memory_reservations FROM deployments
 		WHERE memory_reservations IS NOT NULL AND id IN (`+placeholders+`)`, args...)
 	if err != nil {
@@ -567,7 +567,7 @@ func (s *Store) DeploymentMemoryReservations(ctx context.Context, ids ...int64) 
 // recorded. ok is false when nothing was recorded for the deployment.
 func (s *Store) DeploymentEnvFingerprints(ctx context.Context, id int64) (fingerprints map[string]string, ok bool, err error) {
 	var data sql.NullString
-	err = s.db.QueryRowContext(ctx, `SELECT env_fingerprints FROM deployments WHERE id = ?`, id).Scan(&data)
+	err = s.ro.QueryRowContext(ctx, `SELECT env_fingerprints FROM deployments WHERE id = ?`, id).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, fmt.Errorf("env fingerprints of deployment %d: %w", id, ErrNotFound)
 	}

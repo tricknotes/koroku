@@ -42,7 +42,7 @@ func (s *Store) GetPITRState(ctx context.Context, appID int64) (PITRState, error
 		st      PITRState
 		updated int64
 	)
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT app_id, service, status, error, data_directory, server_version_num, archiver_failed, warning, updated_at
 		 FROM pitr_states WHERE app_id = ?`, appID).
 		Scan(&st.AppID, &st.Service, &st.Status, &st.Error, &st.DataDirectory, &st.ServerVersionNum,
@@ -113,7 +113,7 @@ func (s *Store) AddPITRBase(ctx context.Context, b PITRBase) (PITRBase, error) {
 // ListPITRBases returns the base backups of an app finished at or after
 // since, oldest first.
 func (s *Store) ListPITRBases(ctx context.Context, appID int64, since time.Time) ([]PITRBase, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT id, app_id, service, snapshot_id, started_at, finished_at, start_segment, timeline, server_version_num
 		 FROM pitr_bases WHERE app_id = ? AND finished_at >= ? ORDER BY finished_at, id`, appID, toMillis(since))
 	if err != nil {
@@ -166,7 +166,7 @@ func (s *Store) AddPITRWALBatch(ctx context.Context, b PITRWALBatch) error {
 // ListPITRWALBatches returns the batches of an app created at or after
 // since, oldest first.
 func (s *Store) ListPITRWALBatches(ctx context.Context, appID int64, since time.Time) ([]PITRWALBatch, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT id, app_id, service, snapshot_id, first_segment, last_segment, file_count, last_modified_at, created_at
 		 FROM pitr_wal_batches WHERE app_id = ? AND created_at >= ? ORDER BY id`, appID, toMillis(since))
 	if err != nil {
@@ -236,7 +236,7 @@ func (s *Store) ClosePITRGaps(ctx context.Context, appID int64, reason string, a
 // ListPITRGaps returns the gaps of an app that ended at or after since or
 // still last, oldest first.
 func (s *Store) ListPITRGaps(ctx context.Context, appID int64, since time.Time) ([]PITRGap, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT id, app_id, service, started_at, ended_at, reason FROM pitr_gaps
 		 WHERE app_id = ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY started_at, id`, appID, toMillis(since))
 	if err != nil {
@@ -363,12 +363,12 @@ func (s *Store) FinishPITRRestore(ctx context.Context, id int64, succeeded bool,
 
 // GetPITRRestore returns one restore.
 func (s *Store) GetPITRRestore(ctx context.Context, id int64) (PITRRestore, error) {
-	return scanPITRRestore(s.db.QueryRowContext(ctx, `SELECT `+pitrRestoreColumns+` FROM pitr_restores WHERE id = ?`, id))
+	return scanPITRRestore(s.ro.QueryRowContext(ctx, `SELECT `+pitrRestoreColumns+` FROM pitr_restores WHERE id = ?`, id))
 }
 
 // ListPITRRestores returns the newest restores of an app.
 func (s *Store) ListPITRRestores(ctx context.Context, appID int64, limit int) ([]PITRRestore, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+pitrRestoreColumns+` FROM pitr_restores WHERE app_id = ? ORDER BY id DESC LIMIT ?`, appID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list point-in-time restores: %w", err)
@@ -388,7 +388,7 @@ func (s *Store) ListPITRRestores(ctx context.Context, appID int64, limit int) ([
 // FailInterruptedPITRRestores marks restores left running by a previous
 // process as failed and returns them. It is called once at startup.
 func (s *Store) FailInterruptedPITRRestores(ctx context.Context, now time.Time) ([]PITRRestore, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+pitrRestoreColumns+` FROM pitr_restores WHERE status = 'running' ORDER BY id`)
+	rows, err := s.ro.QueryContext(ctx, `SELECT `+pitrRestoreColumns+` FROM pitr_restores WHERE status = 'running' ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("fail interrupted point-in-time restores: %w", err)
 	}

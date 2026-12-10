@@ -84,7 +84,7 @@ func (s *Store) ListActivity(ctx context.Context, appID int64, before int64, lim
 	}
 	query += ` ORDER BY id DESC LIMIT ?`
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.ro.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list activity: %w", err)
 	}

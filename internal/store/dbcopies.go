@@ -144,12 +144,12 @@ func (s *Store) FinishDBCopy(ctx context.Context, id int64, succeeded bool, errM
 
 // GetDBCopy returns one copy.
 func (s *Store) GetDBCopy(ctx context.Context, id int64) (DBCopy, error) {
-	return scanDBCopy(s.db.QueryRowContext(ctx, `SELECT `+dbCopyColumns+` FROM db_copies WHERE id = ?`, id))
+	return scanDBCopy(s.ro.QueryRowContext(ctx, `SELECT `+dbCopyColumns+` FROM db_copies WHERE id = ?`, id))
 }
 
 // ListDBCopies returns the newest copies into the target app.
 func (s *Store) ListDBCopies(ctx context.Context, targetAppID int64, limit int) ([]DBCopy, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+dbCopyColumns+` FROM db_copies WHERE target_app_id = ? ORDER BY id DESC LIMIT ?`,
 		targetAppID, limit)
 	if err != nil {
@@ -173,7 +173,7 @@ func (s *Store) ListDBCopies(ctx context.Context, targetAppID int64, limit int) 
 // FailInterruptedDBCopies marks copies left running by a previous process
 // as failed and returns them. It is called once at startup.
 func (s *Store) FailInterruptedDBCopies(ctx context.Context, now time.Time) ([]DBCopy, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+dbCopyColumns+` FROM db_copies WHERE status = ? ORDER BY id`, CopyRunning)
+	rows, err := s.ro.QueryContext(ctx, `SELECT `+dbCopyColumns+` FROM db_copies WHERE status = ? ORDER BY id`, CopyRunning)
 	if err != nil {
 		return nil, fmt.Errorf("fail interrupted database copies: %w", err)
 	}

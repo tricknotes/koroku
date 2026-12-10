@@ -41,7 +41,7 @@ func (s *Store) DeploymentMemoryShapes(ctx context.Context, ids ...int64) (map[i
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT id, memory_shapes FROM deployments
 		WHERE memory_shapes IS NOT NULL AND id IN (`+placeholders+`)`, args...)
 	if err != nil {

@@ -53,7 +53,7 @@ func (s *Store) PutPendingAutoDeploy(ctx context.Context, p PendingAutoDeploy) e
 
 // GetPendingAutoDeploy returns the app's pending auto-deploy, or ErrNotFound.
 func (s *Store) GetPendingAutoDeploy(ctx context.Context, appID int64) (PendingAutoDeploy, error) {
-	p, err := scanPending(s.db.QueryRowContext(ctx,
+	p, err := scanPending(s.ro.QueryRowContext(ctx,
 		`SELECT `+pendingColumns+` FROM pending_auto_deploys WHERE app_id = ?`, appID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return PendingAutoDeploy{}, fmt.Errorf("pending auto-deploy of app %d: %w", appID, ErrNotFound)
@@ -66,7 +66,7 @@ func (s *Store) GetPendingAutoDeploy(ctx context.Context, appID int64) (PendingA
 
 // ListPendingAutoDeploys returns every pending auto-deploy, oldest first.
 func (s *Store) ListPendingAutoDeploys(ctx context.Context) ([]PendingAutoDeploy, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+pendingColumns+` FROM pending_auto_deploys ORDER BY received_at, app_id`)
 	if err != nil {
 		return nil, fmt.Errorf("list pending auto-deploys: %w", err)

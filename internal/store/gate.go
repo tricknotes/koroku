@@ -86,7 +86,7 @@ func (s *Store) CreateGateGrant(ctx context.Context, g GateGrant, now time.Time)
 // hostname, provided that the session is unexpired too. Deleting a session
 // deletes its grants. It returns ErrNotFound otherwise.
 func (s *Store) GateGrantSession(ctx context.Context, tokenHash, hostname string, now time.Time) (Session, error) {
-	sess, err := scanSession(s.db.QueryRowContext(ctx,
+	sess, err := scanSession(s.ro.QueryRowContext(ctx,
 		`SELECT s.token_hash, s.id, s.github_user_id, s.login, s.avatar_url, s.created_at, s.expires_at,
 		        s.last_seen_at, s.ip, s.user_agent
 		 FROM gate_grants g JOIN sessions s ON s.token_hash = g.session_token_hash
@@ -113,7 +113,7 @@ func (s *Store) DeleteGateGrant(ctx context.Context, tokenHash string) error {
 // GetActiveDomainByHostname returns the active custom domain with the given
 // hostname. It returns ErrNotFound for unknown and pending hostnames.
 func (s *Store) GetActiveDomainByHostname(ctx context.Context, hostname string) (Domain, error) {
-	d, err := scanDomain(s.db.QueryRowContext(ctx,
+	d, err := scanDomain(s.ro.QueryRowContext(ctx,
 		`SELECT `+domainColumns+` FROM app_domains WHERE hostname = ? AND status = ?`, hostname, DomainActive))
 	if errors.Is(err, ErrNotFound) {
 		return Domain{}, ErrNotFound

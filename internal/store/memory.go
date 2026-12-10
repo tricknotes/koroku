@@ -79,7 +79,7 @@ func (s *Store) RecordMemorySamples(ctx context.Context, at time.Time, samples [
 // ListMemoryUsage returns the app's buckets that start at or after since,
 // ordered by service and time.
 func (s *Store) ListMemoryUsage(ctx context.Context, appID int64, since time.Time) ([]MemoryBucket, error) {
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.ro.QueryContext(ctx, `
 		SELECT service, bucket_start, max_bytes, sum_bytes, samples, limit_bytes, restarts
 		FROM memory_usage WHERE app_id = ? AND bucket_start >= ?
 		ORDER BY service, bucket_start`, appID, toMillis(since))

@@ -83,7 +83,7 @@ func (s *Store) CreateAPIToken(ctx context.Context, tok APIToken, max int) error
 
 // GetAPIToken returns the unexpired token with the given hash.
 func (s *Store) GetAPIToken(ctx context.Context, tokenHash string, now time.Time) (APIToken, error) {
-	tok, err := scanAPIToken(s.db.QueryRowContext(ctx,
+	tok, err := scanAPIToken(s.ro.QueryRowContext(ctx,
 		`SELECT `+apiTokenColumns+` FROM api_tokens WHERE token_hash = ? AND expires_at > ?`,
 		tokenHash, toMillis(now)))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -98,7 +98,7 @@ func (s *Store) GetAPIToken(ctx context.Context, tokenHash string, now time.Time
 // ListAPITokens returns the unexpired tokens of a user (or of everyone, with
 // AllUsers), newest first.
 func (s *Store) ListAPITokens(ctx context.Context, githubUserID int64, now time.Time) ([]APIToken, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+apiTokenColumns+` FROM api_tokens
 		 WHERE (? = -1 OR github_user_id = ?) AND expires_at > ? ORDER BY created_at DESC, id`,
 		githubUserID, githubUserID, toMillis(now))

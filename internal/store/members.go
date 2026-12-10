@@ -104,7 +104,7 @@ func (s *Store) GetMember(ctx context.Context, userID int64) (Member, error) {
 		m     Member
 		added int64
 	)
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT github_user_id, login, avatar_url, added_at FROM members WHERE github_user_id = ?`, userID).
 		Scan(&m.GitHubUserID, &m.Login, &m.AvatarURL, &added)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -124,7 +124,7 @@ func (s *Store) GetMember(ctx context.Context, userID int64) (Member, error) {
 
 // ListMembers returns every member with its roles, oldest first.
 func (s *Store) ListMembers(ctx context.Context) ([]Member, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT github_user_id, login, avatar_url, added_at FROM members ORDER BY added_at, github_user_id`)
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
@@ -148,7 +148,7 @@ func (s *Store) ListMembers(ctx context.Context) ([]Member, error) {
 	if err := rows.Close(); err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
 	}
-	roleRows, err := s.db.QueryContext(ctx, `SELECT github_user_id, app_id, role FROM app_roles`)
+	roleRows, err := s.ro.QueryContext(ctx, `SELECT github_user_id, app_id, role FROM app_roles`)
 	if err != nil {
 		return nil, fmt.Errorf("list members: %w", err)
 	}
@@ -174,7 +174,7 @@ func (s *Store) ListMembers(ctx context.Context) ([]Member, error) {
 // CountMembers returns how many members there are.
 func (s *Store) CountMembers(ctx context.Context) (int, error) {
 	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM members`).Scan(&n); err != nil {
+	if err := s.ro.QueryRowContext(ctx, `SELECT count(*) FROM members`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count members: %w", err)
 	}
 	return n, nil
@@ -185,7 +185,7 @@ func (s *Store) CountMembers(ctx context.Context) (int, error) {
 func (s *Store) RolesOf(ctx context.Context, userID int64) (map[int64]string, error) {
 	// A review app has no roles of its own: its parent's apply
 	// (ARCHITECTURE 9.9).
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT a.id, r.role FROM apps a
 		 LEFT JOIN review_apps ra ON ra.app_id = a.id
 		 JOIN app_roles r ON r.app_id = COALESCE(ra.parent_app_id, a.id)
@@ -215,7 +215,7 @@ func (s *Store) RolesOf(ctx context.Context, userID int64) (map[int64]string, er
 // On a review app it is the role on the parent (ARCHITECTURE 9.9).
 func (s *Store) AppRole(ctx context.Context, appID, userID int64) (string, error) {
 	var role string
-	err := s.db.QueryRowContext(ctx,
+	err := s.ro.QueryRowContext(ctx,
 		`SELECT r.role FROM app_roles r
 		 WHERE r.github_user_id = ? AND r.app_id = COALESCE(
 		   (SELECT parent_app_id FROM review_apps WHERE app_id = ?), ?)`, userID, appID, appID).Scan(&role)
@@ -232,7 +232,7 @@ func (s *Store) AppRole(ctx context.Context, appID, userID int64) (string, error
 // is what a member needs to log in.
 func (s *Store) HasAnyRole(ctx context.Context, userID int64) (bool, error) {
 	var n int
-	if err := s.db.QueryRowContext(ctx,
+	if err := s.ro.QueryRowContext(ctx,
 		`SELECT count(*) FROM app_roles WHERE github_user_id = ?`, userID).Scan(&n); err != nil {
 		return false, fmt.Errorf("check roles: %w", err)
 	}
@@ -247,7 +247,7 @@ func (s *Store) SetAppRole(ctx context.Context, appID, userID int64, role string
 		return fmt.Errorf("set role: invalid role %q", role)
 	}
 	var exists int
-	if err := s.db.QueryRowContext(ctx,
+	if err := s.ro.QueryRowContext(ctx,
 		`SELECT count(*) FROM members WHERE github_user_id = ?`, userID).Scan(&exists); err != nil {
 		return fmt.Errorf("set role: %w", err)
 	}

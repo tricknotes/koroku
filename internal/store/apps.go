@@ -556,17 +556,17 @@ func allocatePort(ctx context.Context, tx *sql.Tx, start, end int) (int, error) 
 
 // GetApp returns the app with the given slug.
 func (s *Store) GetApp(ctx context.Context, slug string) (App, error) {
-	return scanApp(s.db.QueryRowContext(ctx, `SELECT `+appColumns+` FROM apps WHERE slug = ?`, slug))
+	return scanApp(s.ro.QueryRowContext(ctx, `SELECT `+appColumns+` FROM apps WHERE slug = ?`, slug))
 }
 
 // GetAppByID returns the app with the given ID.
 func (s *Store) GetAppByID(ctx context.Context, id int64) (App, error) {
-	return scanApp(s.db.QueryRowContext(ctx, `SELECT `+appColumns+` FROM apps WHERE id = ?`, id))
+	return scanApp(s.ro.QueryRowContext(ctx, `SELECT `+appColumns+` FROM apps WHERE id = ?`, id))
 }
 
 // ListApps returns every app ordered by slug.
 func (s *Store) ListApps(ctx context.Context) ([]App, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+appColumns+` FROM apps ORDER BY slug`)
+	rows, err := s.ro.QueryContext(ctx, `SELECT `+appColumns+` FROM apps ORDER BY slug`)
 	if err != nil {
 		return nil, fmt.Errorf("list apps: %w", err)
 	}

@@ -98,7 +98,7 @@ func scanTask(row rowScanner, extra ...any) (Task, error) {
 
 // ListTasks returns the registered tasks of an app in display order.
 func (s *Store) ListTasks(ctx context.Context, appID int64) ([]Task, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+taskColumns+` FROM app_tasks WHERE app_id = ? ORDER BY position`, appID)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
@@ -121,7 +121,7 @@ func (s *Store) ListTasks(ctx context.Context, appID int64) ([]Task, error) {
 // ListScheduledTasks returns the registered tasks of every app that have a
 // schedule, ordered by app and display order.
 func (s *Store) ListScheduledTasks(ctx context.Context) ([]ScheduledTask, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+taskColumns+`, app_id FROM app_tasks WHERE schedule != '' ORDER BY app_id, position`)
 	if err != nil {
 		return nil, fmt.Errorf("list scheduled tasks: %w", err)
@@ -144,7 +144,7 @@ func (s *Store) ListScheduledTasks(ctx context.Context) ([]ScheduledTask, error)
 
 // GetTask returns one registered task by name.
 func (s *Store) GetTask(ctx context.Context, appID int64, name string) (Task, error) {
-	t, err := scanTask(s.db.QueryRowContext(ctx,
+	t, err := scanTask(s.ro.QueryRowContext(ctx,
 		`SELECT `+taskColumns+` FROM app_tasks WHERE app_id = ? AND name = ?`, appID, name))
 	if errors.Is(err, ErrNotFound) {
 		return Task{}, ErrNotFound
@@ -279,12 +279,12 @@ func (s *Store) StartTaskRun(ctx context.Context, run TaskRun, now time.Time) (T
 
 // GetTaskRun returns one run.
 func (s *Store) GetTaskRun(ctx context.Context, id int64) (TaskRun, error) {
-	return scanTaskRun(s.db.QueryRowContext(ctx, `SELECT `+taskRunColumns+` FROM task_runs WHERE id = ?`, id))
+	return scanTaskRun(s.ro.QueryRowContext(ctx, `SELECT `+taskRunColumns+` FROM task_runs WHERE id = ?`, id))
 }
 
 // ListTaskRuns returns the newest runs of an app.
 func (s *Store) ListTaskRuns(ctx context.Context, appID int64, limit int) ([]TaskRun, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.ro.QueryContext(ctx,
 		`SELECT `+taskRunColumns+` FROM task_runs WHERE app_id = ? ORDER BY id DESC LIMIT ?`, appID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list task runs: %w", err)
