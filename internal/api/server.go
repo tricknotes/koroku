@@ -23,6 +23,7 @@ import (
 	"github.com/tricknotes/koroku/internal/config"
 	"github.com/tricknotes/koroku/internal/envpresets"
 	"github.com/tricknotes/koroku/internal/envreq"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/secrets"
 	"github.com/tricknotes/koroku/internal/store"
 	"github.com/tricknotes/koroku/internal/system"
@@ -97,6 +98,9 @@ type Options struct {
 	// WakeHold is how long a request for a sleeping app waits for it.
 	// Default DefaultWakeHold.
 	WakeHold time.Duration
+	// Health tells which long-running loops have stopped, for GET
+	// /healthz (ARCHITECTURE 10.11). Optional.
+	Health *health.Monitor
 }
 
 // Server routes HTTP requests.
@@ -143,6 +147,8 @@ type Server struct {
 	publicFiles envreq.Files
 
 	routeStatus func() RouteStatus
+
+	health *healthCheck
 
 	// callbackLimiter bounds OAuth code exchanges (see handleCallback).
 	callbackLimiter *callbackLimiter
@@ -207,6 +213,8 @@ func New(opts Options) *Server {
 
 		routeStatus: opts.RouteStatus,
 
+		health: &healthCheck{store: opts.Store, loops: opts.Health, clock: clk},
+
 		callbackLimiter: newCallbackLimiter(),
 		tokenLimiter:    &tokenLimiter{},
 
@@ -227,6 +235,8 @@ func (s *Server) Handler() http.Handler {
 // a request would reach, to decide what an API token may use.
 func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
+	// Outside monitoring reads it without a login (ARCHITECTURE 10.11).
+	mux.HandleFunc("GET "+HealthPath, s.handleHealth)
 	mux.HandleFunc("GET /api/session", s.handleSession)
 	mux.HandleFunc("GET /auth/github/login", s.handleLogin)
 	mux.HandleFunc("GET /auth/github/callback", s.handleCallback)
@@ -447,6 +457,10 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		}
 		if info.tokenID != "" {
 			attrs = append(attrs, "token_id", info.tokenID)
+		}
+		if r.URL.Path == HealthPath && rec.status == http.StatusOK {
+			// Monitors ask every minute; only the failures are news.
+			return
 		}
 		s.log.Info("http request", attrs...)
 	})

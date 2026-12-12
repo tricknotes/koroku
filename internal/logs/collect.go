@@ -59,6 +59,7 @@ func (c *Collector) Run(ctx context.Context) error {
 
 	failing := false
 	for {
+		c.Heartbeat.Beat()
 		apps, err := c.apps(ctx)
 		switch {
 		case ctx.Err() != nil:

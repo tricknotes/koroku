@@ -25,6 +25,7 @@ import (
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/compose"
 	"github.com/tricknotes/koroku/internal/drain"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/secrets"
 	"github.com/tricknotes/koroku/internal/store"
@@ -97,6 +98,9 @@ type Options struct {
 	// base backups back while koroku drains for an update (ARCHITECTURE
 	// 10.10). Nil admits all.
 	Gate *drain.Gate
+	// Heartbeat is the loop of Run for koroku's own liveness (ARCHITECTURE
+	// 10.11). Nil tracks nothing.
+	Heartbeat *health.Loop
 }
 
 // Service runs the archiving of every app with point-in-time recovery.

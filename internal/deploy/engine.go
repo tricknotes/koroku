@@ -23,6 +23,7 @@ import (
 	"github.com/tricknotes/koroku/internal/drain"
 	"github.com/tricknotes/koroku/internal/github"
 	"github.com/tricknotes/koroku/internal/gitrepo"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/memo"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/secrets"
@@ -128,6 +129,9 @@ type Options struct {
 	// Gate registers the long-running work, and refuses new work while
 	// koroku drains for an update (ARCHITECTURE 10.10). Nil admits all.
 	Gate *drain.Gate
+	// Heartbeat is the deploy worker's loop for koroku's own liveness
+	// (ARCHITECTURE 10.11). Nil tracks nothing.
+	Heartbeat *health.Loop
 	// KeepTaskRuns is the number of runs (and their logs) kept per app.
 	KeepTaskRuns int
 }
@@ -513,6 +517,8 @@ func (e *Engine) Run(ctx context.Context) error {
 	e.base = ctx
 	e.lifetime = ctx
 	e.mu.Unlock()
+	recovered := e.opts.Heartbeat.Busy()
+	defer recovered()
 	now := e.opts.Clock.Now()
 	e.failInterruptedCopies(ctx, now)
 	e.failInterruptedPITRRestores(ctx, now)
@@ -545,10 +551,12 @@ func (e *Engine) Run(ctx context.Context) error {
 	// A blue/green deploy that koroku's stop interrupted may have left a
 	// colour that receives no requests (ARCHITECTURE 7.2).
 	e.CleanUpColors(ctx)
+	recovered()
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
+		e.opts.Heartbeat.Beat()
 		d, err := e.opts.Store.NextQueuedDeployment(ctx)
 		var done func()
 		if err == nil {
@@ -568,7 +576,9 @@ func (e *Engine) Run(ctx context.Context) error {
 			}
 			continue
 		}
+		busy := e.opts.Heartbeat.Busy()
 		e.process(ctx, d)
+		busy()
 		done()
 	}
 }

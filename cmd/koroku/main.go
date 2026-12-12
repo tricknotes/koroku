@@ -25,6 +25,7 @@ import (
 	"github.com/tricknotes/koroku/internal/drain"
 	"github.com/tricknotes/koroku/internal/github"
 	"github.com/tricknotes/koroku/internal/gitrepo"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/idle"
 	"github.com/tricknotes/koroku/internal/logs"
 	"github.com/tricknotes/koroku/internal/memo"
@@ -188,6 +189,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 	// The long-running work registers here; koroku upgrade and koroku drain
 	// wait for it through the control socket (ARCHITECTURE 10.10).
 	gate := &drain.Gate{Now: clk.Now}
+	// The long-running loops beat here; GET /healthz and the systemd
+	// watchdog read it (ARCHITECTURE 10.11).
+	monitor := &health.Monitor{Clock: clk}
 	prober := system.Host{
 		DataDir: cfg.DataDir, Runner: run,
 		DockerVersions: memo.New[struct{}, string](system.DockerVersionTTL, clk),
@@ -267,6 +271,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 		PruneImages:      cfg.Deploy.PruneImages,
 		TaskTimeout:      time.Duration(cfg.Tasks.TimeoutMinutes) * time.Minute,
 		Gate:             gate,
+		Heartbeat:        monitor.Loop("deploy", 15*time.Second),
 	}
 	apiOpts := api.Options{
 		Config:  cfg,
@@ -278,6 +283,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 		Clock:   clk,
 		Box:     box,
 		Domains: checker,
+		Health:  monitor,
 		Auth: api.AuthOptions{
 			AllowedUserID:  cfg.GitHub.AllowedUserID,
 			ConsoleURL:     cfg.ConsoleURL,
@@ -343,10 +349,12 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 			return err
 		}
 		logsAPI.archiver, logsAPI.objects = archiver, objects
+		archiver.Heartbeat = monitor.Loop("log-archive", 30*time.Second)
 		go archiver.Run(ctx)
 	} else {
 		logger.Warn("the [storage] section is not configured: logs stay local and backups are disabled")
 	}
+	collector.Heartbeat = monitor.Loop("logs", 15*time.Second)
 	go func() {
 		if err := collector.Run(ctx); err != nil {
 			logger.Error("the log collector stopped", "error", err)
@@ -449,6 +457,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 		pitrService := pitr.New(pitr.Options{
 			Store: st, Repo: backups.manager, Engine: engine, Runner: run, Clock: clk, Logger: logger,
 			AppsDir: deployOpts.AppsDir, Hour: cfg.Backup.Hour, Location: cfg.Location(), Gate: gate,
+			Heartbeat: monitor.Loop("pitr", 30*time.Second),
 			DiskFull: func() bool {
 				disk, err := prober.DiskUsage()
 				return err == nil && disk.UsedPercent >= float64(cfg.LogDiskStopPercent())
@@ -463,6 +472,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 		}()
 	}
 	if backups != nil {
+		backups.scheduler.Heartbeat = monitor.Loop("backup", 30*time.Second)
 		go func() {
 			if err := backups.scheduler.Run(ctx); err != nil && ctx.Err() == nil {
 				logger.Error("the backup scheduler stopped", "error", err)
@@ -491,6 +501,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 		tracker.Busy = backups.Running
 	}
 	if accessLogDir != "" {
+		tracker.Heartbeat = monitor.Loop("idle", idle.DefaultInterval)
 		go tracker.Run(ctx, idle.DefaultInterval)
 	} else {
 		// Requests cannot be counted; the API refuses the setting.
@@ -502,8 +513,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 	go engine.NewMemorySampler().Run(ctx)
 	// Registered tasks with a schedule (ARCHITECTURE 9.6), read in the same
 	// time zone as the backup schedule.
-	go engine.NewTaskScheduler(cfg.Location()).Run(ctx)
+	taskScheduler := engine.NewTaskScheduler(cfg.Location())
+	taskScheduler.Heartbeat = monitor.Loop("tasks", deploy.TaskSchedulePoll)
+	go taskScheduler.Run(ctx)
 	srv := api.New(apiOpts)
+	checker.Heartbeat = monitor.Loop("domains", routing.RecheckInterval)
 	go checker.Run(ctx, routing.RecheckInterval)
 
 	// The worker stops when ctx is canceled; a running deployment is then
@@ -541,6 +555,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpServer.Serve(listener) }()
+	stopping := notifyReady(ctx, newSelfCheck(listener.Addr().String(), cfg.ConsoleHost, monitor), logger)
 
 	select {
 	case err := <-serveErr:
@@ -552,6 +567,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 	case <-ctx.Done():
 	}
 	logger.Info("koroku shutting down")
+	stopping()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	// Log streams stay open for as long as a client listens; do not wait

@@ -8,6 +8,7 @@ import (
 
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/domains"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/store"
 )
 
@@ -28,6 +29,9 @@ type DomainChecker struct {
 	Router Syncer
 	Clock  clock.Clock
 	Logger *slog.Logger
+	// Heartbeat is the loop of Run for koroku's own liveness (ARCHITECTURE
+	// 10.11). Nil tracks nothing.
+	Heartbeat *health.Loop
 }
 
 func (c *DomainChecker) logger() *slog.Logger {
@@ -95,8 +99,11 @@ func (c *DomainChecker) Run(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			c.Heartbeat.Beat()
+			busy := c.Heartbeat.Busy()
 			c.CheckPending(ctx)
 			c.resync(ctx)
+			busy()
 		}
 	}
 }

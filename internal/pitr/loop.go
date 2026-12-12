@@ -48,6 +48,7 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case p := <-s.queue:
+			busy := s.opts.Heartbeat.Busy()
 			app, err := s.opts.Store.GetAppByID(ctx, p.appID)
 			if err == nil && app.PITRService != "" {
 				if err := s.Prepare(ctx, app); err != nil {
@@ -55,9 +56,12 @@ func (s *Service) Run(ctx context.Context) error {
 				}
 			}
 			p.done()
+			busy()
 			continue
 		case <-timer.C:
 		}
+		s.opts.Heartbeat.Beat()
+		busy := s.opts.Heartbeat.Busy()
 		now := s.opts.Clock.Now()
 		if !now.Before(nextHour) {
 			archivePending = true
@@ -71,6 +75,7 @@ func (s *Service) Run(ctx context.Context) error {
 			archivePending = s.archiveAll(ctx)
 		}
 		s.takeBases(ctx)
+		busy()
 		timer.Reset(s.opts.PollInterval)
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/drain"
+	"github.com/tricknotes/koroku/internal/health"
 )
 
 // NextRun returns the first instant strictly after now at which a wall clock
@@ -61,6 +62,9 @@ type Scheduler struct {
 	// runs (ARCHITECTURE 10.8). Nil means none: every dump waits for the
 	// daily run.
 	DumpApps func(ctx context.Context) ([]App, error)
+	// Heartbeat is this loop for koroku's own liveness (ARCHITECTURE
+	// 10.11). Nil tracks nothing.
+	Heartbeat *health.Loop
 }
 
 // NextSlot returns the first instant strictly after now at which a wall
@@ -142,6 +146,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			return ctx.Err()
 		case <-timer.C:
 		}
+		s.Heartbeat.Beat()
 		if s.DumpApps != nil {
 			for now := clk.Now(); !now.Before(slot); slot = NextSlot(slot, s.Minute, s.Location) {
 				pending = append(pending, slot)
@@ -168,9 +173,11 @@ func (s *Scheduler) Run(ctx context.Context) error {
 				log.Error("scheduled backup could not start", "error", err)
 				next = s.Next(clk.Now())
 			default:
+				busy := s.Heartbeat.Busy()
 				if _, err := run.Wait(); err != nil {
 					log.Error("scheduled backup failed", "run", run.ID, "error", err)
 				}
+				busy()
 				next = s.Next(clk.Now())
 				log.Info("backup schedule", "next", next.UTC().Format(time.RFC3339))
 			}
