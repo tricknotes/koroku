@@ -47,7 +47,7 @@ sudo ./deploy/provision.sh ./koroku
 | --- | --- |
 | 1 | 実行条件の確認（root、OS、渡されたバイナリがこのホストで動くこと）。ここで失敗した場合はホストに何も変更を加えていない |
 | 2 | 基本パッケージ（`curl`、`gnupg`、`git`、`jq`、`bzip2`、`tzdata`、`ufw` など） |
-| 3 | `/etc/docker/daemon.json` に `json-file`、`max-size=10m`、`max-file=3`、`live-restore: true`、`userland-proxy: false` を設定（8.6 節）。既存の設定は残して合成し、元のファイルは `daemon.json.before-koroku` に控える。Docker が動いていれば reload で live-restore を有効にする |
+| 3 | `/etc/docker/daemon.json` に `json-file`、`max-size=10m`、`max-file=3`、`live-restore: true`、`userland-proxy: false` を設定（8.7 節）。既存の設定は残して合成し、元のファイルは `daemon.json.before-koroku` に控える。Docker が動いていれば reload で live-restore を有効にする |
 | 4 | Caddy の初期設定（`/etc/caddy/koroku-initial.json`）と systemd の drop-in（`caddy.service.d/koroku.conf`）を、Caddy を入れる前に置く |
 | 5 | Docker と Caddy の公式 apt リポジトリを追加 |
 | 6 | 導入済みの Docker と Caddy のパッケージを固定（`apt-mark hold`）してから、`apt-get full-upgrade`（カーネルを含む） |
@@ -198,7 +198,14 @@ Ubuntu 24.04 の apt が配る restic は 0.16.4（2024 年初めの版）で、
 | `ProtectKernelTunables=`、`ProtectKernelModules=`、`ProtectControlGroups=`、`ProtectClock=`、`PrivateDevices=` | いずれもマウント名前空間かデバイスの制限を伴う。上と同じ理由 |
 | `OOMScoreAdjust=` | 子プロセスにも引き継がれ、`restic` などがアプリのコンテナより kill されにくくなってしまう |
 
-### 8.6 そのほか
+### 8.6 `koroku.service` の起動の通知と watchdog
+
+- `Type=notify` にしている。`koroku` は待ち受けを開いたあとに systemd へ `READY=1` を送り、それまでは `systemctl start` と `systemctl restart`（`koroku upgrade` の中のものを含む）が戻らない。`READY=1` の前に、マイグレーション、Caddy への最初の設定の投入、バックアップのリポジトリの準備があるので、`TimeoutStartSec=10min` にしてある。
+- `WatchdogSec=2min` にしている。`koroku` は HTTP サーバーが応答し、常駐のループが回っている間だけ `WATCHDOG=1` を送る（ARCHITECTURE 10.11）。2 分届かないと systemd が SIGABRT を送り、`Restart=on-failure` で起動し直す。デプロイやバックアップの最中は、長くかかっても止まったとはみなさない。
+- `Environment=GOTRACEBACK=all` で、watchdog に止められたときは、全 goroutine のスタックが journal に残る。`journalctl -u koroku` で `goroutine` から始まる行の並びを探すと、どこで詰まっていたかが分かる。
+- DB が読めないだけでは再起動しない（再起動では直らない）。`/healthz` の 503 で外の監視に知らせる（10.7 節）。
+
+### 8.7 そのほか
 
 - **needrestart**: スクリプト中の apt は `NEEDRESTART_MODE=l`（一覧表示のみ）で動かす。自動再起動に任せると、スクリプトの途中で Docker が再起動され、コンテナも巻き込まれるため。古いライブラリを使い続けているサービスは、最後に案内される再起動で入れ替わる。
 - **Docker のログ設定**は、設定後に作られたコンテナから効く。既存のコンテナは次のデプロイで作り直されたときに切り替わる。
@@ -361,6 +368,22 @@ staging アプリの pull request ごとのレビューアプリ（ARCHITECTURE 
    ```
 
 3. 管理画面でアプリを起動する。戻した時点より後に書かれた WAL は、新しい時系列のものなので使われない。バックアップタブの時点指定の復旧の「戻せる期間」は、次のベースバックアップ（日次の実行か次のデプロイの後）から数え直しになる。
+
+### 10.7 外からの死活監視
+
+`koroku` は自分が止まったことを自分では知らせない（ARCHITECTURE 10.11）。外の HTTP の死活監視サービス（どこでもよい）を `GET /healthz` に向け、知らせ方はそのサービスで決める。
+
+- URL は `https://<console_host>/healthz`（例: `https://console.dev.example.com/healthz`）。ログインは要らない。`HEAD` でもよい。
+- 健全なら `200 {"status":"ok"}`、そうでなければ `503 {"status":"unhealthy","failing":[...]}`。`failing` の項目は次のとおり。
+
+  | 項目 | 意味 | 見るところ |
+  | --- | --- | --- |
+  | `db` | `koroku.db` を読めない | `df -h /var/lib`、`journalctl -u koroku` |
+  | `loop:<名前>` | 常駐のループが回っていない（`deploy`、`tasks`、`backup`、`pitr`、`logs`、`log-archive`、`domains`、`idle`）。ふつうは 2 分ほどで watchdog が `koroku` を起動し直す | `journalctl -u koroku` の watchdog のメッセージとスタック |
+
+- 応答がない、接続できない、TLS のエラーは、`koroku`、Caddy、ホスト、ネットワークのどれかが止まっている。
+- 間隔は 1〜5 分で十分。`koroku` は結果を 5 秒持つので、短くしても負荷は増えない。200 の応答は `koroku` のログに残らない。
+- 監視のリクエストは `console_host` に送る。アプリのホスト名では `/healthz` に応えない。
 
 ## 11. ホスト全損からの復旧
 

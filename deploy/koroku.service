@@ -9,7 +9,17 @@ Wants=network-online.target docker.service caddy.service
 After=network-online.target docker.service caddy.service
 
 [Service]
-Type=simple
+# koroku sends READY=1 once it accepts requests, and WATCHDOG=1 while its
+# HTTP server answers and its loops go round (ARCHITECTURE 10.11). Without
+# WATCHDOG=1 for WatchdogSec, systemd sends SIGABRT, which makes the Go
+# runtime write the stacks of all goroutines to the journal
+# (GOTRACEBACK=all), and Restart= starts koroku again.
+Type=notify
+WatchdogSec=2min
+Environment=GOTRACEBACK=all
+# Migrations, the first Caddy load and preparing the backup repository
+# come before READY=1.
+TimeoutStartSec=10min
 # koroku drives the Docker daemon, which makes it equivalent to root whatever
 # user it runs as. It also reads volume data of any owner for backups and
 # keeps its secrets in root-only directories, so it runs as root.

@@ -145,6 +145,17 @@ func (s *Store) Close() error {
 	return errors.Join(err, s.db.Close())
 }
 
+// Ping reads from the database through a reading connection. The writing
+// connection is left out: a long write would hold it up, and the loops that
+// write show when it is stuck (ARCHITECTURE 10.11).
+func (s *Store) Ping(ctx context.Context) error {
+	var one int
+	if err := s.ro.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil {
+		return fmt.Errorf("ping database: %w", err)
+	}
+	return nil
+}
+
 // DB exposes the underlying handle for callers that need raw access (backup).
 func (s *Store) DB() *sql.DB { return s.db }
 

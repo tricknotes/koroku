@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/tricknotes/koroku/internal/clock"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/runner"
 )
 
@@ -210,6 +211,10 @@ type Collector struct {
 	maintainEvery    time.Duration
 	settleIdle       time.Duration
 	settleMax        time.Duration
+
+	// Heartbeat is the loop of Run for koroku's own liveness (ARCHITECTURE
+	// 10.11). Nil tracks nothing.
+	Heartbeat *health.Loop
 
 	mu     sync.Mutex
 	states map[string]*appState

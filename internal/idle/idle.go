@@ -20,6 +20,7 @@ import (
 
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/deploy"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/store"
 )
 
@@ -48,6 +49,9 @@ type Tracker struct {
 	// Busy, when set, reports that nothing may be put to sleep now (a
 	// backup runs, and its dump hook may be using a container).
 	Busy func() bool
+	// Heartbeat is the loop of Run for koroku's own liveness (ARCHITECTURE
+	// 10.11). Nil tracks nothing.
+	Heartbeat *health.Loop
 
 	mu   sync.Mutex
 	apps map[string]*appState
@@ -245,7 +249,10 @@ func (t *Tracker) Run(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			t.Heartbeat.Beat()
+			busy := t.Heartbeat.Busy()
 			t.Check(ctx)
+			busy()
 		}
 	}
 }

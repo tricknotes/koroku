@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tricknotes/koroku/internal/cron"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/store"
 )
 
@@ -47,6 +48,8 @@ type TaskScheduler struct {
 	// Poll and BusyWait default to TaskSchedulePoll and TaskBusyWait.
 	Poll     time.Duration
 	BusyWait time.Duration
+	// Heartbeat is the loop that queues the due runs (ARCHITECTURE 10.11).
+	Heartbeat *health.Loop
 
 	mu sync.Mutex
 	// next is the next time of each scheduled task.
@@ -95,6 +98,7 @@ func (s *TaskScheduler) Run(ctx context.Context) {
 	ticker := time.NewTicker(s.poll())
 	defer ticker.Stop()
 	for {
+		s.Heartbeat.Beat()
 		s.tick(ctx)
 		select {
 		case <-ctx.Done():

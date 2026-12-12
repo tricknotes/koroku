@@ -148,6 +148,14 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
 - アプリのホスト名（`<slug>.<base_domain>` と有効な独自ドメイン）で `koroku` に届くリクエストは、上の 3 つ（`/auth/gate/check` と `/.koroku/auth/*`）以外は 404。上の 3 つも、この綴りのとおりに届いたものだけに応える。`.` や `..` の区切り、重複した `/`、大文字を含む別の綴り（`/x/../.koroku/auth/logout`、`/.KOROKU/auth/logout` など）は 404。
 - `/.koroku/` で始まるその他のパスは Caddy が 404 を返し、アプリには届かない。
 
+## 死活
+
+`GET /healthz`（`HEAD` も可）。外の死活監視と、`koroku` 自身の systemd の watchdog が使う（ARCHITECTURE 10.11）。ログインは要らず、管理 UI のホスト名とループバックで応える。アプリのホスト名では 404。
+
+- 健全なら `200 {"status": "ok"}`。そうでなければ `503 {"status": "unhealthy", "failing": ["db", "loop:deploy"]}`。`failing` は `db`（読み取りの接続で `SELECT 1` が 2 秒以内に返らない）と `loop:<名前>`（常駐のループが回っていない）だけで、エラーの本文は返さない。
+- 結果は 5 秒持つ。`Cache-Control: no-store`。
+- `--insecure-no-auth` では、ほかのパスと同じくループバックのホスト名でだけ応える。
+
 ## システム
 
 `GET /api/system`

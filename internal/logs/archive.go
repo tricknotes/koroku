@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/objstore"
 )
 
@@ -74,6 +75,10 @@ type Archiver struct {
 	uploadTimeout time.Duration
 	pollEvery     time.Duration
 	retryEvery    time.Duration
+
+	// Heartbeat is the loop of Run for koroku's own liveness (ARCHITECTURE
+	// 10.11). Nil tracks nothing.
+	Heartbeat *health.Loop
 
 	mu    sync.Mutex
 	state *archiveState
@@ -214,7 +219,9 @@ func (a *Archiver) Run(ctx context.Context) {
 		// after the run would race with anyone who reacts to the recorded
 		// failure (the status is visible before this loop continues).
 		started := a.c.clk.Now()
+		busy := a.Heartbeat.Busy()
 		err := a.runOnce(ctx, due)
+		busy()
 		if ctx.Err() != nil {
 			return
 		}
@@ -227,6 +234,7 @@ func (a *Archiver) Run(ctx context.Context) {
 			if !sleep(ctx, a.pollEvery) {
 				return
 			}
+			a.Heartbeat.Beat()
 			now := a.c.clk.Now()
 			if !now.Before(next) {
 				due = a.LastWindowEnd(now)
