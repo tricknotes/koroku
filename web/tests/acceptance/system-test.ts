@@ -4,6 +4,7 @@ import { setupApplicationTest } from 'koroku-console/tests/helpers';
 import {
   installFakes,
   makeBackups,
+  makeKorokuStart,
   makeSystem,
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
@@ -909,6 +910,101 @@ module('Acceptance | system', function (hooks) {
 
       assert.dom('[data-test-stale]').exists();
       assert.dom('[data-test-resource="disk"]').includesText('21.5%');
+    });
+  });
+
+  module('koroku starts', function () {
+    test('the admin tab lists the starts and explains the unexpected ends', async function (assert) {
+      system = makeSystem({
+        starts: [
+          makeKorokuStart({
+            started_at: '2026-11-18T02:00:00Z',
+            previous_end: 'watchdog',
+            unexpected: true,
+            result: 'watchdog',
+            exit_code: 'dumped',
+            exit_status: 'ABRT',
+          }),
+          makeKorokuStart({
+            started_at: '2026-11-15T02:00:00Z',
+            host_rebooted: true,
+          }),
+          makeKorokuStart({
+            started_at: '2026-11-01T02:00:00Z',
+            previous_end: 'first',
+            result: '',
+            exit_code: '',
+            exit_status: '',
+            stopped_at: null,
+          }),
+        ],
+      });
+
+      await visit('/system/admin');
+
+      assert
+        .dom('[data-test-koroku-starts] [data-test-koroku-start]')
+        .exists({ count: 3 });
+      assert
+        .dom('[data-test-koroku-start="watchdog"]')
+        .includesText('応答なし（watchdog）')
+        .hasAttribute('data-unexpected', 'true');
+      assert
+        .dom(
+          '[data-test-koroku-start="watchdog"] [data-test-koroku-start-note]',
+        )
+        .includesText('journal')
+        .includesText(
+          'SERVICE_RESULT=watchdog EXIT_CODE=dumped EXIT_STATUS=ABRT',
+        );
+      assert
+        .dom('[data-test-koroku-start="watchdog"] [data-status]')
+        .hasAttribute('data-status', 'failed');
+      assert
+        .dom('[data-test-koroku-start="stopped"]')
+        .includesText('正常に停止')
+        .doesNotHaveAttribute('data-unexpected');
+      assert
+        .dom('[data-test-koroku-start="stopped"] [data-test-host-rebooted]')
+        .exists();
+      assert
+        .dom('[data-test-koroku-start="stopped"] [data-test-koroku-start-note]')
+        .doesNotExist();
+      assert
+        .dom('[data-test-koroku-start="first"]')
+        .includesText('初めての起動');
+    });
+
+    test('an older backend or a member shows no list', async function (assert) {
+      await visit('/system/admin');
+      assert.dom('[data-test-koroku-starts]').doesNotExist();
+      assert.dom('[data-test-koroku-version]').exists();
+    });
+
+    test('the app list warns about an unexpected restart and links to the list', async function (assert) {
+      const start = makeKorokuStart({
+        previous_end: 'host_down',
+        unexpected: true,
+        host_rebooted: true,
+        result: '',
+        exit_code: '',
+        exit_status: '',
+        stopped_at: null,
+      });
+      system = makeSystem({ starts: [start], unexpected_restart: start });
+      fakes.api.on('GET', '/api/apps', { apps: [] });
+
+      await visit('/');
+
+      assert
+        .dom('[data-test-attention-item="restart"]')
+        .includesText(
+          'koroku が予期せず止まり、起動し直しました。前回の終わり方: ホストの停止。',
+        )
+        .includesText('起動:');
+      await click('[data-test-attention-item="restart"] a');
+      assert.strictEqual(currentURL(), '/system/admin');
+      assert.dom('[data-test-koroku-start="host_down"]').exists();
     });
   });
 });

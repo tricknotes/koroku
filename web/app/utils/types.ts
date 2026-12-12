@@ -171,6 +171,43 @@ export interface SystemInfo {
    * absent on older backends.
    */
   memory_reservation?: MemoryReservationSummary | null;
+  /**
+   * koroku's newest starts, newest first (ARCHITECTURE 10.11); `null` for
+   * members, absent on older backends.
+   */
+  starts?: KorokuStart[] | null;
+  /**
+   * The newest start within a day after koroku did not stop on purpose;
+   * `null` when there is none, absent on older backends.
+   */
+  unexpected_restart?: KorokuStart | null;
+}
+
+/** How the koroku process before a start ended (ARCHITECTURE 10.11). */
+export type PreviousEnd =
+  | 'first'
+  | 'stopped'
+  | 'watchdog'
+  | 'crashed'
+  | 'oom'
+  | 'timeout'
+  | 'host_down'
+  | 'restored'
+  | 'unknown';
+
+export interface KorokuStart {
+  started_at: string;
+  version: string;
+  /** The host booted since the start before. */
+  host_rebooted: boolean;
+  previous_end: PreviousEnd;
+  /** The previous process did not stop on purpose. */
+  unexpected: boolean;
+  /** systemd's SERVICE_RESULT, EXIT_CODE and EXIT_STATUS; empty without a record. */
+  result: string;
+  exit_code: string;
+  exit_status: string;
+  stopped_at: string | null;
 }
 
 export interface MemoryReservationSummary {

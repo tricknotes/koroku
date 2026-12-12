@@ -1,4 +1,10 @@
-import type { App, BackupOverview, Deployment, SystemInfo } from './types';
+import type {
+  App,
+  BackupOverview,
+  Deployment,
+  KorokuStart,
+  SystemInfo,
+} from './types';
 
 /** Used when the backend does not report its limit (ARCHITECTURE 8.2). */
 export const DEFAULT_DISK_LIMIT_PERCENT = 85;
@@ -6,6 +12,7 @@ export const DEFAULT_DISK_LIMIT_PERCENT = 85;
 /** One thing on the host or in an app that the owner should act on. */
 export type AttentionItem =
   | { kind: 'disk'; usedPercent: number; limitPercent: number }
+  | { kind: 'restart'; start: KorokuStart }
   | { kind: 'backup'; lastSuccessAt: string | null }
   | { kind: 'backup-app'; slug: string }
   | { kind: 'backup-run' }
@@ -26,7 +33,8 @@ export function diskOverLimit(system: SystemInfo): boolean {
 
 /**
  * Everything that needs attention, host first: the disk above the limit at
- * which deployments are refused, failed backups (the run, the system, then
+ * which deployments are refused, koroku coming back from an end that was
+ * not on purpose within the last day, failed backups (the run, the system, then
  * each app), no successful backup for 24 hours, apps
  * whose latest deployment failed and apps with domains awaiting DNS
  * verification. Empty when all is well; data that could not be loaded
@@ -45,6 +53,9 @@ export function attentionItems(
       usedPercent: system.disk.used_percent,
       limitPercent: diskLimitPercent(system),
     });
+  }
+  if (system?.unexpected_restart) {
+    items.push({ kind: 'restart', start: system.unexpected_restart });
   }
   // A failed backup comes first: until it is fixed, data can be lost.
   // A run that failed before backing anything up is one line, not one per

@@ -16,6 +16,7 @@ import type {
   AppVolume,
   BackupOverview,
   Deployment,
+  KorokuStart,
   SystemInfo,
 } from 'koroku-console/utils/types';
 
@@ -441,6 +442,24 @@ export function makeSystem(overrides: Partial<SystemInfo> = {}): SystemInfo {
       last_loaded_at: '2026-11-18T03:00:02Z',
       last_error: '',
     },
+    ...overrides,
+  };
+}
+
+/** One start of koroku (ARCHITECTURE 10.11): after a clean stop. */
+export function makeKorokuStart(
+  overrides: Partial<KorokuStart> = {},
+): KorokuStart {
+  return {
+    started_at: '2026-11-18T02:00:00Z',
+    version: 'v0.1.0',
+    host_rebooted: false,
+    previous_end: 'stopped',
+    unexpected: false,
+    result: 'success',
+    exit_code: 'exited',
+    exit_status: '0',
+    stopped_at: '2026-11-18T01:59:50Z',
     ...overrides,
   };
 }

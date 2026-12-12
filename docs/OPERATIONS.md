@@ -204,6 +204,8 @@ Ubuntu 24.04 の apt が配る restic は 0.16.4（2024 年初めの版）で、
 - `WatchdogSec=2min` にしている。`koroku` は HTTP サーバーが応答し、常駐のループが回っている間だけ `WATCHDOG=1` を送る（ARCHITECTURE 10.11）。2 分届かないと systemd が SIGABRT を送り、`Restart=on-failure` で起動し直す。デプロイやバックアップの最中は、長くかかっても止まったとはみなさない。
 - `Environment=GOTRACEBACK=all` で、watchdog に止められたときは、全 goroutine のスタックが journal に残る。`journalctl -u koroku` で `goroutine` から始まる行の並びを探すと、どこで詰まっていたかが分かる。
 - DB が読めないだけでは再起動しない（再起動では直らない）。`/healthz` の 503 で外の監視に知らせる（10.7 節）。
+- `ExecStopPost=-/usr/local/bin/koroku record-exit` で、`koroku` が終わるたびに、systemd が判定した終わり方（watchdog、異常終了、メモリ不足など）を `/var/lib/koroku/last-exit.json` に残す。次に起動した `koroku` がそれを起動の履歴に移し、管理 UI のシステムの管理のタブに出す。予期しない終わり方なら、24 時間、アプリ一覧の警告に出る（ARCHITECTURE 10.11）。
+- 既存のホストでは、`deploy/` を送って `provision.sh --skip-upgrade` を実行し、unit を入れ替える（9 章）。入れ替えるまでは、前回の終わり方は「記録なし」と出て、ホストの突然の停止も見分けられない。
 
 ### 8.7 そのほか
 

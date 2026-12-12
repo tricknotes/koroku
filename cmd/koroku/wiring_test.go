@@ -15,6 +15,7 @@ import (
 	"github.com/tricknotes/koroku/internal/backup"
 	"github.com/tricknotes/koroku/internal/config"
 	"github.com/tricknotes/koroku/internal/deploy"
+	"github.com/tricknotes/koroku/internal/lifecycle"
 	"github.com/tricknotes/koroku/internal/logs"
 	"github.com/tricknotes/koroku/internal/objstore"
 	"github.com/tricknotes/koroku/internal/runner"
@@ -387,6 +388,10 @@ func TestRunSystemRestoreOnNewHost(t *testing.T) {
 	}
 	if got := read(cfg.DBPath()); got != "restored-database" {
 		t.Errorf("database = %q", got)
+	}
+	// The next start is not taken for the old host going down.
+	if e, err := lifecycle.ReadExit(cfg.DataDir); err != nil || e == nil || e.Result != lifecycle.ResultRestored {
+		t.Errorf("last exit = %+v, %v", e, err)
 	}
 	if got := read(filepath.Join(configDir, "master.key")); got != "restored-master-key" {
 		t.Errorf("master key = %q", got)

@@ -96,6 +96,8 @@ export const SCENARIOS = {
     'blog is in the middle of a blue/green deploy, stopping blue after the switch to green; shop-staging is at the switch',
   'reservations-unrecorded':
     'everything fine; blog saved smaller reservations, but its running release was deployed before koroku recorded the memory shapes, so the next reservations are unknown',
+  restarted:
+    'everything fine now, but the watchdog restarted koroku two hours ago; earlier the host went down and koroku was killed for memory',
   'reservations-tight':
     'production apps reserve more memory than a 4 GB host can keep with its 1 GB margin; docs was switched to staging but not redeployed',
 };
@@ -333,8 +335,56 @@ function system(overrides = {}) {
       secret_configured: true,
     },
     idle_sleep: { available: true },
+    starts: korokuStarts(),
+    unexpected_restart: null,
     ...overrides,
   };
+}
+
+/** One start of koroku (ARCHITECTURE 10.11), `age` ago. */
+function korokuStart(age, version, end, overrides = {}) {
+  const unexpected = ['watchdog', 'crashed', 'oom', 'timeout', 'host_down'];
+  const result = {
+    stopped: ['success', 'exited', '0'],
+    watchdog: ['watchdog', 'dumped', 'ABRT'],
+    crashed: ['exit-code', 'exited', '1'],
+    oom: ['oom-kill', 'killed', 'KILL'],
+    timeout: ['timeout', 'killed', 'KILL'],
+    restored: ['restored', '', ''],
+  }[end] ?? ['', '', ''];
+  return {
+    started_at: ago(age),
+    version,
+    host_rebooted: false,
+    previous_end: end,
+    unexpected: unexpected.includes(end),
+    result: result[0],
+    exit_code: result[1],
+    exit_status: result[2],
+    stopped_at: result[0] ? ago(age + 12 * 1000) : null,
+    ...overrides,
+  };
+}
+
+/**
+ * koroku's starts: updates and a kernel update by default; the `restarted`
+ * scenario has the watchdog, a host that went down and an OOM kill on top.
+ */
+function korokuStarts(troubled = false) {
+  const calm = [
+    korokuStart(3 * DAY, 'v0.5.0', 'stopped'),
+    korokuStart(10 * DAY, 'v0.4.2', 'stopped', { host_rebooted: true }),
+    korokuStart(24 * DAY, 'v0.4.2', 'stopped'),
+    korokuStart(40 * DAY, 'v0.4.1', 'first'),
+  ];
+  if (!troubled) return calm;
+  return [
+    korokuStart(2 * HOUR, 'v0.5.0', 'watchdog'),
+    korokuStart(2 * DAY, 'v0.5.0', 'host_down', { host_rebooted: true }),
+    korokuStart(3 * DAY, 'v0.5.0', 'stopped'),
+    korokuStart(6 * DAY, 'v0.4.2', 'oom'),
+    ...calm.slice(1),
+  ];
 }
 
 const SHOP_DUMP_ERROR =
@@ -1147,6 +1197,12 @@ export function buildScenario(name) {
       });
     case 'empty':
       return scenario([], { noContainers: true });
+    case 'restarted': {
+      const state = scenario(healthyApps());
+      state.system.starts = korokuStarts(true);
+      state.system.unexpected_restart = state.system.starts[0];
+      return state;
+    }
     case 'host-trouble': {
       const state = buildScenario('warnings');
       state.system.swap = { total_bytes: 2 * GB, used_bytes: 1.6 * GB };

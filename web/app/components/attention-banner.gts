@@ -5,6 +5,7 @@ import {
   type AttentionItem,
 } from 'koroku-console/utils/attention';
 import { formatPercent } from 'koroku-console/utils/format';
+import { previousEndLabel } from 'koroku-console/utils/koroku-starts';
 import Banner from './banner';
 import RelativeTime from './relative-time';
 
@@ -17,6 +18,8 @@ interface Line {
   text: string;
   /** A point in time added as a sentence of its own ("最終成功: 2 日前"). */
   time?: string | null;
+  /** What the time is; 最終成功 when not given. */
+  timeLabel?: string;
   route: string;
   models: string[];
   /** Query parameters of the link: the section of a tab (ARCHITECTURE 9.1). */
@@ -39,6 +42,18 @@ function line(item: AttentionItem): Line {
         route: 'system',
         models: [],
         link: 'システムを確認',
+      };
+    case 'restart':
+      return {
+        key: 'restart',
+        kind: item.kind,
+        subject: '',
+        text: `koroku が予期せず止まり、起動し直しました。前回の終わり方: ${previousEndLabel(item.start.previous_end)}。`,
+        time: item.start.started_at,
+        timeLabel: '起動',
+        route: 'system.admin',
+        models: [],
+        link: '起動の履歴を確認',
       };
     case 'backup':
       return {
@@ -141,7 +156,7 @@ const AttentionBanner: TOC<{
           {{#if item.subject}}<strong>{{item.subject}}</strong>
           {{/if}}{{item.text}}
           {{#if item.time}}
-            <span>最終成功:
+            <span>{{if item.timeLabel item.timeLabel "最終成功"}}:
               <RelativeTime @time={{item.time}} /></span>
           {{/if}}
           {{#if item.route}}

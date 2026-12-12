@@ -29,6 +29,10 @@ User=root
 # keeps its cache in $HOME/.cache.
 Environment=HOME=/root
 ExecStart=/usr/local/bin/koroku serve --config /etc/koroku/config.toml
+# Runs after every end, automatic restarts included, with SERVICE_RESULT,
+# EXIT_CODE and EXIT_STATUS from systemd; the next start shows how the
+# process ended (ARCHITECTURE 10.11). "-": a failure here changes nothing.
+ExecStopPost=-/usr/local/bin/koroku record-exit --config /etc/koroku/config.toml
 Restart=on-failure
 RestartSec=10
 

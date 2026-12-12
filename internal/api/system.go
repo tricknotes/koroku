@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -55,6 +56,39 @@ type systemResponse struct {
 	// MemoryReservation totals what production apps reserve (ARCHITECTURE
 	// 6.2); nil for members, as it names other apps.
 	MemoryReservation *memoryReservationJSON `json:"memory_reservation"`
+	// Starts lists koroku's newest starts (ARCHITECTURE 10.11); nil for
+	// members, like the rest of the system screen.
+	Starts []korokuStartJSON `json:"starts"`
+	// UnexpectedRestart is the newest start within a day after a process
+	// that did not stop on purpose; it concerns every app on the host.
+	UnexpectedRestart *korokuStartJSON `json:"unexpected_restart"`
+}
+
+// shownStarts is how many starts the system screen lists.
+const shownStarts = 20
+
+// unexpectedRestartWindow is how long the console warns after koroku came
+// back from an unexpected end.
+const unexpectedRestartWindow = 24 * time.Hour
+
+type korokuStartJSON struct {
+	StartedAt    time.Time  `json:"started_at"`
+	Version      string     `json:"version"`
+	HostRebooted bool       `json:"host_rebooted"`
+	PreviousEnd  string     `json:"previous_end"`
+	Unexpected   bool       `json:"unexpected"`
+	Result       string     `json:"result"`
+	ExitCode     string     `json:"exit_code"`
+	ExitStatus   string     `json:"exit_status"`
+	StoppedAt    *time.Time `json:"stopped_at"`
+}
+
+func startJSON(st store.KorokuStart) korokuStartJSON {
+	return korokuStartJSON{
+		StartedAt: st.StartedAt, Version: st.Version, HostRebooted: st.HostRebooted,
+		PreviousEnd: st.PreviousEnd, Unexpected: store.UnexpectedEnd(st.PreviousEnd),
+		Result: st.Result, ExitCode: st.ExitCode, ExitStatus: st.ExitStatus, StoppedAt: st.StoppedAt,
+	}
 }
 
 type idleSleepStatusJSON struct {
@@ -125,10 +159,27 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 		status := s.routeStatus()
 		resp.Caddy.LastLoadedAt, resp.Caddy.LastError = status.LastLoadedAt, status.LastError
 	}
+	switch last, err := s.store.LatestUnexpectedStart(r.Context(), s.clock.Now().Add(-unexpectedRestartWindow)); {
+	case err == nil:
+		start := startJSON(last)
+		resp.UnexpectedRestart = &start
+	case !errors.Is(err, store.ErrNotFound):
+		s.internalError(w, r, err)
+		return
+	}
 	if !isOwner(r) {
 		// The error texts may name other apps' hosts and objects.
 		resp.LogArchive.LastError, resp.Caddy.LastError = "", ""
 	} else {
+		starts, err := s.store.ListKorokuStarts(r.Context(), shownStarts)
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		resp.Starts = make([]korokuStartJSON, 0, len(starts))
+		for _, st := range starts {
+			resp.Starts = append(resp.Starts, startJSON(st))
+		}
 		reservation, err := s.memoryReservation(r.Context(), resp.Memory)
 		if err != nil {
 			s.internalError(w, r, err)
