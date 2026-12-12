@@ -1,0 +1,54 @@
+name: Release
+
+# A tag v* becomes a draft release with the archive koroku upgrade -latest
+# and provision.sh use (ARCHITECTURE 10.10). Publishing the draft, after
+# writing its notes, makes it the latest release.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and draft the release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Test
+        run: |
+          go vet ./...
+          go test ./...
+      - name: Build the archive
+        run: make dist VERSION="$GITHUB_REF_NAME"
+      - name: Check the version of the binary
+        run: |
+          got=$(dist/koroku_${GITHUB_REF_NAME}_linux_amd64/koroku version)
+          test "$got" = "$GITHUB_REF_NAME" || { echo "koroku version says $got"; exit 1; }
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=()
+          if [[ $GITHUB_REF_NAME == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --generate-notes "${prerelease[@]}" \
+            "dist/koroku_${GITHUB_REF_NAME}_linux_amd64.tar.gz" dist/SHA256SUMS

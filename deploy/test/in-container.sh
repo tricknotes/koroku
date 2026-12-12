@@ -70,8 +70,19 @@ start() {
 case ${1:-} in
   start) start "$2" ;;
   restart)
-    stop "$2"
-    start "$2"
+    # systemctl takes "koroku" for "koroku.service", as koroku upgrade calls it.
+    unit=$2
+    [[ $unit == *.* ]] || unit=$unit.service
+    stop "$unit"
+    start "$unit"
+    ;;
+  try-restart)
+    unit=$2
+    [[ $unit == *.* ]] || unit=$unit.service
+    if alive "$unit"; then
+      stop "$unit"
+      start "$unit"
+    fi
     ;;
   is-active) alive "${@: -1}" ;;
   show)
@@ -361,6 +372,22 @@ check "koroku restarted with the new binary" called "systemctl restart koroku.se
 sleep 2
 check "koroku answers after the restart" curl -sS -o /dev/null http://127.0.0.1:8080/api/system
 check "the new koroku takes new work (not drained)" not grep -q 'koroku could not be drained' /tmp/run8.log
+
+echo
+echo "######## run 9: koroku upgrade on a host whose Caddy drop-in is out of date ########"
+sed -i '/^Environment=GOGC=/d' /etc/systemd/system/caddy.service.d/koroku.conf
+: >"$CALLS"
+/src/koroku upgrade /src/koroku 2>&1 | tee /tmp/run9.log
+echo
+echo "######## checks after run 9 ########"
+check "the drop-in of the new binary is in place" cmp /etc/systemd/system/caddy.service.d/koroku.conf /src/deploy/caddy-koroku.conf
+check "the unit of the new binary is in place" cmp /etc/systemd/system/koroku.service /src/deploy/koroku.service
+check "systemd reloaded before koroku restarted" called_before "systemctl daemon-reload" "systemctl restart koroku"
+check "Caddy restarted for its drop-in before koroku restarted" called_before "systemctl try-restart caddy" "systemctl restart koroku"
+check "the previous binary is kept" test -x /usr/local/bin/koroku.prev
+sleep 2
+check "koroku answers after the upgrade" curl -sS -o /dev/null http://127.0.0.1:8080/api/system
+check "Caddy came back with the configuration koroku loaded" caddy_has_console_route
 
 echo
 echo "######## refusals ########"

@@ -65,13 +65,13 @@ koroku は、GitHub にある Docker Compose のアプリを、自分の VPS 1 �
 | ドメイン | `*.<ベースドメイン>`（または管理画面とアプリごとの名前）を、サーバーの IP に向けられること |
 | GitHub | 自分のアカウントに登録した GitHub App 1 つ |
 | オブジェクトストレージ | S3 互換 API を持つもの。ログの退避とバックアップの置き場（なくても動きますが、バックアップが取れません） |
-| 手元の環境 | `koroku` のバイナリをビルドするための Docker |
+| 手元の環境 | SSH のクライアント（`koroku` を自分でビルドするときだけ Docker） |
 
 ## はじめかた
 
-1. 手元で `bin/dev make build` を実行し、管理画面込みの `bin/koroku` をビルドします。
-2. サーバー、DNS、GitHub App、オブジェクトストレージを用意します。
-3. サーバーにバイナリと `deploy/` を送り、`deploy/provision.sh` を実行します。
+1. サーバー、DNS、GitHub App、オブジェクトストレージを用意します。
+2. サーバーで、GitHub のリリースから tar.gz（`koroku_<版>_linux_amd64.tar.gz`。バイナリと `deploy/` が入っています）を落とし、`SHA256SUMS` で確かめて展開し、`deploy/provision.sh` を実行します。
+3. その後の更新は `sudo koroku upgrade -latest` の 1 コマンドです。
 4. `/etc/koroku/config.toml` を書いて起動し、`sudo koroku check` で設定を確かめます。
 5. `https://console.<ベースドメイン>` を開き、GitHub でログインします。
 

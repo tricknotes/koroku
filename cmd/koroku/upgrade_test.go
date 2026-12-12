@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	hostfiles "github.com/tricknotes/koroku/deploy"
 	"github.com/tricknotes/koroku/internal/drain"
 	"github.com/tricknotes/koroku/internal/runner"
 )
@@ -134,16 +135,25 @@ func newUpgradeFixture(t *testing.T, work int) (*upgrader, *fakeControl, *runner
 			return "1.0.0\n", nil
 		case cmd.Name == newBinary && cmd.Args[0] == "check-config":
 			return "", nil
-		case cmd.Name == "systemctl":
+		case cmd.Name == newBinary && cmd.Args[0] == "install-host-files":
+			// What the new binary does, with this runner for systemctl.
+			_, err := installHostFiles(context.Background(), &runner.Fake{}, cmd.Args[2], io.Discard)
+			return "", err
+		case cmd.Name == "systemctl" && cmd.Args[0] == "restart":
 			ctl.restarted("1.0.0")
 			return "", nil
+		case cmd.Name == "systemctl":
+			return "", nil
+		case strings.HasSuffix(cmd.Name, ".prev") && cmd.Args[0] == "help":
+			return usage, nil
 		}
 		return "", errors.New("unexpected command " + cmd.String())
 	}
 	var out bytes.Buffer
 	u := &upgrader{
 		runner: run, api: ctl, out: &out, configPath: "/etc/koroku/config.toml",
-		target: target, unit: "koroku", interval: time.Millisecond, waitUp: 5 * time.Second,
+		target: target, unit: "koroku", root: filepath.Join(dir, "root"),
+		interval: time.Millisecond, waitUp: 5 * time.Second,
 	}
 	return u, ctl, run, &out, newBinary
 }
@@ -174,8 +184,20 @@ func TestUpgrade(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if n := len(run.Calls()); n != 3 {
-		t.Errorf("%d commands: %v", n, run.Calls())
+	// The host files of the new version are in place before the restart;
+	// on a first install the Caddy drop-in is new, so Caddy restarts.
+	var cmds []string
+	for _, c := range run.Calls() {
+		cmds = append(cmds, strings.TrimSpace(filepath.Base(c.Name)+" "+strings.Join(c.Args[:min(2, len(c.Args))], " ")))
+	}
+	if got, want := strings.Join(cmds, ", "), "koroku.new version, koroku.new check-config -config, koroku.new install-host-files -root, systemctl try-restart caddy, systemctl restart koroku"; got != want {
+		t.Errorf("commands = %s\nwant %s", got, want)
+	}
+	for _, f := range hostfiles.HostFiles {
+		want, _ := f.Content()
+		if got, err := os.ReadFile(filepath.Join(u.root, f.Path)); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s not installed: %v", f.Path, err)
+		}
 	}
 }
 
@@ -236,7 +258,7 @@ func TestUpgradeReportsANewKorokuThatDoesNotAnswer(t *testing.T) {
 	if err := u.run(context.Background(), newBinary); err == nil {
 		t.Fatal("no error")
 	}
-	if !strings.Contains(out.String(), "cp -p "+u.target+".prev "+u.target) {
+	if !strings.Contains(out.String(), u.target+".prev install-host-files && cp -p "+u.target+".prev "+u.target) {
 		t.Errorf("output lacks the way back:\n%s", out)
 	}
 }
@@ -300,5 +322,21 @@ func TestUpgradeWithoutDrain(t *testing.T) {
 	}
 	if calls := strings.Join(ctl.calls, " "); !strings.HasPrefix(calls, "restart status") {
 		t.Errorf("calls = %s", calls)
+	}
+}
+
+// A second upgrade with the same host files leaves Caddy alone.
+func TestUpgradeKeepsCaddyWhenItsDropInIsTheSame(t *testing.T) {
+	u, _, run, out, newBinary := newUpgradeFixture(t, 0)
+	if _, err := installHostFiles(context.Background(), &runner.Fake{}, u.root, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.run(context.Background(), newBinary); err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, out)
+	}
+	for _, c := range run.Calls() {
+		if c.Name == "systemctl" && c.Args[0] == "try-restart" {
+			t.Errorf("Caddy restarted: %v", c)
+		}
 	}
 }

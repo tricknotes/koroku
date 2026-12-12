@@ -80,6 +80,16 @@ bin/dev make build    # フロントエンド込みの bin/koroku（linux/amd64�
 - フロントエンドのソース（`web/app`、`web/public`、`web/config`、設定ファイル、lockfile）が前回の `make build` から変わっていなければ、前回の成果物をそのまま使い、Vite のビルドを省く。`pnpm test` など別のものが `web/dist` を書いたあとは、ビルドし直す（テスト用の開発ビルドを埋め込まないため）。必ずビルドし直すには `make clean` してから実行する。
 - バイナリに埋め込むのは `web/dist` ではなく、`make web` がそこから作る `web/embedded`。バイナリを小さくするため、テキストのファイル（HTML、JS、CSS など）を gzip で圧縮して `<名前>.gz` として持ち、gzip を受け付けるクライアントにはそのまま返す。
 
+## リリース
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+- `v` で始まるタグを push すると、`.github/workflows/release.yml` が `go vet` と `go test` を通してから `make dist` し、下書きのリリースに `koroku_<タグ>_linux_amd64.tar.gz` と `SHA256SUMS` を載せる。ハイフンを含むタグ（`v0.2.0-rc.1`）はプレリリースになる。
+- 下書きのリリースノート（自動で作った変更の一覧）を書き直してから公開する。公開したものだけが `koroku upgrade -latest` の対象になる（ARCHITECTURE 10.10）。
+- 同じものを手元で作るには `bin/dev make dist VERSION=v0.2.0`。`dist/` に出る。tar.gz に時刻と所有者を入れないので、同じコミットと同じ版なら同じチェックサムになる。
+
 ## ディレクトリ構成
 
 | パス | 内容 |
@@ -87,7 +97,7 @@ bin/dev make build    # フロントエンド込みの bin/koroku（linux/amd64�
 | `cmd/koroku/` | エントリポイント（`serve`、`check`、`restore-system`、`version`） |
 | `internal/` | API、デプロイ、Compose、Caddy、GitHub、ドメイン、ログ、バックアップ、ストア、設定の点検などの各パッケージ |
 | `web/` | Ember アプリ（管理 UI） |
-| `deploy/` | 設定例、プロビジョニングスクリプト、systemd unit |
+| `deploy/` | 設定例、プロビジョニングスクリプト、systemd unit と Caddy の drop-in（`hostfiles.go` でバイナリにも埋め込む） |
 | `dev/`、`bin/dev`、`compose.yaml` | 開発用の Docker イメージ、その中でコマンドを実行するラッパー、手元で動かすための Compose 設定 |
 | `docs/` | 設計、API、セットアップ、運用、開発の文書 |
 | `testdata/` | サンプル Compose、golden file |
