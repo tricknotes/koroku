@@ -1,5 +1,5 @@
 import { module, test } from 'qunit';
-import { click, fillIn, visit } from '@ember/test-helpers';
+import { click, currentURL, fillIn, visit } from '@ember/test-helpers';
 import { setupApplicationTest } from 'koroku-console/tests/helpers';
 import {
   SHA_A,
@@ -129,6 +129,37 @@ module('Acceptance | promotion', function (hooks) {
     assert
       .dom('[data-test-deployment="43"] [data-test-promoted-from]')
       .includesText('blog-staging から昇格');
+  });
+
+  test("a promotion follows the production app's blue/green setting", async function (assert) {
+    serveApp({ blue_green: true });
+    await visit('/apps/blog/deploy');
+
+    assert
+      .dom('[data-test-promotion-replacement]')
+      .includesText('本番の設定で無停止デプロイを使い');
+    assert.dom('[data-test-promotion-blue-green-settings]').doesNotExist();
+
+    await click('[data-test-promote]');
+    assert
+      .dom('[data-test-dialog]')
+      .includesText('無停止デプロイの設定は本番のもの')
+      .includesText('公開サービスは無停止で入れ替え')
+      .doesNotIncludeText('数秒の断');
+  });
+
+  test('a promotion to a production app without blue/green warns of the gap', async function (assert) {
+    serveApp({ blue_green: false });
+    await visit('/apps/blog/deploy');
+
+    assert
+      .dom('[data-test-promotion-replacement]')
+      .includesText('数秒の断があります');
+    await click('[data-test-promotion-blue-green-settings]');
+    assert.strictEqual(
+      currentURL(),
+      '/apps/blog/settings/deploy?section=blue-green',
+    );
   });
 
   test('a rebuild names the services and the differing build args', async function (assert) {

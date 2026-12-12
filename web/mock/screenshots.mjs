@@ -538,6 +538,26 @@ const SHOTS = [
     wait: '[data-test-promote]',
     ...PHONE,
   },
+  // The production app's own blue/green setting decides the replacement.
+  {
+    name: 'promote-blue-green',
+    path: '/apps/blog/deploy?scenario=blue-green',
+    wait: '[data-test-promote]',
+  },
+  {
+    name: 'promote-blue-green-confirm',
+    path: '/apps/blog/deploy?scenario=blue-green',
+    wait: '[data-test-promote]',
+    click: '[data-test-promote]',
+  },
+  {
+    name: 'promote-blue-green-confirm-phone',
+    path: '/apps/blog/deploy?scenario=blue-green',
+    wait: '[data-test-promote]',
+    click: '[data-test-promote]',
+    ...PHONE,
+    fullPage: false,
+  },
   {
     name: 'promote-unpaired',
     path: '/apps/blog/deploy?scenario=promote-unpaired',

@@ -325,6 +325,19 @@ export default class PromotionPanel extends Component<Signature> {
                 {{/if}}
               </li>
 
+              <li data-test-promotion-replacement>
+                {{#if @app.blue_green}}
+                  本番の設定で無停止デプロイを使い、公開サービスを並べて起動してから切り替えます。
+                {{else}}
+                  本番は無停止デプロイを使っていないため、コンテナの入れ替えで数秒の断があります。無停止にするには
+                  <LinkTo
+                    @route="app.settings.deploy"
+                    @query={{hash section="blue-green"}}
+                    data-test-promotion-blue-green-settings
+                  >設定の「無停止デプロイ」</LinkTo>で有効にします。
+                {{/if}}
+              </li>
+
               {{#if this.envDiffers}}
                 <li data-test-promotion-env>
                   <span>片方にだけある環境変数:</span>
@@ -379,15 +392,21 @@ export default class PromotionPanel extends Component<Signature> {
             {{commitTitle this.source}}</strong>
           をデプロイします。</p>
         <p>
-          {{#if this.reusesAll}}
+          {{~#if this.reusesAll~}}
             staging でビルドしたイメージを再利用します。
-          {{else if this.rebuilt.length}}
+          {{~else if this.rebuilt.length~}}
             一部のイメージを本番の環境変数でビルドし直します（{{#each
               this.rebuilt key="service"
               as |image index|
             }}{{if index "、"}}{{image.service}}{{/each}}）。
-          {{/if}}
-          環境変数・volume・ドメインは本番のものを使います。コンテナの入れ替えで数秒の断があり、起動に失敗した場合は直前の成功リリースに戻ります。</p>
+          {{~/if~}}
+          環境変数・volume・ドメイン・無停止デプロイの設定は本番のものを使います。
+          {{~#if @app.blue_green~}}
+            公開サービスは無停止で入れ替え、新しい版の確認が通らなければ今の版が動き続けます。
+          {{~else~}}
+            コンテナの入れ替えで数秒の断があり、起動に失敗した場合は直前の成功リリースに戻ります。
+          {{~/if~}}
+        </p>
         {{#if this.onlyInSource.length}}
           <p class="promotion-dialog-warning" data-test-dialog-env>
             staging にだけある環境変数があります:
