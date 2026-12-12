@@ -211,6 +211,8 @@ route('GET', '/api/system', ({ state, scenario }) => ({
   ...state.system,
   // Owner only: it names other apps (ARCHITECTURE 6.2).
   memory_reservation: scenario === 'member' ? null : memoryReservation(state),
+  // Owner only, like the rest of the system screen (ARCHITECTURE 10.11).
+  starts: scenario === 'member' ? null : state.system.starts,
 }));
 route('GET', '/api/system/github', ({ scenario }) => {
   // `warnings`: an org that is used through its login alone.

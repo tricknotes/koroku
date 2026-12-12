@@ -6,6 +6,7 @@ import AsyncView from 'koroku-console/components/async-view';
 import { buttonClass } from 'koroku-console/components/button';
 import CopyButton from 'koroku-console/components/copy-button';
 import Icon from 'koroku-console/components/icon';
+import KorokuStarts from 'koroku-console/components/koroku-starts';
 import MembersPanel from 'koroku-console/components/members-panel';
 import StatusIndicator from 'koroku-console/components/status-indicator';
 import type ApiService from 'koroku-console/services/api';
@@ -57,7 +58,8 @@ function idText(id: number): string {
 
 /**
  * 管理 of the system screen (ARCHITECTURE 9.1): the members and their
- * roles (10.7), the GitHub App and its installations (5), the versions.
+ * roles (10.7), the GitHub App and its installations (5), koroku's starts
+ * (10.11), the versions.
  */
 export default class SystemAdminTemplate extends Component {
   @service declare api: ApiService;
@@ -232,6 +234,9 @@ export default class SystemAdminTemplate extends Component {
 
     {{#if this.system.value}}
       {{#let this.system.value as |system|}}
+        {{#if system.starts}}
+          <KorokuStarts @starts={{system.starts}} />
+        {{/if}}
         <section class="pane" aria-labelledby="versions-title">
           <div class="pane-header">
             <h2 class="pane-title" id="versions-title">バージョン</h2>

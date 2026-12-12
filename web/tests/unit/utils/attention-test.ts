@@ -9,6 +9,7 @@ import {
   makeApp,
   makeBackups,
   makeDeployment,
+  makeKorokuStart,
   makeSystem,
 } from 'koroku-console/tests/helpers/fakes';
 
@@ -158,6 +159,23 @@ module('Unit | Utility | attention', function () {
     assert.deepEqual(
       items.map((item) => item.kind),
       ['disk', 'backup', 'deployment', 'domains'],
+    );
+  });
+
+  test('an unexpected restart of koroku comes right after the disk', function (assert) {
+    const start = makeKorokuStart({ previous_end: 'oom', unexpected: true });
+    const items = attentionItems(
+      [],
+      makeSystem({ disk: disk(90), unexpected_restart: start }),
+      makeBackups(),
+    );
+    assert.deepEqual(
+      items.map((item) => item.kind),
+      ['disk', 'restart'],
+    );
+    assert.deepEqual(
+      attentionItems([], makeSystem({ unexpected_restart: null }), null),
+      [],
     );
   });
 });

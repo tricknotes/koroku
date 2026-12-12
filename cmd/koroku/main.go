@@ -27,6 +27,7 @@ import (
 	"github.com/tricknotes/koroku/internal/gitrepo"
 	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/idle"
+	"github.com/tricknotes/koroku/internal/lifecycle"
 	"github.com/tricknotes/koroku/internal/logs"
 	"github.com/tricknotes/koroku/internal/memo"
 	"github.com/tricknotes/koroku/internal/objstore"
@@ -66,6 +67,7 @@ Commands:
   drain            Let the running koroku finish its work and start no new work
   run              Run a command in a container of an app (interactive)
   restore-system   Restore the database and configuration from a backup (new host)
+  record-exit      Record how koroku serve ended (ExecStopPost of koroku.service)
   version          Print the version
 
 Run "koroku <command> -h" for the flags of a command.
@@ -91,6 +93,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runConsole(ctx, args[1:], stdConsoleIO(stdout, stderr), runner.Exec{})
 	case "restore-system":
 		return restoreSystem(ctx, args[1:], stdout, stderr)
+	case "record-exit":
+		return recordExit(args[1:], stderr, os.Getenv, time.Now(), lifecycle.BootIDPath)
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return nil
@@ -170,6 +174,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 	if err := st.AssignUnownedAPITokens(ctx, cfg.GitHub.AllowedUserID); err != nil {
 		return err
 	}
+	recordStart(ctx, st, cfg.DataDir, version, time.Now().UTC(), lifecycle.BootIDPath, logger)
 
 	key, created, err := secrets.LoadOrCreateKey(cfg.MasterKeyFile)
 	if err != nil {

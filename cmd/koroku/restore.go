@@ -14,6 +14,7 @@ import (
 
 	"github.com/tricknotes/koroku/internal/backup"
 	"github.com/tricknotes/koroku/internal/config"
+	"github.com/tricknotes/koroku/internal/lifecycle"
 	"github.com/tricknotes/koroku/internal/runner"
 )
 
@@ -93,6 +94,13 @@ func runSystemRestore(ctx context.Context, restorer systemRestorer, cfg config.C
 		report.add(dest, placed, skipped)
 	}
 	report.print(stdout)
+	// The database ends with a start on the old host; the next start is not
+	// that host going down (ARCHITECTURE 10.11).
+	if err := lifecycle.WriteExit(cfg.DataDir, lifecycle.Exit{
+		Result: lifecycle.ResultRestored, At: now.UTC(), BootID: lifecycle.ReadBootID(lifecycle.BootIDPath),
+	}); err != nil {
+		fmt.Fprintf(stdout, "Note: %v\n", err)
+	}
 
 	if err := os.RemoveAll(staging); err != nil {
 		fmt.Fprintf(stdout, "Note: the staging directory %s could not be removed: %v\n", staging, err)

@@ -278,6 +278,36 @@ const SHOTS = [
     wait: '[data-test-members]',
     ...PHONE,
   },
+  // koroku's own starts (ARCHITECTURE 10.11): the list on the admin tab and
+  // the warning on the app list after the watchdog restarted it.
+  {
+    name: 'starts',
+    path: '/system/admin?scenario=restarted',
+    wait: '[data-test-koroku-starts]',
+    script:
+      "document.querySelector('[data-test-koroku-starts]').scrollIntoView()",
+  },
+  {
+    name: 'starts-phone',
+    path: '/system/admin?scenario=restarted',
+    wait: '[data-test-koroku-starts]',
+    ...PHONE,
+  },
+  {
+    name: 'starts-calm',
+    path: '/system/admin?scenario=healthy',
+    wait: '[data-test-koroku-starts]',
+    script:
+      "document.querySelector('[data-test-koroku-starts]').scrollIntoView()",
+    themes: ['light'],
+  },
+  { name: 'starts-list', path: '/?scenario=restarted', wait: LIST },
+  {
+    name: 'starts-list-phone',
+    path: '/?scenario=restarted',
+    wait: LIST,
+    ...PHONE,
+  },
   {
     name: 'members-empty',
     path: '/system/admin?scenario=empty',

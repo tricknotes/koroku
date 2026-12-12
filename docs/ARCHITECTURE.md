@@ -1302,6 +1302,7 @@ API はすべて JSON の REST で、ログとデプロイの進行は SSE で�
 | リソースタブ | 稼働中のリリース、サービスごとの今の CPU とメモリ、メモリの予約（6.2）と次のデプロイで付く予約、メモリの上限と予約・休止の要約、メモリの履歴と上限・予約の目安、履歴の期間内のデプロイ（9.5） | アプリの JSON の `current_deployment` と `latest_deployment`、`GET /api/apps/{slug}/services` の `cpu_percent`、`memory_bytes`、`memory_limit_bytes`（同じ 1 回の `docker stats --no-stream`）、`memory_reservation_bytes`（稼働中のリリースの記録）、`next_memory_reservation_bytes`（次のデプロイで付く予約、6.2）、アプリの JSON の上限と予約の設定と、`GET /api/apps/{slug}/memory`、`GET /api/apps/{slug}/deployments?finished_since=<期間の始め>` |
 | リソースタブの構成 | そのリリースの override、重ねた結果、コンテナと稼働中のリリースとの食い違い（9.10） | `GET /api/apps/{slug}/compose`、`GET /api/apps/{slug}/containers` |
 | システムの状態のタブのメモリの予約 | 本番アプリの予約の合計と内訳、次のデプロイ後の合計と内訳、ホストの RAM、警告 | `GET /api/system` の `memory_reservation`（6.2） |
+| システムの管理のタブの koroku の起動、アプリ一覧の警告バナー | 起動の履歴と前回の終わり方、直近 24 時間の予期しない再起動 | `GET /api/system` の `starts`（オーナーだけ）と `unexpected_restart`（10.11） |
 | デプロイタブの手順表示 | 手順の区切りと、手順ごとの所要時間 | デプロイログの手順の見出し行（`==> <RFC 3339 の時刻> <手順のキー> <表題>`）。UI はこの行でログを手順に分け、次の見出し（または終了）までを所要時間とする。手順のキーは `fetch` `prepare` `validate` `build` `pull` `backup` `start` `route` `check` `done` `cleanup`、blue/green の `switch` `services` `drain`（7.2）と、失敗時の `failed` `rollback`。DB に手順の表は持たない（ログファイルが唯一の記録で、SSE の再接続とも整合する）。自動ロールバックの結果も同じ理由でログの行から読み取り、デプロイの JSON にフィールドは持たない（UI が解釈する行は `docs/API.md`） |
 | バックアップタブ | 次回の実行予定、スナップショットのサイズ | `GET /api/backups` の `next_run_at`、スナップショットの `size_bytes`（restic が記録していれば。なければ `null`）、`GET /api/apps/{slug}/volumes`（下記） |
 | システムの状態のタブ | Docker のディスク内訳 | `GET /api/system/docker`（`docker system df` の結果: イメージ、コンテナ、volume、ビルドキャッシュそれぞれの件数と合計と、「不要なデータを削除」で空く量）。数秒かかりうるので `/api/system` とは分ける |
@@ -2547,11 +2548,36 @@ PostgreSQL の DB を、指定した時刻（秒の単位）の状態に戻す�
 - 起動の上限 `TimeoutStartSec` は 10 分。`READY=1` の前に、マイグレーション、Caddy の設定の投入、バックアップのリポジトリの準備がある。
 - `NOTIFY_SOCKET` がない（systemd の外で動かす、手元の開発）ときは何も送らない。`WATCHDOG_USEC` がない（watchdog のない unit）ときは自分を確かめない。
 
+**起動の履歴**
+
+`koroku` が応答しなかったことは、応答しなかった本人には書けない。書けるのは、そのあとに起動し直したことと、前のプロセスがどう終わったかで、それを起動のたびに残す。応答がなかった時間そのものは、外の監視の記録で見る。
+
+- 終わり方は systemd が知っている。unit の `ExecStopPost=-/usr/local/bin/koroku record-exit` は、プロセスが終わるたびに（自動の再起動の前にも）呼ばれ、systemd が渡す `SERVICE_RESULT`（`success`、`watchdog`、`exit-code`、`signal`、`core-dump`、`oom-kill`、`timeout` など）、`EXIT_CODE`、`EXIT_STATUS` と時刻、ホストの `boot_id` を `<data_dir>/last-exit.json` に書く。DB には書かない。DB が壊れて止まったときにも残すため。
+- `koroku serve` は起動のたびに、`/proc/sys/kernel/random/boot_id`、そのファイル、前の起動の記録から前回の終わり方を決め、`koroku_starts` に 1 行足してファイルを消す。新しい 100 行を残す。
+
+| 前回の終わり方 | 決め方 | 警告 |
+| --- | --- | --- |
+| `first` | 前の起動の記録がない | なし |
+| `stopped` | `SERVICE_RESULT=success`（停止、再起動、`koroku upgrade`、ホストの再起動の前の停止） | なし |
+| `watchdog` | `SERVICE_RESULT=watchdog`（応答がなくなり、watchdog が止めた） | あり |
+| `crashed` | `exit-code`、`signal`、`core-dump`（異常終了、panic、起動の失敗） | あり |
+| `oom` | `oom-kill` | あり |
+| `timeout` | `timeout`（起動か停止が時間内に終わらなかった） | あり |
+| `host_down` | ファイルがなく、`boot_id` が前の起動と違い、前の起動では前回の終わり方を記録できていた（電源断やカーネルの異常でホストごと止まった） | あり |
+| `restored` | `koroku restore-system` がファイルに書いた（別のホストから復旧した） | なし |
+| `unknown` | ほかのファイルがないとき（systemd の外で動かした、`ExecStopPost` のない unit） | なし |
+
+- `host_down` に、前の起動で記録できていたことを求めるのは、`ExecStopPost` のない unit のままのホストで、ふつうのホストの再起動を突然の停止と取り違えないため。
+- 行には、起動した時刻、版、ホストの再起動をまたいだか（`boot_id` が前の起動と違うか）、前回の終わり方と、`SERVICE_RESULT`・`EXIT_CODE`・`EXIT_STATUS`・止まった時刻をそのまま持つ。
+- `GET /api/system` の `starts` に新しい 20 行（オーナーだけ。メンバーには `null`）、`unexpected_restart` に、直近 24 時間で警告のある行のうち最新のもの（全ユーザー。ホストの状態で、メンバーのアプリにも関わるため）を返す。
+- 管理 UI: システム画面の管理のタブに「koroku の起動」を置き、起動の時刻、版、前回の終わり方、ホストの再起動をまたいだかを並べる。`unexpected_restart` があれば、アプリ一覧の警告バナーに 1 行出す（オーナーには管理のタブへのリンク付き）。
+
 **選ばなかった方法**
 
 - `koroku` から外の URL へ定期的に送る（dead man's switch）: 受ける側のポートを開けずに済むが、`koroku` から外へ知らせる機能になり、通知を持たない方針から外れる。`/healthz` を外から見れば、ホストやネットワークの停止にも気づける。
 - `db` の不調でも watchdog で再起動する: 直らない原因で再起動を繰り返し、その間の処理を毎回中断する。
 - 鼓動を長い処理の中でも求める（処理ごとに上限を決める）: ビルドやバックアップの長さはアプリとデータの大きさで大きく変わり、上限を決められない。上限を超えた正当な処理を再起動で中断するほうが害が大きい。
+- 起動のたびに、正常に止まった印の有無だけで前回を判断する: watchdog、メモリ不足、異常終了、ホストの停止を区別できない。区別は systemd が持っている。
 
 ## 11. テスト方針
 

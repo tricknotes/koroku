@@ -234,6 +234,28 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
 - `environment` はアプリの今の設定。staging に切り替えてまだデプロイしていないアプリは、`staging` のまま予約を持って出る（次のデプロイで外れる）。
 - `warning` は、`total_bytes` に `margin_bytes`（1 GiB。ホスト、ビルド、staging アプリのための余白）を足すと `memory.total_bytes` を超えるとき `true`。`memory` が取れなければ `false`。
 
+`koroku` の起動の履歴（ARCHITECTURE 10.11）も加わる。`starts` はオーナーだけに返し、メンバーには `null`。`unexpected_restart` は全ユーザーに返す。
+
+```json
+{
+  "starts": [
+    { "started_at": "2026-12-12T03:00:10Z", "version": "v0.2.0", "host_rebooted": false,
+      "previous_end": "watchdog", "unexpected": true,
+      "result": "watchdog", "exit_code": "dumped", "exit_status": "ABRT", "stopped_at": "2026-12-12T03:00:00Z" },
+    { "started_at": "2026-12-10T21:00:05Z", "version": "v0.2.0", "host_rebooted": true,
+      "previous_end": "stopped", "unexpected": false,
+      "result": "success", "exit_code": "exited", "exit_status": "0", "stopped_at": "2026-12-10T20:59:40Z" }
+  ],
+  "unexpected_restart": { "started_at": "2026-12-12T03:00:10Z", "previous_end": "watchdog", "unexpected": true, "...": "starts の行と同じ形" }
+}
+```
+
+- `starts` は新しい順に 20 件。1 件目がいま動いているプロセスの起動。
+- `previous_end` は、その起動の前のプロセスの終わり方。`first`（初めての起動）、`stopped`（停止・再起動・更新）、`watchdog`、`crashed`（異常終了）、`oom`（メモリ不足で kill）、`timeout`（起動か停止が時間内に終わらなかった）、`host_down`（ホストごと突然止まった）、`restored`（`koroku restore-system` の後）、`unknown`（記録なし）。`unexpected` は `watchdog`、`crashed`、`oom`、`timeout`、`host_down` のとき `true`。
+- `result`、`exit_code`、`exit_status` は systemd の `SERVICE_RESULT`、`EXIT_CODE`、`EXIT_STATUS` のまま。記録がなければ空文字、`stopped_at` は `null`。
+- `host_rebooted` は、前の起動からホストが再起動したか（`boot_id` が違う）。
+- `unexpected_restart` は、直近 24 時間の `unexpected` な起動のうち最新のもの。なければ `null`。
+
 `GET /api/system/docker`: Docker のディスク使用量。
 
 ```json
