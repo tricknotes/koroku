@@ -6,16 +6,18 @@
 
 ## 1. 全体の流れ
 
-1. 手元で `koroku` のバイナリをビルドする。
-2. バイナリと `deploy/` ディレクトリを VPS に送り、`deploy/provision.sh` を root で実行する。
+1. VPS に GitHub のリリースの tar.gz（`koroku` のバイナリと `deploy/`）を落として展開する。手元でビルドしたものを送ってもよい。
+2. `deploy/provision.sh` を root で実行する。
 3. DNS を向け、`/etc/koroku/config.toml` と鍵ファイルを用意する（[SETUP.md](SETUP.md)）。
 4. `koroku` を起動し、`koroku check` で外部サービスまで含めて確かめる。必要なら再起動（カーネル更新の反映）する。
 
 対象は Ubuntu 24.04 か 26.04（amd64）の新規 VPS 1 台。それ以外の OS ではスクリプトが止まる（`--force` で続行できるが未確認）。
 
-## 2. ビルド
+## 2. リリースとビルド
 
-開発用のツール一式は Docker イメージに入っている。開発機に Go や Node.js を入れる必要はない。
+`v` で始まるタグごとに、GitHub のリリースに `koroku_<版>_linux_amd64.tar.gz` と `SHA256SUMS` がある（ARCHITECTURE 10.10）。tar.gz の中は `koroku_<版>_linux_amd64/` の下に `koroku`（管理 UI 込み）、`deploy/`（`provision.sh` と、それが置くファイル）、`LICENSE`、`README.md`。ふだんはこれを使い、ビルドは要らない。
+
+自分でビルドするときは、手元で次を実行する。開発用のツール一式は Docker イメージに入っているので、開発機に Go や Node.js を入れる必要はない。
 
 ```sh
 bin/dev make build      # フロントエンド込みの bin/koroku（linux/amd64）ができる
@@ -24,14 +26,20 @@ bin/dev make build      # フロントエンド込みの bin/koroku（linux/amd6
 ## 3. プロビジョニング
 
 ```sh
-# 手元から VPS へ（ホスト名とユーザー名は例）
-scp -r deploy bin/koroku admin@vps.example.com:
-
-# VPS 上で
+# VPS 上で（版は例）
+VERSION=v0.2.0
+BASE=https://github.com/tricknotes/koroku/releases/download/$VERSION
+curl -fLO "$BASE/koroku_${VERSION}_linux_amd64.tar.gz"
+curl -fLO "$BASE/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+tar xzf "koroku_${VERSION}_linux_amd64.tar.gz"
+cd "koroku_${VERSION}_linux_amd64"
 sudo ./deploy/provision.sh ./koroku
 ```
 
-`deploy/` はディレクトリごと送る。スクリプトは隣にある `koroku.service`、`caddy-initial.json`、`caddy-koroku.conf`、`config.example.toml` をそのまま設置する。
+手元でビルドしたものを使うときは、`deploy/` をディレクトリごとと `bin/koroku` を送る（`scp -r deploy bin/koroku admin@vps.example.com:`）。
+
+スクリプトは隣にある `koroku.service`、`caddy-initial.json`、`caddy-koroku.conf`、`config.example.toml` をそのまま設置する。どれもバイナリと同じコミットのもので、`koroku upgrade` は同じファイルを新しいバイナリから当て直す（9 章）。
 
 | オプション | 意味 |
 | --- | --- |
@@ -227,26 +235,33 @@ Ubuntu 24.04 の apt が配る restic は 0.16.4（2024 年初めの版）で、
 `koroku upgrade` で更新する。動いているデプロイ、コマンド、バックアップ、DB のコピーや復旧が終わるのを待ってから入れ替えて再起動するので、何も中断しない（ARCHITECTURE 10.10）。
 
 ```sh
-# 手元
-bin/dev make build
-scp bin/koroku admin@vps.example.com:koroku.new
-
-# VPS 上（新しいバイナリで実行する）
-sudo ./koroku.new upgrade ./koroku.new
+# VPS 上で: 公開されている最新のリリースへ
+sudo koroku upgrade -latest
 ```
+
+| 新しい版 | コマンド |
+| --- | --- |
+| 最新のリリース | `sudo koroku upgrade -latest` |
+| 決めたリリース | `sudo koroku upgrade -version v0.2.0` |
+| 手元でビルドしたもの | 手元で `bin/dev make build` し、`scp bin/koroku admin@vps.example.com:koroku.new` で送ってから、VPS で `sudo ./koroku.new upgrade ./koroku.new` |
+
+- フォークのリリースを使うときは `-repo <owner>/<name>` を足す。
+- `-latest` と `-version` を持たない版から上げる最初の 1 回は、新しい版の tar.gz を落として展開し（3 章の `curl` から `tar` まで）、その中のバイナリで `sudo ./koroku upgrade ./koroku` を実行する。
 
 `koroku upgrade` がすること:
 
-1. 新しいバイナリがこのホストで動き、今の `config.toml` を読めることを確かめる（知らないキーがあると起動しないため）。通らなければ何も変えずに終わる。
-2. 動いている `koroku` に新しい処理を始めさせず、動いている処理が終わるのを待つ。待っている処理は 5 秒ごとに表示される。上限はない。**Ctrl-C で取り消せる**（新しい処理がまた始まり、何も入れ替えない）。待っている間に届いたデプロイ（push での自動デプロイを含む）は積まれ、再起動のあとに動く。管理 UI のほかの操作は「koroku の更新のため、新しい処理を止めています」で断られる。
-3. 今のバイナリを `/usr/local/bin/koroku.prev` に控えて、新しいものに置き換える。
-4. `systemctl restart koroku` して、新しい版が応答するまで最長 60 秒待つ。
+1. リリースから取るときは、tar.gz と `SHA256SUMS` を落として、チェックサムが合うことを確かめる（`/var/lib/koroku` の下に一時的に置き、終わったら消す）。動いている版と同じなら何もしない。
+2. 新しいバイナリがこのホストで動き、今の `config.toml` を読めることを確かめる（知らないキーがあると起動しないため）。通らなければ何も変えずに終わる。
+3. 動いている `koroku` に新しい処理を始めさせず、動いている処理が終わるのを待つ。待っている処理は 5 秒ごとに表示される。上限はない。**Ctrl-C で取り消せる**（新しい処理がまた始まり、何も入れ替えない）。待っている間に届いたデプロイ（push での自動デプロイを含む）は積まれ、再起動のあとに動く。管理 UI のほかの操作は「koroku の更新のため、新しい処理を止めています」で断られる。
+4. 新しいバイナリが持つ `koroku.service`、Caddy の drop-in、Caddy の最初の設定のうち、変わったものを書き、`systemctl daemon-reload` する。Caddy の drop-in が変わったときは Caddy を再起動する（処理中のリクエストと WebSocket・SSE の接続が 1 回切れる。8.3 節）。表示に、ファイルごとに `updated` か `unchanged` が出る。
+5. 今のバイナリを `/usr/local/bin/koroku.prev` に控えて、新しいものに置き換える。
+6. `systemctl restart koroku` して、新しい版が応答するまで最長 60 秒待つ。
 
 - アプリのコンテナは影響を受けない。再起動の数秒の間、管理 UI、Webhook、アクセスを保護したアプリ、休止中のアプリへのリクエストは、Caddy が最長 10 秒待たせてから届ける。開いているライブログの接続は 1 回切れる。
 - 待っている間と再起動の間に予定されていた定期タスクと日次のバックアップは、あとから実行しない（10.3 節）。予定の時刻を外して行う。
-- 新しい版が応答しなければ、`journalctl -u koroku` の見方と、`koroku.prev` に戻すコマンドを表示して終わる。自動では戻さない。新しい版が DB のマイグレーションを適用したあとは、古い版が動く保証がないため。
-- **制御ソケットのない版から上げる最初の 1 回**は、動いている `koroku` が待ち合わせに応えられない。`sudo ./koroku.new upgrade -no-drain ./koroku.new` で、待たずに入れ替える。管理 UI でデプロイやバックアップが走っていないことを確かめてから行う。
-- `koroku.service` や Caddy の drop-in など `deploy/` の中身も変わった更新では、`deploy/` も送って `sudo ./deploy/provision.sh --skip-upgrade ./koroku.new` を実行する。変わったファイルだけを入れ替え、`koroku drain` で待ってから `koroku` を再起動する。
+- 新しい版が応答しなければ、`journalctl -u koroku` の見方と、`koroku.prev` に戻すコマンド（前の版のファイルを当て直す `koroku.prev install-host-files` を含む）を表示して終わる。自動では戻さない。新しい版が DB のマイグレーションを適用したあとは、古い版が動く保証がないため。
+- **制御ソケットのない版から上げる最初の 1 回**は、動いている `koroku` が待ち合わせに応えられない。`-no-drain` を付けて、待たずに入れ替える。管理 UI でデプロイやバックアップが走っていないことを確かめてから行う。
+- `provision.sh` を流し直す必要はない。`deploy/` のうち `koroku` が置くファイルは、上の 4 で新しい版のものになる。
 
 ### 9.1 `koroku drain`
 
@@ -264,8 +279,8 @@ sudo koroku drain -cancel   # 再起動しなかったときは取り消す（�
 
 | 更新するもの | 手順 | アプリへの影響 |
 | --- | --- | --- |
-| `koroku` | `koroku upgrade`（9 章。`provision.sh` は要らない） | なし。動いている処理が終わるのを待ってから再起動する |
-| OS のパッケージ | 月に一度ほど `sudo ./deploy/provision.sh ./koroku`（または `sudo apt update && sudo apt full-upgrade`）。Docker と Caddy は固定してあるので上がらない | なし |
+| `koroku` | `sudo koroku upgrade -latest`（9 章。`provision.sh` は要らない） | なし。動いている処理が終わるのを待ってから再起動する。Caddy の drop-in が変わった版だけ、Caddy の接続が 1 回切れる |
+| OS のパッケージ | 月に一度ほど `sudo apt update && sudo apt full-upgrade`。`provision.sh` を流し直すときは、動いている版と同じ版の tar.gz の `deploy/` で `sudo ./deploy/provision.sh /usr/local/bin/koroku`（違う版の `deploy/` は、その版の `koroku.service` などを置いてしまう）。Docker と Caddy は固定してあるので上がらない | なし |
 | Docker と Caddy | 下の手順で、決めた時間に | Docker のパッチ版ではなし。Caddy は接続が 1 回切れる |
 | カーネル | 再起動 | 全体が 1 分ほど止まる |
 
@@ -273,7 +288,7 @@ sudo koroku drain -cancel   # 再起動しなかったときは取り消す（�
 - **Docker と Caddy の更新**: アクセスの少ない時間に行う。
   1. 上がる版を見る: `apt list --upgradable 2>/dev/null | grep -E '^(docker|containerd|caddy)'`
   2. `sudo koroku drain`（Docker が止まっている間の koroku の操作が失敗しないように、動いている処理を終わらせる）
-  3. `sudo ./deploy/provision.sh --upgrade-runtime ./koroku`
+  3. 動いている版と同じ版の tar.gz の中で、`sudo ./deploy/provision.sh --upgrade-runtime /usr/local/bin/koroku`
   4. `sudo koroku drain -cancel`（スクリプトが `koroku` を再起動していれば要らない）
   - Docker がパッチ版の更新（`29.10.0` → `29.10.1` のように最後の数字だけ）なら、コンテナは動き続ける。マイナー版をまたぐ（`29.9` → `29.10`）ときは、スクリプトが「コンテナが再起動しうる」と知らせる。Docker の文書は、その場合の live-restore を保証していない。
   - デーモンが止まっている数秒の間は、コンテナどうしの名前解決ができない。DB への新しい接続に失敗するアプリがありうる。
@@ -475,7 +490,7 @@ curl -sSL "<heroku pg:backups:url の出力>" | sudo docker exec -i koroku-<slug
 | シェルの構文と静的検査 | 使い捨ての `ubuntu:24.04` コンテナで `bash -n` と `shellcheck`（0.9.0） | 指摘なし |
 | unit ファイル | `systemd-analyze verify`（systemd 255）。`koroku.service` と、パッケージの `caddy.service` に drop-in を重ねたもの | 警告なし |
 | Caddy の初期設定 | `caddy validate`（Caddy 2.11.9） | `Valid configuration` |
-| スクリプトの通し実行 | `deploy/test/dry-run.sh`。使い捨ての `ubuntu:24.04`（24.04.5）と `ubuntu:26.04`（26.04.1）のコンテナで、それぞれ 8 回続けて実行（4 回目は drop-in が古いホスト、5 回目は live-restore のない Docker が動いているホスト、6 回目は Docker と Caddy を固定していないホストの再実行、7 回目は `--upgrade-runtime`、8 回目は `koroku` が動いているホストでのバイナリの入れ替え） | 24.04 は 67 項目、26.04 は 66 項目（apt の restic が古いことの確認は 24.04 だけ）すべて成功 |
+| スクリプトの通し実行 | `deploy/test/dry-run.sh`。使い捨ての `ubuntu:24.04`（24.04.5）と `ubuntu:26.04`（26.04.1）のコンテナで、それぞれ 9 回続けて実行（4 回目は drop-in が古いホスト、5 回目は live-restore のない Docker が動いているホスト、6 回目は Docker と Caddy を固定していないホストの再実行、7 回目は `--upgrade-runtime`、8 回目は `koroku` が動いているホストでのバイナリの入れ替え、9 回目は drop-in が古いホストでの `koroku upgrade`） | 24.04 は 74 項目、26.04 は 73 項目（apt の restic が古いことの確認は 24.04 だけ）すべて成功 |
 
 通し実行で確かめたこと:
 
@@ -505,6 +520,7 @@ curl -sSL "<heroku pg:backups:url の出力>" | sudo docker exec -i koroku-<slug
 - [ ] **カーネル更新**: `REBOOT REQUIRED` が表示されるか。再起動後に Docker、Caddy、`koroku`、アプリのコンテナ、swap が自動で戻るか。
 - [ ] **`koroku.service`**: systemd の下で起動するか。hardening を付けた状態で、`docker compose` の `build` / `pull` / `up` / `logs` / `exec`、`git fetch`、`restic` の `backup` / `restore`（volume への書き戻しを含む）が通るか。
 - [ ] **`koroku upgrade`**: systemd の下で、デプロイとタスクが走っている間に実行すると、それが終わってから入れ替わり、新しい版が応答すること。再起動の間に送った Webhook（GitHub の再配送）と、保護したアプリへのリクエストが、Caddy の保留で届くこと。`provision.sh` が `koroku` を再起動する前に `koroku drain` で待つこと（使い捨てのコンテナでは確かめてある）。
+- [ ] **リリースからの更新**: タグの push で下書きのリリースができ、公開すると `koroku upgrade -latest` がそれを取って入れ替えること。`koroku.service` か Caddy の drop-in を変えた版で、`install-host-files` が書き換えて `daemon-reload` し、drop-in のときは Caddy が `--resume` で経路を戻して再起動すること（取得、チェックサム、ファイルの書き換え、手順の順番はユニットテストで確かめてある）。
 - [ ] **停止動作**: デプロイ中に `systemctl restart koroku` したとき、8.4 節のとおりになるか（デプロイは `failed (interrupted)`、子プロセスは残らない、アプリのコンテナは動き続ける）。
 - [ ] **Caddy の drop-in**: パッケージ導入時の最初の起動が drop-in を使うか（使っていなければスクリプトが再起動する）。`Type=notify` と `--resume` の組み合わせ、Caddy のパッケージ更新時や再起動後に経路が戻ること。
 - [ ] **ufw**: 有効化しても実行中の SSH セッションが切れないこと。Docker の iptables ルールと共存し、コンテナからの外向き通信とイメージのビルドができること。アプリのポート（`127.0.0.1` に bind）が外から届かないこと（受け入れシナリオ 4）。

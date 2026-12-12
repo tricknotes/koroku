@@ -65,13 +65,13 @@ koroku does not depend on any particular hosting, DNS or object storage provider
 | Domain | `*.<base domain>` (or the console and each app's name) pointed at the server's IP |
 | GitHub | One GitHub App registered on your account |
 | Object storage | Anything with an S3-compatible API, for log archives and backups (koroku runs without it, but cannot take backups) |
-| Local machine | Docker, to build the `koroku` binary |
+| Local machine | An SSH client (Docker only if you build `koroku` yourself) |
 
 ## Getting started
 
-1. Run `bin/dev make build` locally to build `bin/koroku` with the console embedded.
-2. Prepare the server, DNS, GitHub App and object storage.
-3. Copy the binary and `deploy/` to the server and run `deploy/provision.sh`.
+1. Prepare the server, DNS, GitHub App and object storage.
+2. On the server, download the release archive (`koroku_<version>_linux_amd64.tar.gz`, with the binary and `deploy/`) from GitHub Releases, check it against `SHA256SUMS`, unpack it and run `deploy/provision.sh`.
+3. Later upgrades are one command: `sudo koroku upgrade -latest`.
 4. Write `/etc/koroku/config.toml`, start koroku, and check the setup with `sudo koroku check`.
 5. Open `https://console.<base domain>` and sign in with GitHub.
 

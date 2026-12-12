@@ -63,7 +63,8 @@ Commands:
   serve            Run the API server and deploy worker
   check            Check the host and the external services against config.toml
   check-config     Check that config.toml can be read
-  upgrade          Replace koroku with a new binary once its work is done, and restart it
+  upgrade          Replace koroku with a release or a new binary once its work is done, and restart it
+  install-host-files  Install the systemd unit and Caddy files of this version (koroku upgrade runs it)
   drain            Let the running koroku finish its work and start no new work
   run              Run a command in a container of an app (interactive)
   restore-system   Restore the database and configuration from a backup (new host)
@@ -87,6 +88,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return checkConfig(args[1:], stdout, stderr)
 	case "upgrade":
 		return upgradeCommand(ctx, args[1:], stdout, stderr)
+	case "install-host-files":
+		return installHostFilesCommand(ctx, args[1:], stdout, stderr)
 	case "drain":
 		return drainCommand(ctx, args[1:], stdout, stderr)
 	case "run":

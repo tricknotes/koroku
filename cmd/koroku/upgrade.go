@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	hostfiles "github.com/tricknotes/koroku/deploy"
 	"github.com/tricknotes/koroku/internal/config"
 	"github.com/tricknotes/koroku/internal/drain"
 	"github.com/tricknotes/koroku/internal/runner"
@@ -128,24 +130,35 @@ func describeWork(work []drain.Work, now time.Time) string {
 	return b.String()
 }
 
-// upgradeCommand is "koroku upgrade <binary>" (ARCHITECTURE 10.10).
+// upgradeCommand is "koroku upgrade" (ARCHITECTURE 10.10): the new
+// version is a published release (-latest, -version) or a binary at hand.
 func upgradeCommand(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("upgrade", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: koroku upgrade [flags] <new koroku binary>")
+		fmt.Fprintln(stderr, "Usage: koroku upgrade [flags] (-latest | -version <tag> | <new koroku binary>)")
 		flags.PrintDefaults()
 	}
 	configPath := flags.String("config", config.DefaultPath, "path to config.toml")
 	target := flags.String("target", "/usr/local/bin/koroku", "the installed binary to replace")
 	unit := flags.String("unit", "koroku", "the systemd unit that runs koroku")
 	noDrain := flags.Bool("no-drain", false, "restart without waiting for the work in progress (for a running koroku without the control socket)")
+	latest := flags.Bool("latest", false, "upgrade to the latest published release")
+	tag := flags.String("version", "", "upgrade to the release of this tag (like v0.2.0)")
+	repo := flags.String("repo", defaultReleaseRepo, "the GitHub repository the releases come from")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 1 {
+	given := flags.NArg()
+	if *latest {
+		given++
+	}
+	if *tag != "" {
+		given++
+	}
+	if given != 1 || flags.NArg() > 1 {
 		flags.Usage()
-		return errors.New("the path of the new koroku binary is required")
+		return errors.New("give one of -latest, -version <tag> or the path of a new koroku binary")
 	}
 	cfg, err := config.Load(*configPath)
 	if err != nil {
@@ -158,11 +171,60 @@ func upgradeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		configPath: *configPath,
 		target:     *target,
 		unit:       *unit,
+		root:       "/",
 		interval:   5 * time.Second,
 		waitUp:     60 * time.Second,
 		noDrain:    *noDrain,
 	}
-	return u.run(ctx, flags.Arg(0))
+	if flags.NArg() == 1 {
+		return u.run(ctx, flags.Arg(0))
+	}
+	src, err := newReleaseSource(*repo)
+	if err != nil {
+		return err
+	}
+	return u.runRelease(ctx, src, *tag, cfg.DataDir)
+}
+
+// runRelease downloads a release (the latest when tag is empty) into a
+// directory under dataDir and upgrades to its binary.
+func (u *upgrader) runRelease(ctx context.Context, src *releaseSource, tag, dataDir string) error {
+	if tag == "" {
+		latest, err := src.latestTag(ctx)
+		if err != nil {
+			return err
+		}
+		tag = latest
+		fmt.Fprintf(u.out, "The latest release of %s is %s.\n", src.repo, tag)
+	}
+	if running := u.runningVersion(ctx); running == tag {
+		fmt.Fprintf(u.out, "koroku %s is running already; nothing to do.\n", tag)
+		return nil
+	}
+	dir, err := os.MkdirTemp(dataDir, "upgrade-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	binary, err := src.fetch(ctx, tag, dir, u.out)
+	if err != nil {
+		return err
+	}
+	return u.run(ctx, binary)
+}
+
+// runningVersion is the version of the running koroku, or of the
+// installed binary when koroku does not answer.
+func (u *upgrader) runningVersion(ctx context.Context) string {
+	if !u.noDrain {
+		if st, err := u.api.Status(ctx); err == nil {
+			return st.Version
+		}
+	}
+	if out, err := runner.Output(ctx, u.runner, runner.Cmd{Name: u.target, Args: []string{"version"}}); err == nil {
+		return strings.TrimSpace(string(out))
+	}
+	return ""
 }
 
 // upgrader replaces the installed binary once the running koroku is
@@ -174,6 +236,8 @@ type upgrader struct {
 	configPath string
 	target     string
 	unit       string
+	// root is the directory the host files go under: "/" but in tests.
+	root string
 	// interval is how often the work in progress is read; waitUp how long
 	// the new koroku has to answer after the restart.
 	interval, waitUp time.Duration
@@ -210,7 +274,13 @@ func (u *upgrader) run(ctx context.Context, binary string) error {
 		}
 	}
 
-	// 3. The running process keeps its file; the new one takes the name.
+	// 3. The unit and the Caddy files of the new version.
+	if err := u.installHostFiles(ctx, binary); err != nil {
+		_ = resumeAfterCancel(u.api)
+		return fmt.Errorf("%w; koroku takes new work again", err)
+	}
+
+	// 4. The running process keeps its file; the new one takes the name.
 	prev := filepath.Join(filepath.Dir(u.target), filepath.Base(u.target)+".prev")
 	if err := copyFileAtomic(u.target, prev, 0o755); err != nil {
 		_ = resumeAfterCancel(u.api)
@@ -222,7 +292,7 @@ func (u *upgrader) run(ctx context.Context, binary string) error {
 	}
 	fmt.Fprintf(u.out, "Installed %s (the previous one is %s).\n", u.target, prev)
 
-	// 4. Restart and wait for the new process to answer.
+	// 5. Restart and wait for the new process to answer.
 	if err := u.runner.Run(ctx, runner.Cmd{Name: "systemctl", Args: []string{"restart", u.unit}, Stdout: u.out, Stderr: u.out}); err != nil {
 		return u.failed(prev, fmt.Errorf("systemctl restart %s: %w", u.unit, err))
 	}
@@ -247,16 +317,42 @@ func (u *upgrader) run(ctx context.Context, binary string) error {
 	}
 }
 
+// installHostFiles lets the new binary write the files it embeds, and
+// restarts Caddy when its drop-in changed: a drop-in applies only to a new
+// process.
+func (u *upgrader) installHostFiles(ctx context.Context, binary string) error {
+	dropIn := filepath.Join(u.root, hostfiles.CaddyDropIn)
+	before, _ := os.ReadFile(dropIn)
+	if err := u.runner.Run(ctx, runner.Cmd{Name: binary, Args: []string{"install-host-files", "-root", u.root}, Stdout: u.out, Stderr: u.out}); err != nil {
+		return fmt.Errorf("install the host files of the new version: %w", err)
+	}
+	after, _ := os.ReadFile(dropIn)
+	if bytes.Equal(before, after) {
+		return nil
+	}
+	fmt.Fprintln(u.out, "The Caddy drop-in changed; restarting Caddy (open connections are closed once).")
+	if err := u.runner.Run(ctx, runner.Cmd{Name: "systemctl", Args: []string{"try-restart", "caddy"}, Stdout: u.out, Stderr: u.out}); err != nil {
+		return fmt.Errorf("systemctl try-restart caddy: %w", err)
+	}
+	return nil
+}
+
 // failed says how to look into a restart that went wrong and how to go
 // back. It does not go back on its own: the new version may have migrated
 // the database already, which the previous one may not run on.
 func (u *upgrader) failed(prev string, err error) error {
+	back := fmt.Sprintf("cp -p %s %s && systemctl restart %s", prev, u.target, u.unit)
+	// The previous version puts its own unit and Caddy files back, when
+	// it knows how.
+	if help, herr := runner.Output(context.Background(), u.runner, runner.Cmd{Name: prev, Args: []string{"help"}}); herr == nil && strings.Contains(string(help), "install-host-files") {
+		back = prev + " install-host-files && " + back
+	}
 	fmt.Fprintf(u.out, `
 The new koroku is not up. Look at the reason with:
   journalctl -u %[1]s -n 50 --no-pager
 To go back to the previous binary (if the new one has not changed the database yet):
-  cp -p %[2]s %[3]s && systemctl restart %[1]s
-`, u.unit, prev, u.target)
+  %[2]s
+`, u.unit, back)
 	return err
 }
 

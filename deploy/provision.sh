@@ -3,10 +3,11 @@
 #
 #   sudo ./provision.sh [options] /path/to/koroku
 #
-# The koroku binary is built elsewhere with `make build` (bin/koroku). The files
-# next to this script (koroku.service, caddy-initial.json, caddy-koroku.conf,
-# config.example.toml) are installed as they are, so copy the whole deploy/
-# directory to the host.
+# The release archive holds the koroku binary next to this deploy/ directory
+# (a binary built with `make build` works as well). The files next to this
+# script (koroku.service, caddy-initial.json, caddy-koroku.conf,
+# config.example.toml) are installed as they are; they must come from the
+# same commit as the binary, which embeds the same files for koroku upgrade.
 #
 # The script is safe to run again: it only changes what differs, and it never
 # overwrites /etc/koroku/config.toml or any key under /etc/koroku. It never
@@ -248,12 +249,12 @@ check_host() {
   local file
   for file in koroku.service caddy-initial.json caddy-koroku.conf config.example.toml; do
     if [[ ! -f $SCRIPT_DIR/$file ]]; then
-      die "$SCRIPT_DIR/$file is missing; copy the whole deploy/ directory to the host"
+      die "$SCRIPT_DIR/$file is missing; unpack the whole release archive (or copy the whole deploy/ directory) to the host"
     fi
   done
 
   if [[ ! -f $KOROKU_BINARY ]]; then
-    die "$KOROKU_BINARY: no such file (build it with 'make build' and copy bin/koroku here)"
+    die "$KOROKU_BINARY: no such file (it is in the release archive next to deploy/)"
   fi
   if [[ ! -x $KOROKU_BINARY ]]; then
     die "$KOROKU_BINARY is not executable (chmod +x it)"

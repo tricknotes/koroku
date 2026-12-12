@@ -4,7 +4,7 @@ GO_BUILD_FLAGS := -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 # These targets expect the toolchain of dev/Dockerfile. From the host, run
 # them through the development container: bin/dev make <target>.
 
-.PHONY: all build web test test-integration lint clean
+.PHONY: all build dist web test test-integration lint clean
 
 all: build
 
@@ -48,6 +48,21 @@ web/dist/index.html: ;
 build: web
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(GO_BUILD_FLAGS) -o bin/koroku ./cmd/koroku
 
+# The release archive (ARCHITECTURE 10.10): dist/koroku_<VERSION>_linux_amd64.tar.gz
+# with the binary, the files provision.sh needs, LICENSE and README.md, and
+# dist/SHA256SUMS. The archive holds no times or owners of this machine.
+DIST_NAME := koroku_$(VERSION)_linux_amd64
+DIST_DEPLOY := provision.sh koroku.service caddy-koroku.conf caddy-initial.json config.example.toml
+
+dist: build
+	rm -rf dist && mkdir -p dist/$(DIST_NAME)/deploy
+	cp bin/koroku LICENSE README.md dist/$(DIST_NAME)/
+	cd deploy && cp $(DIST_DEPLOY) ../dist/$(DIST_NAME)/deploy/
+	chmod 0755 dist/$(DIST_NAME)/koroku dist/$(DIST_NAME)/deploy/provision.sh
+	tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C dist -cf - $(DIST_NAME) \
+		| gzip -9 -n > dist/$(DIST_NAME).tar.gz
+	cd dist && sha256sum $(DIST_NAME).tar.gz > SHA256SUMS
+
 # Unit tests. Docker is not needed.
 test:
 	go vet ./...
@@ -64,3 +79,4 @@ lint:
 
 clean:
 	rm -f bin/koroku $(WEB_BUILT)
+	rm -rf dist

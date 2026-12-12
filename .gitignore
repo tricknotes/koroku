@@ -1,5 +1,7 @@
 # Build output
 /bin/koroku
+# make dist
+/dist/
 # `go build ./cmd/koroku` at the root writes here
 /koroku
 
