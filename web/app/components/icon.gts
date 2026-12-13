@@ -93,6 +93,18 @@ const ICONS = {
     },
     { d: 'M5 5.25h6M5 8h6M5 10.75h3.25', paint: 'cut' },
   ],
+  // A pushpin: an outline for "pin", filled once pinned (ARCHITECTURE 9.1).
+  pin: [
+    { d: 'M5.75 1.75h4.5' },
+    { d: 'M6.75 1.75v4l-2.5 3h7.5l-2.5-3v-4' },
+    { d: 'M8 8.75v5.5' },
+  ],
+  pinned: [
+    { d: 'M5.75 1.75h4.5' },
+    { d: 'M6.75 1.75h2.5v4l2.5 3h-7.5l2.5-3z', paint: 'fill' },
+    { d: 'M6.75 1.75v4l-2.5 3h7.5l-2.5-3v-4' },
+    { d: 'M8 8.75v5.5' },
+  ],
   moon: [
     { d: 'M13.25 9.6A5.75 5.75 0 0 1 6.4 2.75a5.75 5.75 0 1 0 6.85 6.85z' },
   ],

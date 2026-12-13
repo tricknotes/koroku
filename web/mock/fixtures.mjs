@@ -90,6 +90,8 @@ export const SCENARIOS = {
     'everything fine; shop-staging is asleep after 30 minutes without requests, blog-staging sleeps after an hour',
   'reservations-pending':
     'everything fine; blog saved smaller reservations for db and web after its last deployment, which still reserves the defaults',
+  pinned:
+    'four apps, everything fine; the owner pinned shop-staging, so it leads the list ahead of the production apps',
   'blue-green':
     'blog deploys blue/green and serves from green; its history has switches, a deploy that failed for want of memory and one whose new colour failed its check; blog-staging has blue/green on but its Compose file breaks the conditions; shop has not been checked yet',
   'blue-green-deploying':
@@ -274,6 +276,8 @@ function app(slug, overrides = {}) {
     idle_sleep_minutes: 30,
     sleeping_since: null,
     review: null,
+    // The requesting user's own pin (ARCHITECTURE 9.1).
+    pinned: false,
     // Only the owner allows review apps of an app (ARCHITECTURE 9.9).
     review_apps_allowed: false,
     // Blue/green deploys of the public service (ARCHITECTURE 7.2).
@@ -1538,6 +1542,11 @@ export function buildScenario(name) {
     case 'memory-deploys': {
       const state = scenario(healthyApps());
       deploysAcrossTwoWeeks(state, 'blog');
+      return state;
+    }
+    case 'pinned': {
+      const state = scenario(healthyApps());
+      state.apps.get('shop-staging').pinned = true;
       return state;
     }
     case 'blue-green': {

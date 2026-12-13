@@ -60,7 +60,7 @@
 }
 
 .app-rows {
-  --row-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.5fr) 4.25rem;
+  --row-columns: 7.5rem minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.5fr) 6.5rem;
 }
 
 .app-cell-name,
@@ -139,7 +139,21 @@
 }
 
 .app-cell-open {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
   justify-self: end;
+}
+
+/* Unpinned, the pin stays faint so the row keeps one visible action;
+   pinned, it is drawn in the text colour. */
+.app-pin {
+  color: var(--color-text-tertiary);
+}
+
+.app-pin:hover,
+.app-pin[aria-pressed="true"] {
+  color: var(--color-text);
 }
 
 /* The parent's row counts its review apps (ARCHITECTURE 9.9); the count

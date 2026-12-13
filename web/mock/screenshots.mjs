@@ -54,6 +54,14 @@ const OPEN_LOGIN_WINDOW = (result) => `(() => {
 const SHOTS = [
   { name: 'list-healthy', path: '/?scenario=healthy', wait: LIST },
   { name: 'list-warnings', path: '/?scenario=warnings', wait: LIST },
+  // A pinned staging app ahead of the production apps (ARCHITECTURE 9.1).
+  { name: 'list-pinned', path: '/?scenario=pinned', wait: LIST },
+  {
+    name: 'list-pinned-phone',
+    path: '/?scenario=pinned',
+    wait: LIST,
+    ...PHONE,
+  },
   // Opening an app that takes a while: the loading substate of the app
   // detail (templates/app-loading), with the bar along the top edge.
   {
@@ -109,7 +117,14 @@ const SHOTS = [
     name: 'list-focus-row',
     path: '/?scenario=warnings',
     wait: LIST,
+    keys: tabs(12),
+  },
+  {
+    name: 'list-focus-pin',
+    path: '/?scenario=warnings',
+    wait: LIST,
     keys: tabs(13),
+    themes: ['light'],
   },
   {
     name: 'list-focus-open',
