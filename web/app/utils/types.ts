@@ -441,6 +441,8 @@ export interface App {
    * backends, where the only user is the owner.
    */
   role?: AppRole;
+  /** The requesting user pinned the app to the top of the list (ARCHITECTURE 9.1). */
+  pinned?: boolean;
   // Backup settings (ARCHITECTURE 10.2). Absent from older backends.
   backup_exclude_volumes?: string[] | null;
   dump_hook_service?: string;

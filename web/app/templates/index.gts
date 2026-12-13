@@ -1,6 +1,8 @@
 import Component from '@glimmer/component';
 import { service } from '@ember/service';
-import { hash } from '@ember/helper';
+import { fn, hash } from '@ember/helper';
+import { on } from '@ember/modifier';
+import { tracked } from '@glimmer/tracking';
 import { LinkTo } from '@ember/routing';
 import type Owner from '@ember/owner';
 import { pageTitle } from 'ember-page-title';
@@ -102,6 +104,25 @@ function withoutReviewApps(apps: App[]): App[] {
   return apps.filter((app) => !app.review);
 }
 
+/**
+ * Pinned apps first, then production, then the rest, each by slug
+ * (ARCHITECTURE 9.1). Only the user's own pins move a row.
+ */
+function listed(apps: App[]): App[] {
+  const rank = (app: App) =>
+    (app.pinned ? 0 : 2) + (app.environment === 'production' ? 0 : 1);
+  return withoutReviewApps(apps).sort(
+    (a, b) =>
+      rank(a) - rank(b) || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0),
+  );
+}
+
+function pinLabel(app: App): string {
+  return app.pinned
+    ? `${app.slug} のピン留めを外す`
+    : `${app.slug} をピン留めする`;
+}
+
 /** The count has notes when some review apps failed or are deploying. */
 function hasReviewNotes(app: App): boolean {
   return !!(reviewFailed(app.review_apps) || reviewDeploying(app.review_apps));
@@ -119,6 +140,10 @@ export default class IndexTemplate extends Component {
   @service declare session: SessionService;
 
   apps = new Loadable<App[]>(() => this.api.listApps());
+
+  /** The app whose pin is being saved, and a pin that could not be. */
+  @tracked pinning: string | null = null;
+  @tracked pinError = false;
   system = new Loadable<SystemInfo>(() => this.api.getSystem());
   backups = new Loadable<BackupOverview>(() => this.api.getBackups());
 
@@ -149,6 +174,22 @@ export default class IndexTemplate extends Component {
     );
   }
 
+  togglePin = async (app: App): Promise<void> => {
+    if (this.pinning) return;
+    this.pinning = app.slug;
+    this.pinError = false;
+    try {
+      await this.api.setPin(app.slug, !app.pinned);
+      await this.apps.load({ quiet: true });
+    } catch {
+      this.pinError = true;
+    } finally {
+      this.pinning = null;
+    }
+  };
+
+  isPinning = (app: App): boolean => this.pinning === app.slug;
+
   /** Only the owner creates apps (ARCHITECTURE 10.7). */
   get isOwner(): boolean {
     return this.session.isOwner;
@@ -172,6 +213,12 @@ export default class IndexTemplate extends Component {
       {{#if this.apps.stale}}
         <Banner @tone="warning" data-test-stale>
           最新の状態を取得できていません。表示は最後に取得できた内容です。
+        </Banner>
+      {{/if}}
+
+      {{#if this.pinError}}
+        <Banner @tone="error" data-test-pin-error>
+          ピン留めを保存できませんでした。もう一度試してください。
         </Banner>
       {{/if}}
     </div>
@@ -229,7 +276,7 @@ export default class IndexTemplate extends Component {
               <span>直近のデプロイ</span>
             </:header>
             <:rows as |Row|>
-              {{#each (withoutReviewApps apps) key="slug" as |app|}}
+              {{#each (listed apps) key="slug" as |app|}}
                 <Row data-test-app={{app.slug}}>
                   <div class="app-cell-state">
                     <StatusIndicator
@@ -342,6 +389,16 @@ export default class IndexTemplate extends Component {
                   </div>
 
                   <div class="app-cell-open">
+                    <button
+                      type="button"
+                      class="{{buttonClass 'ghost' 'small'}} row-action app-pin"
+                      aria-pressed={{if app.pinned "true" "false"}}
+                      aria-label={{pinLabel app}}
+                      title={{if app.pinned "ピン留めを外す" "ピン留めする"}}
+                      disabled={{this.isPinning app}}
+                      data-test-pin
+                      {{on "click" (fn this.togglePin app)}}
+                    ><Icon @name={{if app.pinned "pinned" "pin"}} /></button>
                     {{#if (openUrl app)}}
                       <a
                         class="{{buttonClass 'ghost' 'small'}} row-action"

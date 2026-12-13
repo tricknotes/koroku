@@ -12,6 +12,12 @@ import {
   type Fakes,
 } from 'koroku-console/tests/helpers/fakes';
 
+function listedSlugs(): (string | null)[] {
+  return [...document.querySelectorAll('[data-test-app]')].map((row) =>
+    row.getAttribute('data-test-app'),
+  );
+}
+
 module('Acceptance | app list', function (hooks) {
   setupApplicationTest(hooks);
 
@@ -195,7 +201,7 @@ module('Acceptance | app list', function (hooks) {
       .hasAttribute('data-icon', 'lock');
   });
 
-  test('the row leads to the app, and "open" is the only other action', async function (assert) {
+  test('the row leads to the app; "open" and the pin are the only other actions', async function (assert) {
     const ok = makeDeployment({ id: 1 });
     fakes.api.on('GET', '/api/apps', {
       apps: [makeApp({ current_deployment: ok, latest_deployment: ok })],
@@ -206,7 +212,10 @@ module('Acceptance | app list', function (hooks) {
 
     assert
       .dom('[data-test-app="blog"] a, [data-test-app="blog"] button')
-      .exists({ count: 2 }, 'the link to the app and the external link');
+      .exists(
+        { count: 3 },
+        'the link to the app, the pin and the external link',
+      );
     assert.dom('[data-test-app-link]').hasClass('row-link');
 
     await click('[data-test-app-link]');
@@ -512,5 +521,90 @@ module('Acceptance | app list', function (hooks) {
 
     assert.dom('[data-test-app="blog"]').exists();
     assert.dom('[data-test-error]').doesNotExist();
+  });
+
+  test('pinned apps lead, then production apps, each by slug', async function (assert) {
+    fakes.api.on('GET', '/api/apps', {
+      apps: [
+        makeApp({ slug: 'alpha' }),
+        makeApp({ slug: 'blog', environment: 'production' }),
+        makeApp({ slug: 'docs', pinned: true }),
+        makeApp({ slug: 'shop', environment: 'production', pinned: true }),
+        makeApp({ slug: 'zeta', environment: 'production' }),
+      ],
+    });
+
+    await visit('/');
+
+    assert.deepEqual(listedSlugs(), ['shop', 'docs', 'blog', 'zeta', 'alpha']);
+    assert
+      .dom('[data-test-app="shop"] [data-test-pin]')
+      .hasAttribute('aria-pressed', 'true')
+      .hasAria('label', 'shop のピン留めを外す');
+    assert
+      .dom('[data-test-app="alpha"] [data-test-pin]')
+      .hasAttribute('aria-pressed', 'false')
+      .hasAria('label', 'alpha をピン留めする');
+  });
+
+  test('pinning saves the pin and moves the row to the top', async function (assert) {
+    let pinned = false;
+    fakes.api.on('GET', '/api/apps', () => ({
+      apps: [
+        makeApp({ slug: 'blog', environment: 'production' }),
+        makeApp({ slug: 'docs', pinned }),
+      ],
+    }));
+    fakes.api.on('PUT', '/api/apps/docs/pin', () => {
+      pinned = true;
+      return { pinned: true };
+    });
+    fakes.api.on('DELETE', '/api/apps/docs/pin', () => {
+      pinned = false;
+      return { pinned: false };
+    });
+
+    await visit('/');
+    assert.strictEqual(listedSlugs()[0], 'blog');
+
+    await click('[data-test-app="docs"] [data-test-pin]');
+
+    assert.strictEqual(
+      fakes.api.callsTo('PUT', '/api/apps/docs/pin').length,
+      1,
+    );
+    assert.strictEqual(listedSlugs()[0], 'docs');
+    assert
+      .dom('[data-test-app="docs"] [data-test-pin]')
+      .hasAttribute('aria-pressed', 'true');
+
+    await click('[data-test-app="docs"] [data-test-pin]');
+
+    assert.strictEqual(
+      fakes.api.callsTo('DELETE', '/api/apps/docs/pin').length,
+      1,
+    );
+    assert.strictEqual(listedSlugs()[0], 'blog');
+    assert.dom('[data-test-pin-error]').doesNotExist();
+  });
+
+  test('a pin that cannot be saved says so and keeps the order', async function (assert) {
+    fakes.api.on('GET', '/api/apps', {
+      apps: [
+        makeApp({ slug: 'blog', environment: 'production' }),
+        makeApp({ slug: 'docs' }),
+      ],
+    });
+    fakes.api.fail('PUT', '/api/apps/docs/pin', 500, 'internal_error');
+
+    await visit('/');
+    await click('[data-test-app="docs"] [data-test-pin]');
+
+    assert.dom('[data-test-pin-error]').exists();
+    assert.strictEqual(listedSlugs()[0], 'blog');
+    assert
+      .dom('[data-test-app="docs"] [data-test-pin]')
+      .hasAttribute('aria-pressed', 'false')
+      .isNotDisabled();
   });
 });

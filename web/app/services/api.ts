@@ -355,6 +355,14 @@ export default class ApiService extends Service {
     return this.request('GET', `/api/apps/${seg(slug)}`);
   }
 
+  /** Pins or unpins the app for the requesting user only. */
+  setPin(slug: string, pinned: boolean): Promise<{ pinned: boolean }> {
+    return this.request(
+      pinned ? 'PUT' : 'DELETE',
+      `/api/apps/${seg(slug)}/pin`,
+    );
+  }
+
   updateApp(slug: string, body: AppPatch): Promise<App> {
     return this.request('PATCH', `/api/apps/${seg(slug)}`, { body });
   }

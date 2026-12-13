@@ -306,6 +306,19 @@ route('POST', '/api/apps', ({ state, body: { env, ...body }, scenario }) => {
   return { status: 201, json: app };
 });
 route('GET', '/api/apps/:slug', appOf);
+// Pins order only the requesting user's list (ARCHITECTURE 9.1).
+for (const method of ['PUT', 'DELETE']) {
+  route(method, '/api/apps/:slug/pin', (context) => {
+    const target = appOf(context);
+    if (target.review) {
+      throw new HttpError(422, 'validation_failed', {
+        slug: 'is a review app, which has no row in the app list',
+      });
+    }
+    target.pinned = method === 'PUT';
+    return { pinned: target.pinned };
+  });
+}
 /** Settings that change what the next deployment reserves (ARCHITECTURE 6.2). */
 const MEMORY_FIELDS = [
   'environment',

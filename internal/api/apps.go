@@ -99,6 +99,9 @@ type appJSON struct {
 	// Role is what the requesting user may do on the app: "owner" for the
 	// owner, otherwise the member's role (ARCHITECTURE 10.7).
 	Role string `json:"role"`
+	// Pinned is whether the requesting user pinned the app to the top of
+	// their app list (ARCHITECTURE 9.1).
+	Pinned bool `json:"pinned"`
 	// Review describes a review app; null for other apps (ARCHITECTURE
 	// 9.9).
 	Review *reviewJSON `json:"review"`
@@ -189,6 +192,13 @@ func (s *Server) appToJSON(r *http.Request, app store.App) (appJSON, error) {
 		return appJSON{}, err
 	}
 	out.Role = lvl.String()
+	if a, ok := actorFrom(r); ok {
+		pins, err := s.store.PinnedApps(r.Context(), a.UserID)
+		if err != nil {
+			return appJSON{}, err
+		}
+		out.Pinned = pins[app.ID]
+	}
 	// The file may carry literal values, like the variables only these
 	// roles read (ARCHITECTURE 6.3).
 	if _, viaToken := tokenFrom(r); lvl >= levelManage && !viaToken {

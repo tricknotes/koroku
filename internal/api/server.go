@@ -302,6 +302,9 @@ func (s *Server) apiRoutes() []route {
 		{"GET /api/apps", anyUser, s.handleListApps},
 		{"POST /api/apps", ownerOnly, s.handleCreateApp},
 		{"GET /api/apps/{slug}", onApp(levelView), s.handleGetApp},
+		// A pin orders only the requesting user's app list (ARCHITECTURE 9.1).
+		{"PUT /api/apps/{slug}/pin", onApp(levelView), s.handleSetPin(true)},
+		{"DELETE /api/apps/{slug}/pin", onApp(levelView), s.handleSetPin(false)},
 		// Owner-only settings are refused inside the handler.
 		{"PATCH /api/apps/{slug}", onApp(levelManage), s.handleUpdateApp},
 		// Review apps are deleted with manage (on the parent, whose roles

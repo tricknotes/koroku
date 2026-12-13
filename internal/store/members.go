@@ -295,6 +295,7 @@ func (s *Store) DeleteMember(ctx context.Context, userID int64) error {
 	for _, q := range []string{
 		`DELETE FROM sessions WHERE github_user_id = ?`,
 		`DELETE FROM api_tokens WHERE github_user_id = ?`,
+		`DELETE FROM app_pins WHERE github_user_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, userID); err != nil {
 			return fmt.Errorf("delete member: %w", err)
