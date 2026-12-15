@@ -14,6 +14,7 @@ import { inputValue } from 'koroku-console/utils/dom';
 import { fieldErrors } from 'koroku-console/utils/errors';
 import {
   appWideText,
+  loweredReservations,
   memoryField,
   memoryPatch,
   memoryProblem,
@@ -141,6 +142,16 @@ export default class MemorySettings extends Component<Signature> {
     if (editing.service !== null) return '外す';
     const saved = savedValue(this.args.app, editing);
     return saved ? '既定に戻す' : undefined;
+  }
+
+  /** The saved reservations that the limit in the dialog lowers with it. */
+  get loweredReservations(): string {
+    const editing = this.editing;
+    if (!editing || editing.kind !== LIMIT) return '';
+    const service = editing.adding ? this.serviceName.trim() : editing.service;
+    if (service === '') return '';
+    const value = this.value.trim().toLowerCase();
+    return loweredReservations(this.args.app, service, value).join('、');
   }
 
   get fieldError(): string | null {
@@ -423,8 +434,13 @@ export default class MemorySettings extends Component<Signature> {
           <p class="field-hint" data-test-memory-setting-notice>
             動いているコンテナはそのままで、次のデプロイから反映されます。
           </p>
+          {{#if this.loweredReservations}}
+            <p class="field-hint" data-test-memory-lowered-reservations>
+              保存済みの予約（{{this.loweredReservations}}）はこの上限を超えるので、上限と同じ値に下げて一緒に保存します。
+            </p>
+          {{/if}}
           {{#unless this.fieldError}}
-            <ErrorMessage @error={{this.error}} />
+            <ErrorMessage @error={{this.error}} @showDetails={{true}} />
           {{/unless}}
         </ConfirmDialog>
       {{/if}}

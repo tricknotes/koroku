@@ -338,13 +338,48 @@ function sizeOf(value) {
   );
 }
 
+const limitOf = (app, service) =>
+  (service && app.service_memory_limits?.[service]) ||
+  app.memory_limit ||
+  '512m';
+
+/**
+ * As the API: a request that changes limits without sending reservations
+ * lowers the saved reservations above the new limits to them (ARCHITECTURE
+ * 6.2).
+ */
+function lowerReservations(target, body) {
+  if (!('memory_limit' in body) && !('service_memory_limits' in body)) {
+    return body;
+  }
+  const app = { ...target, ...body };
+  const lower = (value, service) => {
+    const bytes = value && value !== '0' ? sizeOf(value) : null;
+    const limit = limitOf(app, service);
+    return bytes !== null && bytes > sizeOf(limit) ? limit : value;
+  };
+  const lowered = { ...body };
+  if (!('memory_reservation' in body) && app.memory_reservation) {
+    const value = lower(app.memory_reservation, '');
+    if (value !== app.memory_reservation) lowered.memory_reservation = value;
+  }
+  if (!('service_memory_reservations' in body)) {
+    const current = app.service_memory_reservations ?? {};
+    const next = Object.fromEntries(
+      Object.entries(current).map(([name, v]) => [name, lower(v, name)]),
+    );
+    if (JSON.stringify(next) !== JSON.stringify(current)) {
+      lowered.service_memory_reservations = next;
+    }
+  }
+  return lowered;
+}
+
 /**
  * The API's checks of the reservations against Docker's minimum and the
  * limit known when saving (ARCHITECTURE 6.2); null when they pass.
  */
 function reservationProblemOf(app) {
-  const limitOf = (service) =>
-    app.service_memory_limits?.[service] || app.memory_limit || '512m';
   const check = (what, value, service) => {
     if (value === '' || value === '0') return null;
     const bytes = sizeOf(value);
@@ -353,7 +388,7 @@ function reservationProblemOf(app) {
     }
     if (bytes < 6 * MiB)
       return `${what} must be at least 6m, or 0 to reserve nothing`;
-    const limit = limitOf(service);
+    const limit = limitOf(app, service);
     if (bytes > sizeOf(limit)) {
       return `${what} must not exceed the memory limit (${limit})`;
     }
@@ -375,7 +410,7 @@ function reservationProblemOf(app) {
 
 route('PATCH', '/api/apps/:slug', (context) => {
   const target = appOf(context);
-  const { body } = context;
+  const body = lowerReservations(target, context.body);
   // Only the owner allows review apps (ARCHITECTURE 9.9); turning them on
   // needs a recent login, and an app they can be made from.
   if (

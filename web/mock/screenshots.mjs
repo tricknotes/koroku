@@ -1905,6 +1905,22 @@ SHOTS.push(
     themes: ['light'],
   },
   {
+    name: 'memory-confirm-lowers-reservation',
+    path: '/apps/blog/resources?scenario=reservations-above-suggestion',
+    wait: MEMORY,
+    click: '[data-test-memory-apply="worker"]',
+    then: '[data-test-memory-lowered-reservations]',
+  },
+  {
+    name: 'memory-confirm-lowers-reservation-phone',
+    path: '/apps/blog/resources?scenario=reservations-above-suggestion',
+    wait: MEMORY,
+    click: '[data-test-memory-apply="worker"]',
+    then: '[data-test-memory-lowered-reservations]',
+    themes: ['light'],
+    ...PHONE,
+  },
+  {
     name: 'memory-saved',
     path: '/apps/blog/resources?scenario=healthy',
     wait: MEMORY,

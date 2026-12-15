@@ -183,6 +183,60 @@ module('Acceptance | memory history', function (hooks) {
     assert.dom('[data-test-memory-saved]').doesNotExist();
   });
 
+  test('a lower limit says which reservations it lowers', async function (assert) {
+    app = {
+      ...app,
+      service_memory_reservations: { web: '800m', db: '200m' },
+    };
+    fakes.api.on(
+      'GET',
+      '/api/apps/blog/memory',
+      history([
+        memoryService('web', 480, 512, {
+          limit_bytes: 768 * MIB,
+          limit: '768m',
+        }),
+      ]),
+    );
+    await visit('/apps/blog/resources');
+    await click('[data-test-memory-apply="web"]');
+
+    assert
+      .dom('[data-test-memory-lowered-reservations]')
+      .includesText('web 800m')
+      .includesText('768m に下げて');
+    assert
+      .dom('[data-test-memory-lowered-reservations]')
+      .doesNotIncludeText('db');
+  });
+
+  test('a refused save says which field and why', async function (assert) {
+    fakes.api
+      .on(
+        'GET',
+        '/api/apps/blog/memory',
+        history([
+          memoryService('web', 480, 512, {
+            limit_bytes: 768 * MIB,
+            limit: '768m',
+          }),
+        ]),
+      )
+      .fail('PATCH', '/api/apps/blog', 422, 'validation_failed', {
+        service_memory_reservations:
+          'the reservation of web must not exceed the memory limit (768m)',
+      });
+    await visit('/apps/blog/resources');
+    await click('[data-test-memory-apply="web"]');
+    await click('[data-test-dialog-confirm]');
+
+    assert
+      .dom('[data-test-dialog] [data-test-error-detail]')
+      .hasText(
+        'service_memory_reservations: the reservation of web must not exceed the memory limit (768m)',
+      );
+  });
+
   test('a viewer sees the suggestion but cannot save it', async function (assert) {
     app = { ...app, role: 'view' };
     fakes.api.on(

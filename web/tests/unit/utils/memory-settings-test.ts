@@ -1,6 +1,7 @@
 import { module, test } from 'qunit';
 import {
   appWideText,
+  loweredReservations,
   memoryPatch,
   memoryProblem,
   savedValue,
@@ -59,5 +60,26 @@ module('Unit | Utility | memory-settings', function () {
     assert.strictEqual(memoryProblem(reserve, '0'), null, '0 reserves none');
     assert.ok(memoryProblem(reserve, '1.5g'));
     assert.strictEqual(memoryProblem(db, '768m'), null);
+  });
+
+  test('a lower limit names the reservations it lowers', function (assert) {
+    const reserved = makeApp({
+      memory_limit: '',
+      service_memory_limits: { web: '320m' },
+      memory_reservation: '300m',
+      service_memory_reservations: { db: '200m', web: '200m', worker: '0' },
+    });
+    assert.deepEqual(loweredReservations(reserved, 'db', '192m'), ['db 200m']);
+    assert.deepEqual(loweredReservations(reserved, 'web', '256m'), []);
+    assert.deepEqual(
+      loweredReservations(reserved, null, '128m'),
+      ['全サービス共通 300m', 'db 200m'],
+      'the app-wide limit governs the services without a limit of their own',
+    );
+    assert.deepEqual(
+      loweredReservations(reserved, null, ''),
+      [],
+      'the configured default is not known here',
+    );
   });
 });
