@@ -122,10 +122,16 @@ curl -fsS -H "Authorization: Bearer $KOROKU_TOKEN" "$KOROKU_URL/api/apps"
 | --- | --- |
 | `/api/apps`、`/api/apps/{slug}` | アプリ |
 | `/api/apps/{slug}/services` | サービスの状態 |
+| `/api/apps/{slug}/memory` | メモリ使用量の推移と上限の目安 |
 | `/api/apps/{slug}/deployments`、`/api/deployments/{id}` | デプロイ |
 | `/api/deployments/{id}/logs` | デプロイログ（SSE、`?format=text` で全文） |
 | `/api/apps/{slug}/logs/history`、`/api/apps/{slug}/logs` | 実行ログ（過去分の検索と、ライブの SSE） |
 | `/api/apps/{slug}/env/requirements` | 必要な環境変数との照合（キーと設定の有無だけ） |
+| `/api/apps/{slug}/activity` | 操作の記録（値は含まない） |
+| `/api/apps/{slug}/domains` | ドメインと検証の状態 |
+| `/api/apps/{slug}/tasks`、`/api/apps/{slug}/task-runs`、`/api/task-runs/{id}` | 登録タスクと実行の記録 |
+| `/api/task-runs/{id}/logs` | タスクの実行ログ（SSE、`?format=text` で全文） |
+| `/api/repos/{owner}/{repo}/branches`、`/api/repos/{owner}/{repo}/commits` | アプリのリポジトリのブランチとコミット |
 | `/api/apps/{slug}/compose`、`/api/apps/{slug}/containers` | Compose の構成とコンテナ（値は伏せてある） |
 | `/api/system` | ホストの状態 |
 

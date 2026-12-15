@@ -188,11 +188,20 @@ func TestAPITokenAllowlist(t *testing.T) {
 		"/api/apps",
 		"/api/apps/blog",
 		"/api/apps/blog/services",
+		"/api/apps/blog/memory?range=7d",
 		"/api/apps/blog/deployments",
 		"/api/deployments/1",
 		"/api/deployments/1/logs?format=text",
 		"/api/apps/blog/logs/history",
 		"/api/apps/blog/env/requirements",
+		"/api/apps/blog/activity",
+		"/api/apps/blog/domains",
+		"/api/apps/blog/tasks",
+		"/api/apps/blog/task-runs",
+		"/api/task-runs/1",
+		"/api/task-runs/1/logs?format=text",
+		"/api/repos/octo/blog/branches",
+		"/api/repos/octo/blog/commits?ref=main",
 		"/api/apps/blog/compose",
 		"/api/apps/blog/containers",
 	}
@@ -203,7 +212,7 @@ func TestAPITokenAllowlist(t *testing.T) {
 		}
 	}
 	// The ones with a fixed answer in this setup.
-	for _, target := range []string{"/api/system", "/api/apps", "/api/apps/blog", "/api/apps/blog/deployments", "/api/deployments/1", "/api/apps/blog/env/requirements", "/api/apps/blog/containers"} {
+	for _, target := range []string{"/api/system", "/api/apps", "/api/apps/blog", "/api/apps/blog/memory", "/api/apps/blog/deployments", "/api/deployments/1", "/api/apps/blog/env/requirements", "/api/apps/blog/activity", "/api/apps/blog/domains", "/api/apps/blog/tasks", "/api/apps/blog/task-runs", "/api/apps/blog/containers"} {
 		if rec := f.withToken(http.MethodGet, target, token, nil); rec.Code != http.StatusOK {
 			t.Errorf("GET %s with a token: %d %s", target, rec.Code, rec.Body)
 		}
@@ -259,7 +268,7 @@ func TestAPITokenRoutesAreRegistered(t *testing.T) {
 			t.Errorf("token route %q is not a GET pattern", pattern)
 			continue
 		}
-		path = strings.NewReplacer("{slug}", "blog", "{id}", "1").Replace(path)
+		path = strings.NewReplacer("{slug}", "blog", "{id}", "1", "{owner}", "octo", "{repo}", "blog").Replace(path)
 		if _, got := mux.Handler(localRequest(http.MethodGet, path, nil)); got != pattern {
 			t.Errorf("GET %s is routed to %q, not the token route %q", path, got, pattern)
 		}
