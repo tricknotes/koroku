@@ -122,6 +122,7 @@ curl -fsS -H "Authorization: Bearer $KOROKU_TOKEN" "$KOROKU_URL/api/apps"
 | --- | --- |
 | `/api/apps`、`/api/apps/{slug}` | アプリ |
 | `/api/apps/{slug}/services` | サービスの状態 |
+| `/api/apps/{slug}/memory` | メモリ使用量の推移と上限の目安 |
 | `/api/apps/{slug}/deployments`、`/api/deployments/{id}` | デプロイ |
 | `/api/deployments/{id}/logs` | デプロイログ（SSE、`?format=text` で全文） |
 | `/api/apps/{slug}/logs/history`、`/api/apps/{slug}/logs` | 実行ログ（過去分の検索と、ライブの SSE） |

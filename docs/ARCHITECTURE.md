@@ -2150,7 +2150,7 @@ Heroku の Review Apps に当たるもの。staging アプリ（8.2）を親に�
 - 項目は名前（用途のメモ。例: 「ノート PC の Claude Code」）、発行日時、有効期限（7・30・90 日から選ぶ。最長 90 日、無期限はない）、最終利用日時と IP。一覧には期限内のものだけを出す。有効なトークンはユーザーごとに同時に 20 個まで。
 - 値は `koroku_ro_` に乱数 32 バイトの base64url（43 文字）を続けたもの。接頭辞はシークレットスキャナー（GitHub の push protection など）が正規表現 `koroku_ro_[A-Za-z0-9_-]{43}` で見つけられるようにするため。値は発行時の応答で 1 回だけ返し、DB にはセッションと同じく SHA-256 のハッシュだけを置く（`api_tokens` テーブル）。失効は行を消す。期限切れの行は発行のときに消す。
 - 使えるのはトークンの許可リストにある `GET` だけで、それ以外のパスやメソッドは、トークンが有効でも `403 token_not_allowed`。許可リストはパスのパターンで持ち、ハンドラーごとの判断に任せない（新しい API を足したとき、明示的に足さない限りトークンでは使えない）。
-  - `GET /api/apps`、`GET /api/apps/{slug}`、`GET /api/apps/{slug}/services`
+  - `GET /api/apps`、`GET /api/apps/{slug}`、`GET /api/apps/{slug}/services`、`GET /api/apps/{slug}/memory`（メモリの履歴。9.5）
   - `GET /api/apps/{slug}/deployments`、`GET /api/deployments/{id}`、`GET /api/deployments/{id}/logs`（SSE と `?format=text`）
   - `GET /api/apps/{slug}/logs/history`、`GET /api/apps/{slug}/logs`（ライブの SSE）
   - `GET /api/apps/{slug}/env/requirements`

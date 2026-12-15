@@ -47,6 +47,7 @@ var tokenRoutes = map[string]bool{
 	"GET /api/apps":                         true,
 	"GET /api/apps/{slug}":                  true,
 	"GET /api/apps/{slug}/services":         true,
+	"GET /api/apps/{slug}/memory":           true,
 	"GET /api/apps/{slug}/deployments":      true,
 	"GET /api/deployments/{id}":             true,
 	"GET /api/deployments/{id}/logs":        true,
