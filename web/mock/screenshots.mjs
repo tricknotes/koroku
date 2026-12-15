@@ -2643,7 +2643,7 @@ SHOTS.push(
         url.dispatchEvent(new Event('change', { bubbles: true }));
       }, 300);
     })()`,
-    then: '[data-test-compose-path]',
+    then: '[data-test-field-group="compose_path"]',
     fullPage: true,
   },
   {
@@ -2659,7 +2659,7 @@ SHOTS.push(
         url.dispatchEvent(new Event('change', { bubbles: true }));
       }, 300);
     })()`,
-    then: '[data-test-compose-path]',
+    then: '[data-test-field-group="compose_path"]',
     ...PHONE,
     themes: ['light'],
   },
@@ -2810,29 +2810,6 @@ SHOTS.push(
     then: '[data-test-env-presets-none]',
     fullPage: true,
     themes: ['light'],
-  },
-  // Without a recent login the form waits behind a request to log in
-  // first (ARCHITECTURE 9.8); skipping it shows what saving variables needs.
-  {
-    name: 'new-app-login',
-    path: '/apps/new?scenario=stale-login',
-    wait: '[data-test-new-app-login]',
-  },
-  {
-    name: 'new-app-login-phone',
-    path: '/apps/new?scenario=stale-login',
-    wait: '[data-test-new-app-login]',
-    ...PHONE,
-    fullPage: false,
-  },
-  {
-    name: 'new-app-env-reauth',
-    path: '/apps/new?scenario=stale-login',
-    wait: '[data-test-new-app-login]',
-    click: '[data-test-new-app-login-skip]',
-    script: `setTimeout(() => ${CHOOSE_REPOSITORY}, 500)`,
-    then: '[data-test-env-presets-reauth]',
-    fullPage: true,
   },
   {
     name: 'new-app-env-phone',
@@ -3379,6 +3356,7 @@ SHOTS.push(
 // the public service.
 const BLUE_GREEN = '[data-test-blue-green-group]';
 const BG = '/apps/blog/deploy?scenario=blue-green';
+const BG_SETTINGS = '/apps/blog/settings/deploy?scenario=blue-green';
 const BG_DEPLOYING = 'scenario=blue-green-deploying';
 const bgRow = (n) => `${DEPLOYMENT}:nth-child(${n}) [data-test-show-log]`;
 // Brings the opened detail of row n to the top once its log is in.
@@ -3391,13 +3369,13 @@ const TURN_ON_BLUE_GREEN = `(() => {
 SHOTS.push(
   {
     name: 'bluegreen-settings',
-    path: BG,
+    path: BG_SETTINGS,
     wait: '[data-test-blue-green-live]',
     script: scrollTo(BLUE_GREEN),
   },
   {
     name: 'bluegreen-settings-phone',
-    path: BG,
+    path: BG_SETTINGS,
     wait: '[data-test-blue-green-live]',
     script: scrollTo(BLUE_GREEN),
     ...PHONE,
@@ -3449,7 +3427,7 @@ SHOTS.push(
   },
   {
     name: 'bluegreen-drain-invalid',
-    path: BG,
+    path: BG_SETTINGS,
     wait: '[data-test-field="blue_green_drain_seconds"]',
     script: `(() => {
       const field = document.querySelector('[data-test-field="blue_green_drain_seconds"]');
