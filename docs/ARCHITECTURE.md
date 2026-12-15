@@ -734,8 +734,8 @@ services:
 | --- | --- | --- |
 | `start` | 新色の起動 | 稼働中の env ファイルを新しいリリースの値に書き換え（7 章と同じ位置）、`docker compose up -d --no-deps --wait --wait-timeout 300 <ワンショットのサービス...> <まだコンテナのないサービス...> <新色>`。旧色とほかのサービスには触れない |
 | `check` | 新色の確認 | 7 章の手順 8 と同じ HTTP の確認を、新色のポート（`http://127.0.0.1:<新色のポート><ヘルスチェックパス>`）に対して行う |
-| `switch` | 切り替え | DB の `web_color` を新色に書き、Caddy の設定を投入する。以後のリクエストは新色に届く |
-| `services` | ほかのサービスの作り直し | `docker compose up -d --no-deps --wait --wait-timeout 300 <公開サービスとワンショット以外のサービス...>`。設定かイメージが変わったサービス（7 章と同じ規則。ビルドするワーカーは毎回、DB はアプリの環境変数を変えたときだけ）を作り直す |
+| `switch` | 新色への切り替え | DB の `web_color` を新色に書き、Caddy の設定を投入する。以後のリクエストは新色に届く |
+| `services` | 公開サービス以外の更新 | `docker compose up -d --no-deps --wait --wait-timeout 300 <公開サービスとワンショット以外のサービス...>`。設定かイメージが変わったサービス（7 章と同じ規則。ビルドするワーカーは毎回、DB はアプリの環境変数を変えたときだけ）を作り直す |
 | `drain` | 旧色の片付け | 切り替えのあとの待ち時間（アプリの設定 `blue_green_drain_seconds`。既定 10 秒）だけ待ってから、旧色を `docker compose stop` し（猶予は旧色のコンテナの `stop_grace_period`）、`docker compose rm --force` で消す。最後に `--remove-orphans` 相当の片付け（Compose ファイルから消えたサービスのコンテナを消す。新しいリリースのファイルで `up -d --no-deps --remove-orphans --wait <新色>` を行う。新色は変わっていないので作り直されない）を行う |
 | `done` | 完了 | 7 章の手順 9 と同じ |
 

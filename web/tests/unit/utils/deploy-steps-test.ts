@@ -470,8 +470,8 @@ module('Unit | Utility | deploy-steps', function () {
     ];
 
     test('the new steps have Japanese names', function (assert) {
-      assert.strictEqual(stepLabel('switch'), '切り替え');
-      assert.strictEqual(stepLabel('services'), 'ほかのサービスの作り直し');
+      assert.strictEqual(stepLabel('switch'), '新色への切り替え');
+      assert.strictEqual(stepLabel('services'), '公開サービス以外の更新');
       assert.strictEqual(stepLabel('drain'), '旧色の停止');
     });
 

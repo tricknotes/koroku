@@ -105,7 +105,7 @@ const ROLLBACK_NOTICES: Record<
   'switched-back': (outcome) => ({
     tone: 'info',
     title: '旧版に自動で戻しました',
-    text: `リクエストを旧版の色へ切り替え直し、ほかのサービスを${target(outcome)}に戻しました。旧版が応答し続けています。`,
+    text: `リクエストを旧版の色へ切り替え直し、公開サービス以外を${target(outcome)}に戻しました。旧版が応答し続けています。`,
   }),
 };
 

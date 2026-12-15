@@ -1126,7 +1126,7 @@ export default class AppDeployTemplate extends Component<Signature> {
           をデプロイします。</p>
         {{#if this.app.blue_green}}
           <p data-test-deploy-dialog-blue-green>
-            公開サービスは無停止で入れ替えます（新しい版の確認が通ってから切り替えます）。ほかのサービスは作り直します。確認に失敗した場合は、新しい版を削除し、旧版が応答し続けます。
+            公開サービスは無停止で入れ替えます（新しい版の確認が通ってから切り替えます）。それ以外のサービスは、設定かイメージが変わったものだけ作り直します。確認に失敗した場合は、新しい版を削除し、旧版が応答し続けます。
           </p>
         {{else}}
           <p
