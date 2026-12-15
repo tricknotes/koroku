@@ -160,10 +160,16 @@ function sha(seed) {
   return out;
 }
 
+// A scenario's seeded deployments are numbered from 100 whichever scenarios
+// the server built before it, so screenshots can link to one by ID.
+// Deployments started from the console take IDs from a range no seeded one
+// reaches, so they never collide with another scenario's numbering.
 let nextDeploymentId = 100;
+let nextStartedId = 10000;
+let building = 0;
 
 function deployment(slug, message, finishedAgo, overrides = {}) {
-  const id = nextDeploymentId++;
+  const id = building > 0 ? nextDeploymentId++ : nextStartedId++;
   const duration = 50 * 1000 + (id % 7) * 9000;
   return {
     id,
@@ -1137,6 +1143,16 @@ function warningApps() {
 
 /** Builds the mutable state of a scenario; unknown names mean `healthy`. */
 export function buildScenario(name) {
+  if (building === 0) nextDeploymentId = 100;
+  building++;
+  try {
+    return seedScenario(name);
+  } finally {
+    building--;
+  }
+}
+
+function seedScenario(name) {
   switch (name) {
     case 'warnings':
       return scenario(warningApps(), {
