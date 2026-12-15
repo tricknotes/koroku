@@ -49,6 +49,50 @@ func TestMemoryReservationSettings(t *testing.T) {
 	}
 }
 
+// TestLowerLimitLowersReservations: saving a limit below a saved
+// reservation lowers the reservation to it instead of refusing the limit
+// (ARCHITECTURE 6.2).
+func TestLowerLimitLowersReservations(t *testing.T) {
+	h := newTestServer(t, nil).Handler()
+	createApp(t, h, "shop")
+	mustPatch := func(body string) appJSON {
+		t.Helper()
+		rec := request(t, h, http.MethodPatch, "/api/apps/shop", body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH %s: status = %d, body = %s", body, rec.Code, rec.Body)
+		}
+		return decode[appJSON](t, rec)
+	}
+	mustPatch(`{"memory_reservation": "300m", "service_memory_limits": {"web": "320m"}, "service_memory_reservations": {"db": "200m", "web": "200m", "worker": "0"}}`)
+
+	got := mustPatch(`{"service_memory_limits": {"web": "320m", "db": "192m"}}`)
+	if got.ServiceMemoryLimits["db"] != "192m" {
+		t.Errorf("limits = %v", got.ServiceMemoryLimits)
+	}
+	want := map[string]string{"db": "192m", "web": "200m", "worker": "0"}
+	for name, value := range want {
+		if got.ServiceReservations[name] != value {
+			t.Errorf("reservations = %v, want %v", got.ServiceReservations, want)
+			break
+		}
+	}
+	// The app-wide reservation is checked against the app-wide limit.
+	if got.MemoryReservation != "300m" {
+		t.Errorf("memory_reservation = %q", got.MemoryReservation)
+	}
+	got = mustPatch(`{"memory_limit": "256m"}`)
+	if got.MemoryReservation != "256m" || got.ServiceReservations["db"] != "192m" || got.ServiceReservations["web"] != "200m" {
+		t.Errorf("app = %+v", got)
+	}
+
+	// Reservations sent with the limit are still checked as they are.
+	rec := request(t, h, http.MethodPatch, "/api/apps/shop",
+		`{"service_memory_limits": {"db": "128m"}, "service_memory_reservations": {"db": "192m"}}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+}
+
 // TestSystemMemoryReservation: the system screen totals what the running
 // releases reserve against the host's memory (ARCHITECTURE 6.2).
 func TestSystemMemoryReservation(t *testing.T) {

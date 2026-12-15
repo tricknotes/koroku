@@ -1236,6 +1236,12 @@ export function buildScenario(name) {
       };
       return state;
     }
+    case 'reservations-above-suggestion': {
+      // worker reserves more than the limit its history suggests.
+      const state = scenario(healthyApps());
+      state.apps.get('blog').service_memory_reservations = { worker: '256m' };
+      return state;
+    }
     case 'reservations-unrecorded': {
       const state = scenario(healthyApps());
       const blog = state.apps.get('blog');

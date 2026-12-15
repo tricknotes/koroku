@@ -25,6 +25,7 @@ import {
   formatHours,
   shareOfLimit,
 } from 'koroku-console/utils/memory-history';
+import { loweredReservations } from 'koroku-console/utils/memory-settings';
 import {
   MARKER_LIMIT,
   deployMarkers,
@@ -156,6 +157,14 @@ export default class MemoryHistory extends Component<Signature> {
       this.args.app.service_memory_limits?.[service.name] === limit
     );
   };
+
+  /** The saved reservations that the confirmed limit lowers with it. */
+  get loweredReservations(): string {
+    const service = this.confirming;
+    const limit = service?.suggestion.limit;
+    if (!service || !limit) return '';
+    return loweredReservations(this.args.app, service.name, limit).join('、');
+  }
 
   confirm = (service: MemoryServiceHistory) => {
     this.error = null;
@@ -412,7 +421,13 @@ export default class MemoryHistory extends Component<Signature> {
           <p>
             設定のサービス別のメモリ上限に保存します。動いているコンテナはそのままで、次のデプロイから反映されます。
           </p>
-          <ErrorMessage @error={{this.error}} />
+          {{#if this.loweredReservations}}
+            <p data-test-memory-lowered-reservations>
+              予約（{{this.loweredReservations}}）は上限を超えるので、{{this.confirming.suggestion.limit}}
+              に下げて一緒に保存します。
+            </p>
+          {{/if}}
+          <ErrorMessage @error={{this.error}} @showDetails={{true}} />
         </ConfirmDialog>
       {{/if}}
     </section>

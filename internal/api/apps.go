@@ -304,21 +304,53 @@ type appInput struct {
 	ReviewAppsAllowed *bool `json:"review_apps_allowed"`
 }
 
+// memoryLimitOf is the limit known when saving that a service's
+// reservation must not exceed: the per-service limit, else the app-wide
+// one, else the configured default. "" stands for the app-wide reservation.
+func memoryLimitOf(app store.App, service, defaultLimit string) string {
+	if v := app.ServiceMemoryLimits[service]; v != "" && service != "" {
+		return v
+	}
+	if app.MemoryLimit != "" {
+		return app.MemoryLimit
+	}
+	return defaultLimit
+}
+
+// lowerReservations cuts the saved reservations that the request's new
+// limits leave above their limit down to it (ARCHITECTURE 6.2), so that a
+// lower limit can be saved without first lowering the reservation. The
+// reservations the request sends itself are left to validateReservations.
+func lowerReservations(app *store.App, in appInput, defaultLimit string) {
+	lower := func(value, service string) string {
+		bytes, ok := compose.ParseMemory(value)
+		if !ok || value == "0" {
+			return value
+		}
+		limitText := memoryLimitOf(*app, service, defaultLimit)
+		if limit, ok := compose.ParseMemory(limitText); ok && bytes > limit {
+			return limitText
+		}
+		return value
+	}
+	if in.MemoryReservation == nil && app.MemoryReservation != "" {
+		app.MemoryReservation = lower(app.MemoryReservation, "")
+	}
+	if in.ServiceReservations == nil && len(app.ServiceMemoryReservations) > 0 {
+		next := make(map[string]string, len(app.ServiceMemoryReservations))
+		for name, value := range app.ServiceMemoryReservations {
+			next[name] = lower(value, name)
+		}
+		app.ServiceMemoryReservations = next
+	}
+}
+
 // validateReservations checks the memory reservations (ARCHITECTURE 6.2)
 // against Docker's minimum and against the limit known when saving: the
 // per-service limit, else the app-wide one, else the configured default.
 // A repository's own lower limit is only known at deploy time, where the
 // override cuts the reservation down to it.
 func validateReservations(app store.App, defaultLimit string, errs fieldErrors) {
-	limitOf := func(service string) string {
-		if v := app.ServiceMemoryLimits[service]; v != "" {
-			return v
-		}
-		if app.MemoryLimit != "" {
-			return app.MemoryLimit
-		}
-		return defaultLimit
-	}
 	check := func(field, what, value, service string) {
 		if value == "" || value == "0" {
 			return
@@ -332,7 +364,7 @@ func validateReservations(app store.App, defaultLimit string, errs fieldErrors) 
 			errs.add(field, what+" must be at least 6m, or 0 to reserve nothing")
 			return
 		}
-		limitText := limitOf(service)
+		limitText := memoryLimitOf(app, service, defaultLimit)
 		if limit, ok := compose.ParseMemory(limitText); ok && bytes > limit {
 			errs.add(field, fmt.Sprintf("%s must not exceed the memory limit (%s)", what, limitText))
 		}
@@ -881,6 +913,9 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 	}
 	before := app
 	errs := in.apply(&app, s.cfg.Deploy.AllowFileRepos)
+	if in.MemoryLimit != nil || in.ServiceMemoryLimits != nil {
+		lowerReservations(&app, in, s.cfg.Deploy.DefaultMemoryLimit)
+	}
 	validateReservations(app, s.cfg.Deploy.DefaultMemoryLimit, errs)
 	if in.ReviewAppsAllowed != nil {
 		app.ReviewAppsAllowed = *in.ReviewAppsAllowed

@@ -1,6 +1,7 @@
 // The memory limits and reservations of an app, app-wide and per service,
 // as the resources tab edits them one value at a time (ARCHITECTURE 9.5).
 
+import { settingBytes } from './memory-history';
 import { isValidMemoryLimit, isValidReservation } from './settings-form';
 import type { App, AppPatch } from './types';
 
@@ -105,6 +106,36 @@ export function memoryPatch(
   if (value === null) delete next[target.service];
   else next[target.service] = value;
   return { [field]: next };
+}
+
+/**
+ * The saved reservations that saving a limit lowers to it, as `postgres
+ * 200m` or `全サービス共通 300m`: the server cuts those above the new limit
+ * down to it (ARCHITECTURE 6.2). Empty when the new limit is not known here
+ * (back to the configured default) or nothing is above it.
+ */
+export function loweredReservations(
+  app: App,
+  service: string | null,
+  limit: string,
+): string[] {
+  const limitBytes = settingBytes(limit);
+  if (limitBytes === null) return [];
+  const above = (value: string | undefined): boolean => {
+    if (!value || value === '0') return false;
+    const bytes = settingBytes(value);
+    return bytes !== null && bytes > limitBytes;
+  };
+  const lowered: string[] = [];
+  if (service === null && above(app.memory_reservation)) {
+    lowered.push(`全サービス共通 ${app.memory_reservation}`);
+  }
+  const ownLimits = app.service_memory_limits ?? {};
+  for (const { service: name, value } of serviceValues(app, 'reservation')) {
+    const governed = service === null ? !ownLimits[name] : name === service;
+    if (governed && above(value)) lowered.push(`${name} ${value}`);
+  }
+  return lowered;
 }
 
 /** `web 1g、worker 256m`: per-service values in one line. */
