@@ -531,3 +531,33 @@ func TestGateLetsMembersOfTheAppIn(t *testing.T) {
 		t.Error("the gate cookie still works after the role was taken away")
 	}
 }
+
+func TestGateChecksStayOutOfTheRequestLog(t *testing.T) {
+	f := newGateFixture(t)
+	logged := logTo(f.srv)
+	cookie := f.enter(stagingHost, "/")
+	logged.Reset()
+
+	// One question for every request to the app: let through, sent to the
+	// login, refused.
+	if rec := f.check(stagingHost, http.MethodGet, "/", cookie); rec.Code != http.StatusNoContent {
+		t.Fatalf("with the cookie: %d", rec.Code)
+	}
+	if rec := f.check(stagingHost, http.MethodGet, "/", nil); rec.Code != http.StatusFound {
+		t.Fatalf("without the cookie: %d", rec.Code)
+	}
+	if rec := f.check(stagingHost, http.MethodPost, "/orders", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("a POST without the cookie: %d", rec.Code)
+	}
+	if got := logged.String(); strings.Contains(got, "http request") {
+		t.Errorf("gate checks of an app were logged:\n%s", got)
+	}
+
+	// A host that is no app of this platform is not app traffic.
+	if rec := f.check("unknown.example", http.MethodGet, "/", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("unknown host: %d", rec.Code)
+	}
+	if got := logged.String(); !strings.Contains(got, "status=403") {
+		t.Errorf("the check for an unknown host was not logged:\n%s", got)
+	}
+}

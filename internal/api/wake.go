@@ -117,6 +117,9 @@ func (s *Server) handleWake(w http.ResponseWriter, r *http.Request, app store.Ap
 // would: the same Host and X-Forwarded-* headers, responses not buffered,
 // upgrades (WebSocket) passed through.
 func (s *Server) proxyToApp(w http.ResponseWriter, r *http.Request, app store.App) {
+	if info := requestInfoFrom(r); info != nil {
+		info.appTraffic = true
+	}
 	if s.forwards != nil {
 		defer s.forwards.Begin(app.Slug)()
 	}

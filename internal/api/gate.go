@@ -139,6 +139,9 @@ func (s *Server) handleGateCheck(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
+	if info := requestInfoFrom(r); info != nil {
+		info.appTraffic = true
+	}
 	// The database is the truth: an app whose protection was just turned
 	// off passes even before Caddy's configuration catches up.
 	if !app.AccessProtection || s.auth.InsecureNoAuth || s.gateGranted(r, host, app) {
