@@ -174,3 +174,128 @@ func TestNilCacheLoadsEveryTime(t *testing.T) {
 		t.Fatalf("loads = %d, want 2", calls.Load())
 	}
 }
+
+// settle waits for the load of key that no caller waits for.
+func settle[K comparable, V any](c *Cache[K, V], key K) {
+	c.mu.Lock()
+	f := c.flights[key]
+	c.mu.Unlock()
+	if f != nil {
+		<-f.done
+	}
+}
+
+func TestAStaleValueIsServedWhileOneLoadReplacesIt(t *testing.T) {
+	clk := clock.NewFake(time.Unix(0, 0))
+	c := New[string, string](5*time.Second, clk).ServeStale(15 * time.Second)
+	var calls atomic.Int32
+	ctx := context.Background()
+	if _, err := c.Get(ctx, "a", counting(&calls, "one", nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	clk.Advance(6 * time.Second)
+	started, release := make(chan struct{}), make(chan struct{})
+	slow := func(context.Context) (string, error) {
+		calls.Add(1)
+		started <- struct{}{}
+		<-release
+		return "two", nil
+	}
+	for i := range 3 {
+		// Nobody waits for the slow load.
+		got, err := c.Get(ctx, "a", slow)
+		if err != nil || got != "one" {
+			t.Fatalf("while the value is replaced: Get = %q, %v", got, err)
+		}
+		if i == 0 {
+			<-started
+		}
+	}
+	select {
+	case <-started:
+		t.Fatal("a second load was started while the first ran")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	settle(c, "a")
+	if calls.Load() != 2 {
+		t.Fatalf("loads = %d, want the first and one replacement", calls.Load())
+	}
+	got, _ := c.Get(ctx, "a", counting(&calls, "three", nil))
+	if got != "two" || calls.Load() != 2 {
+		t.Fatalf("after the replacement: Get = %q, loads = %d", got, calls.Load())
+	}
+}
+
+func TestAValueTooOldToServeIsLoadedAnew(t *testing.T) {
+	clk := clock.NewFake(time.Unix(0, 0))
+	c := New[string, string](5*time.Second, clk).ServeStale(15 * time.Second)
+	var calls atomic.Int32
+	ctx := context.Background()
+	if _, err := c.Get(ctx, "a", counting(&calls, "one", nil)); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(20 * time.Second)
+	got, err := c.Get(ctx, "a", counting(&calls, "two", nil))
+	if err != nil || got != "two" {
+		t.Fatalf("Get = %q, %v, want the caller to wait for a new value", got, err)
+	}
+}
+
+func TestAReplacementOutlivesTheCallerThatStartedIt(t *testing.T) {
+	clk := clock.NewFake(time.Unix(0, 0))
+	c := New[string, string](5*time.Second, clk).ServeStale(15 * time.Second)
+	var calls atomic.Int32
+	if _, err := c.Get(context.Background(), "a", counting(&calls, "one", nil)); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(6 * time.Second)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	left := make(chan struct{})
+	if _, err := c.Get(ctx, "a", func(ctx context.Context) (string, error) {
+		<-left
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return "two", nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cancel() // the request that started the load is over
+	close(left)
+	settle(c, "a")
+	if got, _ := c.Get(context.Background(), "a", counting(&calls, "three", nil)); got != "two" {
+		t.Fatalf("Get = %q: the load ended with its caller", got)
+	}
+}
+
+func TestAFailedReplacementLeavesTheStaleValue(t *testing.T) {
+	clk := clock.NewFake(time.Unix(0, 0))
+	c := New[string, string](5*time.Second, clk).ServeStale(15 * time.Second)
+	var calls atomic.Int32
+	ctx := context.Background()
+	if _, err := c.Get(ctx, "a", counting(&calls, "one", nil)); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(6 * time.Second)
+	for _, load := range []func(context.Context) (string, error){
+		counting(&calls, "", errors.New("boom")),
+		func(context.Context) (string, error) { panic("boom") },
+	} {
+		got, err := c.Get(ctx, "a", load)
+		if err != nil || got != "one" {
+			t.Fatalf("Get = %q, %v", got, err)
+		}
+		settle(c, "a")
+	}
+	// The next caller starts another replacement.
+	if _, err := c.Get(ctx, "a", counting(&calls, "two", nil)); err != nil {
+		t.Fatal(err)
+	}
+	settle(c, "a")
+	if got, _ := c.Get(ctx, "a", counting(&calls, "three", nil)); got != "two" {
+		t.Fatalf("Get = %q, want the value of the replacement that worked", got)
+	}
+}

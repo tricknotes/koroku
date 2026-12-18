@@ -246,7 +246,7 @@ func New(opts Options) *Engine {
 
 		finishTimeout: 30 * time.Second,
 
-		usages: memo.New[string, map[string]usage](usageTTL, opts.Clock),
+		usages: memo.New[string, map[string]usage](usageTTL, opts.Clock).ServeStale(usageStale),
 	}
 }
 
