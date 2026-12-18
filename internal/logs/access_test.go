@@ -144,6 +144,57 @@ func TestAccessTailFollowsRotationAndTruncation(t *testing.T) {
 		[]string{"/a", "/b", "/before-rotation", "/c", "/d", "/e", "/e2", "/f"})
 }
 
+// The log of a deleted app is emptied while the proxy may still have it
+// open. A proxy that keeps its position writes on behind a hole.
+func TestAccessTailReadsPastTheHoleOfAnEmptiedLog(t *testing.T) {
+	f := newFixture(t, nil)
+	path := filepath.Join(t.TempDir(), "blog.log")
+	proxy, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	write := func(entries ...string) {
+		t.Helper()
+		if _, err := proxy.WriteString(strings.Join(entries, "\n") + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// More than the tail reads at once and more than a line may hold, so
+	// that the hole spans reads and would count as an overlong line.
+	var old []string
+	for i := 0; i < 1000; i++ {
+		old = append(old, accessEntry(1795000000+float64(i), fmt.Sprintf("/old-%d", i)))
+	}
+	write(old...)
+	a := newAccessTail(f, path)
+	mustPoll(t, a)
+	if info, _ := os.Stat(path); info.Size() < int64(2*len(a.chunk)) || info.Size() < int64(2*f.c.maxLine) {
+		t.Fatalf("the log is too short for this test: %d bytes", info.Size())
+	}
+
+	if err := os.Truncate(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	mustPoll(t, a)
+	write(accessEntry(1795001000, "/behind-the-hole"), accessEntry(1795001001, "/next"))
+	mustPoll(t, a)
+	got := uris(serviceContent(t, f.dir, "blog", AccessService))
+	wantStrings(t, "a tail that saw the log emptied", got[len(old):], []string{"/behind-the-hole", "/next"})
+
+	// A tail that starts on the log, as the one of an app created again
+	// under the slug does.
+	fresh := newFixture(t, nil)
+	b := newAccessTail(fresh, path)
+	b.all = true
+	mustPoll(t, b)
+	stored := serviceContent(t, fresh.dir, "blog", AccessService)
+	wantStrings(t, "a tail that starts on the log", uris(stored), []string{"/behind-the-hole", "/next"})
+	if strings.ContainsRune(strings.Join(stored, ""), 0) {
+		t.Error("the hole was stored")
+	}
+}
+
 func TestAccessTailResumesWithoutDuplicates(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(t.TempDir(), "blog.log")

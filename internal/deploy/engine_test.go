@@ -73,9 +73,21 @@ type fakeRouter struct {
 	mu    sync.Mutex
 	calls int
 	err   error
+	// discardErr is what DiscardAccessLog answers.
+	discardErr error
 	// onSync, when set, runs on every call (to look at the database the
 	// real router would build the configuration from).
 	onSync func()
+	// discarded lists the slugs whose access log was discarded, each with
+	// the number of syncs before it.
+	discarded []string
+}
+
+func (r *fakeRouter) DiscardAccessLog(slug string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.discarded = append(r.discarded, fmt.Sprintf("%s after %d syncs", slug, r.calls))
+	return r.discardErr
 }
 
 func (r *fakeRouter) Sync(context.Context) error {

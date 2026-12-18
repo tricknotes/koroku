@@ -35,6 +35,9 @@ import (
 // no-op when nothing changed, so ordinary redeploys do not reload the proxy.
 type Router interface {
 	Sync(ctx context.Context) error
+	// DiscardAccessLog frees the disk that the proxy's access log of a
+	// deleted app holds.
+	DiscardAccessLog(slug string) error
 }
 
 // PreDeployBackup backs an app up before its containers are replaced. It is

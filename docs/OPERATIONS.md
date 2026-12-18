@@ -352,7 +352,7 @@ staging アプリの pull request ごとのレビューアプリ（ARCHITECTURE 
 
 ### 10.5 削除したアプリが残すもの
 
-アプリの削除（管理 UI の設定タブの危険な操作のページ）が消すのは、コンテナ、選べば volume、イメージ、`koroku.db` の行、`/var/lib/koroku/apps/<slug>`。ログとバックアップは残る（ARCHITECTURE 10 章の「起動制御と削除」）。
+アプリの削除（管理 UI の設定タブの危険な操作のページ）が消すのは、コンテナ、選べば volume、イメージ、`koroku.db` の行、`/var/lib/koroku/apps/<slug>`。ログとバックアップは残る（ARCHITECTURE 10 章の「起動制御と削除」）。Caddy が書いたアクセスログのファイル（`/var/log/caddy/apps/<slug>.log` と、ローテートした `<slug>-<時刻>-size.log.gz`）も片付ける。中身は下の表のアクセスログに取り込んである。`<slug>.log` は消さずに空にするので、空のファイルが残る（Caddy 2.11.9 までは、このファイルを開いたままにするため。ARCHITECTURE 8 章）。
 
 | 残るもの | 場所 | 消えるとき |
 | --- | --- | --- |
