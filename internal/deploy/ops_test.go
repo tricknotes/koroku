@@ -286,7 +286,25 @@ func TestDelete(t *testing.T) {
 			if h.router.calls != 1 {
 				t.Errorf("router calls = %d", h.router.calls)
 			}
+			// The proxy's access log goes once the proxy has stopped
+			// writing to it.
+			if want := []string{"blog after 1 syncs"}; !slices.Equal(h.router.discarded, want) {
+				t.Errorf("discarded access logs = %v, want %v", h.router.discarded, want)
+			}
 		})
+	}
+}
+
+// What is left of the proxy's access log is no reason to keep the app, or
+// to report a delete that cannot be repeated as failed.
+func TestDeleteSucceedsWhenTheAccessLogStays(t *testing.T) {
+	h, app := deployedApp(t)
+	h.router.discardErr = errors.New("permission denied")
+	if err := h.engine.Delete(context.Background(), app, false); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := h.store.GetApp(context.Background(), "blog"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("the app row still exists: %v", err)
 	}
 }
 
@@ -320,6 +338,9 @@ func TestDeleteKeepsAppWhenDockerFails(t *testing.T) {
 	}
 	if _, err := h.store.GetApp(context.Background(), "blog"); err != nil {
 		t.Errorf("the app must survive a failed delete: %v", err)
+	}
+	if len(h.router.discarded) != 0 {
+		t.Errorf("the access log of an app that stays was discarded: %v", h.router.discarded)
 	}
 }
 

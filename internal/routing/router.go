@@ -134,6 +134,13 @@ func DefaultHostname(slug, baseDomain string) string { return slug + "." + baseD
 // this process. Ordinary redeploys therefore do not reload the proxy.
 func (r *Router) Sync(ctx context.Context) error { return r.sync(ctx, false) }
 
+// DiscardAccessLog frees the disk that the access log of a deleted app
+// holds. The caller syncs first, so that the proxy writes no further
+// requests to the app into it.
+func (r *Router) DiscardAccessLog(slug string) error {
+	return caddy.DiscardAccessLog(r.Settings.AccessLogDir, slug)
+}
+
 // ForceSync loads the configuration even when it looks unchanged. It runs at
 // startup, when what Caddy currently holds is unknown.
 func (r *Router) ForceSync(ctx context.Context) error { return r.sync(ctx, true) }

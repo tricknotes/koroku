@@ -140,7 +140,7 @@ func (a *accessTail) drain() error {
 		n, err := a.file.Read(a.chunk)
 		if n > 0 {
 			a.offset += int64(n)
-			_, _ = a.sp.Write(a.chunk[:n])
+			_, _ = a.sp.Write(withoutHoles(a.chunk[:n]))
 			if werr := a.commit(); werr != nil {
 				return werr
 			}
@@ -152,6 +152,27 @@ func (a *accessTail) drain() error {
 			return fmt.Errorf("read access log: %w", err)
 		}
 	}
+}
+
+// withoutHoles drops the NUL bytes of p, in place.
+//
+// The log of a deleted app is emptied, not removed, and the proxy may still
+// have it open. A proxy that keeps its own position in the file (Caddy does
+// once it has rotated the file) writes the next entry where it left off:
+// what lies before is a hole, which reads as NUL bytes. An entry is JSON
+// and has none of its own.
+func withoutHoles(p []byte) []byte {
+	i := bytes.IndexByte(p, 0)
+	if i < 0 {
+		return p
+	}
+	out := p[:i]
+	for _, b := range p[i+1:] {
+		if b != 0 {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 func (a *accessTail) line(raw []byte, truncated bool) {

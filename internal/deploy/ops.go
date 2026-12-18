@@ -320,6 +320,13 @@ func (e *Engine) Delete(ctx context.Context, app store.App, removeVolumes bool) 
 		e.opts.Logger.Warn("removing the app directory failed", "app", app.Slug, "error", err)
 	}
 	e.syncRoutes(ctx, "app deleted")
+	// After the sync: until then the proxy writes requests to the app's
+	// hostnames into the log.
+	if e.opts.Router != nil {
+		if err := e.opts.Router.DiscardAccessLog(app.Slug); err != nil {
+			e.opts.Logger.Warn("discarding the app's access log failed", "app", app.Slug, "error", err)
+		}
+	}
 	return nil
 }
 
