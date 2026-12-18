@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,9 +20,11 @@ import (
 )
 
 type fakeLogs struct {
-	mu        sync.Mutex
-	tail      []LogLine
-	subs      map[string][]chan LogLine
+	mu   sync.Mutex
+	tail []LogLine
+	subs map[string][]chan LogLine
+	// buffer is how many lines a subscription holds before publish blocks.
+	buffer    int
 	canceled  int
 	lastQuery LogQuery
 	lastSlug  string
@@ -37,7 +40,7 @@ func (f *fakeLogs) Subscribe(slug string) (<-chan LogLine, func()) {
 	if f.subs == nil {
 		f.subs = map[string][]chan LogLine{}
 	}
-	ch := make(chan LogLine, 16)
+	ch := make(chan LogLine, max(f.buffer, 16))
 	f.subs[slug] = append(f.subs[slug], ch)
 	return ch, func() {
 		f.mu.Lock()
@@ -52,6 +55,13 @@ func (f *fakeLogs) publish(slug string, line LogLine) {
 	for _, ch := range f.subs[slug] {
 		ch <- line
 	}
+}
+
+// subscription returns the channel of the first subscriber of slug.
+func (f *fakeLogs) subscription(slug string) chan LogLine {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.subs[slug][0]
 }
 
 func (f *fakeLogs) subscribers(slug string) int {
@@ -495,5 +505,99 @@ func TestSnapshotsRestoreAndDownload(t *testing.T) {
 	}
 	if rec := request(t, h, http.MethodGet, "/api/apps/blog/backups/not-an-id/download", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("malformed id: %d", rec.Code)
+	}
+}
+
+// gatedWriter is the client of a live stream: it counts the flushes and can
+// hold the stream at its first line.
+type gatedWriter struct {
+	header http.Header
+	gate   chan struct{}
+	held   chan struct{}
+
+	mu      sync.Mutex
+	body    bytes.Buffer
+	flushes int
+	once    sync.Once
+}
+
+func (w *gatedWriter) Header() http.Header { return w.header }
+func (w *gatedWriter) WriteHeader(int)     {}
+
+func (w *gatedWriter) Write(p []byte) (int, error) {
+	if bytes.HasPrefix(p, []byte("data:")) {
+		w.once.Do(func() {
+			close(w.held)
+			<-w.gate
+		})
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.body.Write(p)
+}
+
+func (w *gatedWriter) Flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.flushes++
+}
+
+func (w *gatedWriter) seen() (lines, flushes int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return strings.Count(w.body.String(), "data:"), w.flushes
+}
+
+func TestLiveLogsSendWaitingLinesWithOneFlush(t *testing.T) {
+	const lines = 200
+	logs := &fakeLogs{buffer: lines}
+	srv := newLogsServer(t, logs)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &gatedWriter{header: http.Header{}, gate: make(chan struct{}), held: make(chan struct{})}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		srv.Handler().ServeHTTP(w, localRequest(http.MethodGet, "/api/apps/blog/logs", nil).WithContext(ctx))
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	waitFor("the subscription", func() bool { return logs.subscribers("blog") == 1 })
+	_, before := w.seen()
+
+	// The stream is held at its first line while the rest arrive.
+	logs.publish("blog", LogLine{Service: "web", Time: at(0), Line: "line 0"})
+	<-w.held
+	for i := 1; i < lines; i++ {
+		logs.publish("blog", LogLine{Service: "web", Time: at(0).Add(time.Duration(i) * time.Millisecond), Line: fmt.Sprintf("line %d", i)})
+	}
+	close(w.gate)
+	waitFor("every line", func() bool { n, _ := w.seen(); return n == lines })
+	waitFor("the flush", func() bool { _, f := w.seen(); return f > before })
+
+	if _, after := w.seen(); after-before > 2 {
+		t.Errorf("%d lines that were waiting took %d flushes", lines, after-before)
+	}
+	w.mu.Lock()
+	body := w.body.String()
+	w.mu.Unlock()
+	for i, pos := 0, 0; i < lines; i++ {
+		next := strings.Index(body[pos:], fmt.Sprintf(`"line %d"`, i))
+		if next < 0 {
+			t.Fatalf("line %d is missing or out of order", i)
+		}
+		pos += next
 	}
 }

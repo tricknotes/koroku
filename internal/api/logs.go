@@ -58,7 +58,11 @@ type AppLogs interface {
 }
 
 const (
-	defaultLogTail     = 200
+	defaultLogTail = 200
+	// liveLogBatch is the most lines a live stream sends before it looks
+	// at the heartbeat and the client again: a log that never pauses must
+	// not keep a stream open past the access it was opened with.
+	liveLogBatch       = 256
 	maxLogTail         = 2000
 	defaultHistorySize = 1000
 	maxHistorySize     = 5000
@@ -161,19 +165,30 @@ func (s *Server) handleLiveLogs(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = rc.Flush()
 		case line, open := <-live:
+			// Lines that are already waiting leave with one flush. An app
+			// that writes thousands of lines a second would otherwise cost
+			// a flush, and a write to the socket, for every line and reader.
+			for n := 1; open; n++ {
+				if (service == "" || line.Service == service) &&
+					(line.Time.After(last.Time) || !coveredByTail(recent, line)) {
+					if err := send(line); err != nil {
+						return
+					}
+				}
+				if n == liveLogBatch {
+					break
+				}
+				select {
+				case line, open = <-live:
+					continue
+				default:
+				}
+				break
+			}
+			_ = rc.Flush()
 			if !open {
 				return
 			}
-			if service != "" && line.Service != service {
-				continue
-			}
-			if !line.Time.After(last.Time) && coveredByTail(recent, line) {
-				continue
-			}
-			if err := send(line); err != nil {
-				return
-			}
-			_ = rc.Flush()
 		}
 	}
 }
