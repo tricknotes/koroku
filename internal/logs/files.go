@@ -384,8 +384,8 @@ func (c *Collector) state(slug string) *appState {
 }
 
 // write appends lines to the day files of slug, in order, and then hands
-// what it wrote to the live subscribers. The lines are on disk when it
-// returns, except those that were dropped (see writeLocked).
+// them to the live subscribers, the ones it dropped included (see
+// writeLocked). The lines that were not dropped are on disk when it returns.
 func (c *Collector) write(slug string, lines []Line) error {
 	if len(lines) == 0 {
 		return nil
@@ -393,30 +393,35 @@ func (c *Collector) write(slug string, lines []Line) error {
 	diskFull := c.diskIsFull()
 	st := c.state(slug)
 	st.mu.Lock()
-	written, err := c.writeLocked(st, slug, lines, diskFull)
+	live, err := c.writeLocked(st, slug, lines, diskFull)
 	st.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	c.publish(slug, written)
+	c.publish(slug, live)
 	return nil
 }
 
-// writeLocked appends lines to their day files and returns what it wrote.
+// writeLocked appends lines to their day files and returns what the live
+// subscribers get: every line, and the markers it wrote.
 //
 // A line that would take its day file beyond Options.MaxDayBytes is dropped,
 // and so is everything that comes for that service and day afterwards. While
 // diskFull is set, every line is dropped. Where the dropping starts, one
 // marker entry is written in place of the lines, so that a reader of the
-// file, of the live stream or of the archive sees the gap. The marker
-// carries the time of the first dropped line. Dropped lines are counted in
-// koroku's own log, without their content.
+// file or of the archive sees the gap. The marker carries the time of the
+// first dropped line. Dropped lines are counted in koroku's own log, without
+// their content.
+//
+// Dropping protects the disk, and showing a line costs none: the live
+// stream goes on, so that an app that filled its day early can still be
+// watched.
 func (c *Collector) writeLocked(st *appState, slug string, lines []Line, diskFull bool) ([]Line, error) {
 	var scratch []byte
 	var firstErr error
 	now := c.clk.Now()
-	// written is lines itself until a line is dropped.
-	written, copied := lines, false
+	// live is lines itself until a marker joins them.
+	live, copied := lines, false
 	for i, line := range lines {
 		date := c.day(line.Time)
 		w := st.writers[line.Service]
@@ -445,14 +450,11 @@ func (c *Collector) writeLocked(st *appState, slug string, lines []Line, diskFul
 			w.diskMarked = false
 			c.endDrop(st, slug, line.Service)
 			if copied {
-				written = append(written, line)
+				live = append(live, line)
 			}
 			continue
 		}
 
-		if !copied {
-			written, copied = append(make([]Line, 0, len(lines)), lines[:i]...), true
-		}
 		// A full day wins: its marker stays the last entry of the file.
 		reason, text, marked := dropDailyLimit, c.fullMarker, &w.fullMarked
 		if !w.full {
@@ -464,7 +466,13 @@ func (c *Collector) writeLocked(st *appState, slug string, lines []Line, diskFul
 				return nil, err
 			}
 			*marked = true
-			written = append(written, marker)
+			if !copied {
+				live, copied = append(make([]Line, 0, len(lines)+1), lines[:i]...), true
+			}
+			live = append(live, marker)
+		}
+		if copied {
+			live = append(live, line)
 		}
 		c.countDrop(st, slug, line.Service, reason, date, now)
 	}
@@ -477,7 +485,7 @@ func (c *Collector) writeLocked(st *appState, slug string, lines []Line, diskFul
 			firstErr = fmt.Errorf("write log file: %w", err)
 		}
 	}
-	return written, firstErr
+	return live, firstErr
 }
 
 // countDrop notes one dropped line of service in koroku's own log: when the

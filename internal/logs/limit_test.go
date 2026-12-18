@@ -54,8 +54,9 @@ func TestDailyLimitDropsLinesAndMarksTheGap(t *testing.T) {
 	}
 	wantStrings(t, "db", texts(serviceContent(t, f.dir, "blog", "db")), []string{"another service"})
 
-	// Readers see the marker in place of the dropped lines.
-	wantStrings(t, "live", lineTexts(drain(live)), []string{"line 0", "line 1", "line 2", marker, "another service"})
+	// Readers of the files see the marker in place of the dropped lines.
+	// The live stream shows where the gap starts and goes on.
+	wantStrings(t, "live", lineTexts(drain(live)), []string{"line 0", "line 1", "line 2", marker, "line 3", "line 4", "line 5", "another service"})
 	tail, err := f.c.Tail("blog", "web", 10)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +67,7 @@ func TestDailyLimitDropsLinesAndMarksTheGap(t *testing.T) {
 	f.clock.Advance(dropReportEvery)
 	f.put("blog", "web", at(18, 23, 59), "line 6")
 	wantStrings(t, "web later that day", texts(dayContent(t, f.dir, "blog", "web", "2026-11-18")), []string{"line 0", "line 1", "line 2", marker})
-	wantStrings(t, "live later that day", lineTexts(drain(live)), nil)
+	wantStrings(t, "live later that day", lineTexts(drain(live)), []string{"line 6"})
 
 	// The next day is written again.
 	f.put("blog", "web", at(19, 0, 0), "line 7")
@@ -385,7 +386,7 @@ func TestDiskUsageStopsAndResumesWriting(t *testing.T) {
 		t.Errorf("marker entry = %q, want %q", stored[len(stored)-1], want)
 	}
 	wantStrings(t, "db", texts(serviceContent(t, f.dir, "blog", "db")), []string{marker})
-	wantStrings(t, "live", lineTexts(drain(live)), []string{marker, marker})
+	wantStrings(t, "live", lineTexts(drain(live)), []string{marker, "line 2", "line 3", marker, "db 0"})
 
 	// Just below it again: writing resumes at the next look.
 	disk.set(89.9, nil)
