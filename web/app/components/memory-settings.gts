@@ -247,7 +247,9 @@ export default class MemorySettings extends Component<Signature> {
           <h2 class="pane-title" id="{{id}}-title">メモリの上限と予約</h2>
         </header>
         <p class="pane-description">
-          各サービスのメモリの上限と、本番アプリで回収から守る量（予約）です。変更は次のデプロイから反映されます。
+          各サービスのメモリの上限と、本番アプリで回収から守る量（予約）です。上限は
+          RAM の量で、ホストに swap があれば、同じ量までの swap
+          をさらに使えます。変更は次のデプロイから反映されます。
         </p>
         {{#unless this.canEdit}}
           <RoleNote @needed="manage" @what="上限と予約の変更" />
