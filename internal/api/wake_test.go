@@ -1,9 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -408,5 +410,37 @@ func TestForwardedRequestsAreCounted(t *testing.T) {
 	}
 	if active != 0 {
 		t.Errorf("%d requests still counted after the answer", active)
+	}
+}
+
+// logTo sends the server's log to a buffer and returns it.
+func logTo(srv *Server) *bytes.Buffer {
+	var buf bytes.Buffer
+	srv.log = slog.New(slog.NewTextHandler(&buf, nil))
+	return &buf
+}
+
+func TestForwardedRequestsStayOutOfTheRequestLog(t *testing.T) {
+	f := newWakeFixture(t, nil)
+	logged := logTo(f.srv)
+	if rec := f.forwarded(http.MethodGet, "/posts", "", "blog", nil); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if strings.Contains(logged.String(), "http request") {
+		t.Errorf("a request forwarded to the app was logged:\n%s", logged)
+	}
+
+	// What koroku answers itself is still logged.
+	f.waker.mu.Lock()
+	f.waker.err = errors.New("wake blog: health check did not pass")
+	f.waker.mu.Unlock()
+	if _, err := f.srv.store.MarkAppSleeping(context.Background(), f.app.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.forwarded(http.MethodGet, "/posts", "", "blog", nil); rec.Code != http.StatusBadGateway {
+		t.Fatalf("failed wake: status = %d", rec.Code)
+	}
+	if got := logged.String(); !strings.Contains(got, "http request") || !strings.Contains(got, "status=502") {
+		t.Errorf("koroku's own 502 was not logged:\n%s", got)
 	}
 }

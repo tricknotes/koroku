@@ -437,6 +437,10 @@ type requestInfo struct {
 	tokenID string
 	// login is the GitHub login of the user the request acts as.
 	login string
+	// appTraffic marks what arrives once for every request to an app: the
+	// access gate's question and a request forwarded after a wake. The
+	// proxy's access log of the app has each of them already.
+	appTraffic bool
 }
 
 type requestInfoKey struct{}
@@ -468,6 +472,11 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		}
 		if r.URL.Path == HealthPath && rec.status == http.StatusOK {
 			// Monitors ask every minute; only the failures are news.
+			return
+		}
+		if info.appTraffic && rec.status < http.StatusInternalServerError {
+			// As many lines as the app has requests would bury the rest
+			// of the log and can run into journald's rate limit.
 			return
 		}
 		s.log.Info("http request", attrs...)
