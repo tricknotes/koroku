@@ -151,8 +151,8 @@ func (e *Engine) syncRoutes(ctx context.Context, reason string) {
 	}
 }
 
-// Stop stops the app's containers and marks it stopped. Its hostnames then
-// answer with the fixed 503 page.
+// Stop marks the app stopped, so that its hostnames answer with the fixed
+// 503 page, and stops its containers.
 func (e *Engine) Stop(ctx context.Context, app store.App) error {
 	release, err := e.beginOp(ctx, app, "stop")
 	if err != nil {
@@ -161,13 +161,40 @@ func (e *Engine) Stop(ctx context.Context, app store.App) error {
 	defer release()
 	ctx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
-	if err := e.runCompose(ctx, e.projectOnly(app), "", "stop"); err != nil {
+	before, err := e.opts.Store.GetAppByID(ctx, app.ID)
+	if err != nil {
 		return err
 	}
+	// The route goes first. While the containers stop nothing answers on
+	// the app's port, and the proxy would hold the requests that arrive
+	// then, only to fail them with 502 when the route changes (a reload
+	// ends every held request, ARCHITECTURE 8).
 	if err := e.opts.Store.SetAppDesiredState(ctx, app.ID, store.DesiredStopped, e.opts.Clock.Now()); err != nil {
 		return err
 	}
-	e.syncRoutes(ctx, "app stopped")
+	e.syncRoutes(ctx, "app stopping")
+	if err := e.runCompose(ctx, e.projectOnly(app), "", "stop"); err != nil {
+		undoCtx, cancelUndo := context.WithTimeout(context.WithoutCancel(ctx), e.finishTimeout)
+		defer cancelUndo()
+		if undoErr := e.restoreState(undoCtx, before); undoErr != nil {
+			e.opts.Logger.Error("undoing a failed stop failed", "app", app.Slug, "error", undoErr)
+		}
+		e.syncRoutes(undoCtx, "stop failed")
+		return err
+	}
+	return nil
+}
+
+// restoreState writes back the desired state and the sleep of before.
+func (e *Engine) restoreState(ctx context.Context, before store.App) error {
+	if err := e.opts.Store.SetAppDesiredState(ctx, before.ID, before.DesiredState, e.opts.Clock.Now()); err != nil {
+		return err
+	}
+	if before.SleepingSince != nil {
+		if _, err := e.opts.Store.MarkAppSleeping(ctx, before.ID, *before.SleepingSince); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

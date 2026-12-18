@@ -51,6 +51,13 @@ func TestStopAndStart(t *testing.T) {
 	h, app := deployedApp(t)
 	ctx := context.Background()
 
+	var callsAtSync []string
+	h.router.onSync = func() {
+		callsAtSync = h.dockerCalls()
+		if a := h.reload("blog"); a.DesiredState != store.DesiredStopped {
+			t.Error("the route was synced before the app was marked stopped")
+		}
+	}
 	if err := h.engine.Stop(ctx, app); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
@@ -65,6 +72,10 @@ func TestStopAndStart(t *testing.T) {
 	if h.router.calls != 1 {
 		t.Errorf("routes must be synced so the 503 page appears: %d calls", h.router.calls)
 	}
+	if len(callsAtSync) != 0 {
+		t.Errorf("the route must change before the containers stop; calls then: %v", callsAtSync)
+	}
+	h.router.onSync = nil
 
 	if err := h.engine.Start(ctx, app); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -83,6 +94,43 @@ func TestStopAndStart(t *testing.T) {
 	}
 	if h.router.calls != 2 {
 		t.Errorf("router calls = %d", h.router.calls)
+	}
+}
+
+func TestFailedStopIsUndone(t *testing.T) {
+	for _, asleep := range []bool{false, true} {
+		name := "running"
+		if asleep {
+			name = "asleep"
+		}
+		t.Run(name, func(t *testing.T) {
+			h, app := sleepyApp(t)
+			if asleep {
+				app = h.putToSleep(app)
+			}
+			h.onCompose = func(_ context.Context, sub string, _ runner.Cmd) error {
+				if sub == "stop" {
+					return errors.New("daemon unavailable")
+				}
+				return nil
+			}
+			if err := h.engine.Stop(context.Background(), app); err == nil {
+				t.Fatal("Stop succeeded although the containers did not stop")
+			}
+			got := h.reload("blog")
+			if got.DesiredState != store.DesiredRunning {
+				t.Errorf("DesiredState = %q although the containers still run", got.DesiredState)
+			}
+			if asleep != (got.SleepingSince != nil) {
+				t.Errorf("SleepingSince = %v, asleep before the stop: %v", got.SleepingSince, asleep)
+			}
+			if asleep && !got.SleepingSince.Equal(*app.SleepingSince) {
+				t.Errorf("SleepingSince = %v, want the time of the sleep %v", got.SleepingSince, app.SleepingSince)
+			}
+			if h.router.calls != 2 {
+				t.Errorf("the route must be switched and switched back: %d syncs", h.router.calls)
+			}
+		})
 	}
 }
 
