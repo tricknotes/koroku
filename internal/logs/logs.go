@@ -281,9 +281,9 @@ func New(opts Options) (*Collector, error) {
 	if c.maxRestartDelay < c.restartDelay {
 		c.maxRestartDelay = c.restartDelay
 	}
-	c.fullMarker = fmt.Sprintf("%sThe log of this service reached %s for this day. Further lines are dropped until the day changes ([logs] daily_limit_mb).",
+	c.fullMarker = fmt.Sprintf("%sThe log of this service reached %s for this day. Further lines are not kept until the day changes; the live view still shows them ([logs] daily_limit_mb).",
 		MarkerPrefix, formatSize(c.maxDayBytes))
-	c.diskMarker = fmt.Sprintf("%sThe disk of the host is %d%% full or more. Log lines are dropped until space is freed.",
+	c.diskMarker = fmt.Sprintf("%sThe disk of the host is %d%% full or more. Log lines are not kept until space is freed; the live view still shows them.",
 		MarkerPrefix, c.diskStop)
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create log directory: %w", err)
