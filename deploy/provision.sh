@@ -286,6 +286,12 @@ install_base_packages() {
 #   userland-proxy  off: published ports are forwarded by iptables, which
 #                   keeps working while the daemon is down; docker-proxy
 #                   would exit with it (ARCHITECTURE 10.10)
+#   default-address-pools
+#                   a /24 for each new network instead of Docker's /16, of
+#                   which there are only 31: every app is a network, and a
+#                   review app for each pull request another (ARCHITECTURE
+#                   10). The first pool is Docker's own first, so that the
+#                   default bridge gets the subnet it has without the setting
 configure_docker_daemon() {
   step "Configuring the Docker daemon (/etc/docker/daemon.json)"
   local file=/etc/docker/daemon.json current='{}' merged
@@ -302,6 +308,12 @@ configure_docker_daemon() {
     | .["log-opts"] = ((.["log-opts"] // {}) + {"max-size": "10m", "max-file": "3"})
     | .["live-restore"] = true
     | .["userland-proxy"] = false
+    | if has("default-address-pools") then . else .["default-address-pools"] = [
+        {"base": "172.17.0.0/16", "size": 16},
+        {"base": "172.18.0.0/15", "size": 24},
+        {"base": "172.20.0.0/14", "size": 24},
+        {"base": "172.24.0.0/13", "size": 24}
+      ] end
   ' <<<"$current")
 
   DOCKER_RESTART_NEEDED=0

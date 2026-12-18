@@ -55,7 +55,7 @@ sudo ./deploy/provision.sh ./koroku
 | --- | --- |
 | 1 | 実行条件の確認（root、OS、渡されたバイナリがこのホストで動くこと）。ここで失敗した場合はホストに何も変更を加えていない |
 | 2 | 基本パッケージ（`curl`、`gnupg`、`git`、`jq`、`bzip2`、`tzdata`、`ufw` など） |
-| 3 | `/etc/docker/daemon.json` に `json-file`、`max-size=10m`、`max-file=3`、`live-restore: true`、`userland-proxy: false` を設定（8.7 節）。既存の設定は残して合成し、元のファイルは `daemon.json.before-koroku` に控える。Docker が動いていれば reload で live-restore を有効にする |
+| 3 | `/etc/docker/daemon.json` に `json-file`、`max-size=10m`、`max-file=3`、`live-restore: true`、`userland-proxy: false`、`default-address-pools`（新しいネットワークに /24）を設定（8.7 節）。既存の設定は残して合成し、元のファイルは `daemon.json.before-koroku` に控える。Docker が動いていれば reload で live-restore を有効にする |
 | 4 | Caddy の初期設定（`/etc/caddy/koroku-initial.json`）と systemd の drop-in（`caddy.service.d/koroku.conf`）を、Caddy を入れる前に置く |
 | 5 | Docker と Caddy の公式 apt リポジトリを追加 |
 | 6 | 導入済みの Docker と Caddy のパッケージを固定（`apt-mark hold`）してから、`apt-get full-upgrade`（カーネルを含む） |
@@ -223,6 +223,10 @@ Ubuntu 24.04 の apt が配る restic は 0.16.4（2024 年初めの版）で、
   - 今の値は `docker info --format '{{.LiveRestoreEnabled}}'`（`true`）と `pgrep -c docker-proxy`（`0`）で見られる。
   - デーモンが止まっている数秒の間は、コンテナどうしの名前解決（`db` など）ができない。起動するときの約 1 秒は割当ポートへの接続が拒否されるが、Caddy が待たせて送り直す。
   - 設定を入れる前のホストでスクリプトを再実行すると、reload で live-restore を有効にしてから Docker を再起動する。コンテナは止まらない。live-restore が有効にならなかったときは再起動せず、まとめで知らせる（そのときの `systemctl restart docker` は全コンテナを再起動する）。
+- **Docker のネットワークのアドレス**: `default-address-pools` で、新しく作るネットワークに /24 を割り当てる。Docker の既定のままだとネットワークは 31 個までで、アプリやレビューアプリが増えるとデプロイが `all predefined address pools have been fully subnetted` で失敗する。
+  - 今の値は `docker info --format '{{json .DefaultAddressPools}}'`、ネットワークごとのサブネットは `docker network inspect` で見られる。
+  - 設定を入れる前のホストでスクリプトを再実行すると、上と同じ手順で Docker を再起動する。コンテナは止まらない。すでにあるネットワーク（/16）はそのまま残り、次に作るネットワークから /24 になる。
+  - 範囲は 172.17.0.0/16〜172.31.0.0/16 で、Docker の既定の範囲の中。ホストのネットワーク（事業者のローカルネットワーク、VPN など）がこの範囲を使っているときは、スクリプトを実行する前に `daemon.json` に自分の `default-address-pools` を書いておく。すでに値があれば、スクリプトは書き換えない。
 - **Docker と Caddy のパッケージの固定**: `apt-mark showhold` に `docker-ce`、`docker-ce-cli`、`containerd.io`、`docker-buildx-plugin`、`docker-compose-plugin`、`caddy` が出る。手で `apt full-upgrade` しても上がらない。`unattended-upgrades` は、もともと Docker と Caddy のリポジトリを対象にしない。
 - **swap**: `/swapfile` を作るのは、有効な swap の合計が 2GB に満たないときだけ。OS イメージに最初から十分な swap があれば何も足さない。
 - **zswap**: swap に書き出すページを、先に RAM の中で圧縮して持つ（圧縮は `zstd`、使うのは RAM の最大 20%（カーネルの既定））。アクセスの少ないアプリのヒープはよく縮むので、ディスクの swap より速く、同じ RAM に多く載る。カーネル 6.8 以降では `shrinker_enabled` で、圧縮したページのうち古いものを `/swapfile` へ追い出す。起動のたびに systemd-tmpfiles が `/sys/module/zswap/parameters` に書く。状態は `grep -r . /sys/module/zswap/parameters` で、使われ具合は `sudo grep -r . /sys/kernel/debug/zswap` で見られる。zswap のないカーネルでは何もせず、まとめで知らせる。
@@ -504,6 +508,7 @@ curl -sSL "<heroku pg:backups:url の出力>" | sudo docker exec -i koroku-<slug
 - SSH の keepalive は 1 回目から入り（鍵の有無に関係なく）、2 回目以降は書き換えない。
 - root に鍵がない 1 回目は パスワードログインの設定に触れず、鍵を置いた 2 回目に drop-in を入れて reload し、3 回目は reload しない。
 - `daemon.json` に live-restore と userland proxy の設定が入る。それがない `daemon.json` で Docker が動いているホストで再実行すると、Docker を reload してから再起動する。
+- `daemon.json` に `default-address-pools` が入る。すでに値があるときは、その値が残る。
 - Docker と Caddy のパッケージが固定される。固定のない古い版のホストで再実行しても `full-upgrade` がそれを上げず、`--upgrade-runtime` で上がって固定し直される。`--skip-upgrade` との併用は断る。
 - `koroku` が動いているホストでバイナリが変わると、`koroku drain` で待ってから再起動し、新しい `koroku` が応答する。
 - Docker のデーモンが実際に live-restore と userland proxy をどう扱うかは、入れ子の Docker で別に確かめた（ARCHITECTURE 10.10）。
