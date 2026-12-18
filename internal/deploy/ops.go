@@ -821,10 +821,15 @@ func (e *Engine) containerUsage(ctx context.Context, containers []string) map[st
 	return result
 }
 
-// usageTTL is how old the figures of `docker stats` may be. The command
-// takes seconds (it measures the CPU twice), and the screens that show the
-// figures ask for them every few seconds.
-const usageTTL = 5 * time.Second
+// usageTTL is how old the figures of `docker stats` may be before they are
+// read again, and usageStale how much longer they are still shown while
+// that happens. The command takes about two seconds (it measures the CPU
+// twice) and the screens that show the figures ask every five: a caller
+// that waited for each reading would wait every time (ARCHITECTURE 9.11).
+const (
+	usageTTL   = 5 * time.Second
+	usageStale = 15 * time.Second
+)
 
 func (e *Engine) measureUsage(ctx context.Context, containers []string) (map[string]usage, error) {
 	result := map[string]usage{}
