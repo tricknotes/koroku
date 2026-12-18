@@ -224,6 +224,8 @@ check "daemon.json sets json-file with rotation and keeps other log options" \
   jq -e '.["log-driver"] == "json-file" and .["log-opts"] == {"labels": "app", "max-file": "3", "max-size": "10m"}' /etc/docker/daemon.json
 check "daemon.json turns live restore on and the userland proxy off" \
   jq -e '.["live-restore"] == true and .["userland-proxy"] == false' /etc/docker/daemon.json
+check "daemon.json gives new networks a /24, and the default bridge Docker's own subnet" \
+  jq -e '.["default-address-pools"] | .[0] == {"base": "172.17.0.0/16", "size": 16} and (.[1:] | length == 3 and all(.size == 24))' /etc/docker/daemon.json
 check "previous daemon.json kept as backup" test -f /etc/docker/daemon.json.before-koroku
 check "Docker and Caddy are held" all_runtime_held
 check "docker not reloaded (it was not running)" not called "systemctl reload docker.service"
@@ -328,13 +330,17 @@ check "Caddy came back with the configuration koroku loaded" caddy_has_console_r
 
 echo
 echo "######## run 5: a running Docker without live restore ########"
-jq 'del(.["live-restore"], .["userland-proxy"])' /etc/docker/daemon.json >/tmp/daemon.json.old
+# The operator's own address pools are theirs to choose.
+jq 'del(.["live-restore"], .["userland-proxy"]) | .["default-address-pools"] = [{"base": "10.200.0.0/16", "size": 24}]' \
+  /etc/docker/daemon.json >/tmp/daemon.json.old
 cp /tmp/daemon.json.old /etc/docker/daemon.json
 : >"$CALLS"
 provision --skip-upgrade /src/koroku
 echo
 echo "######## checks after run 5 ########"
 check "daemon.json brought up to date" jq -e '.["live-restore"] == true and .["userland-proxy"] == false' /etc/docker/daemon.json
+check "daemon.json keeps the address pools that were set" \
+  jq -e '.["default-address-pools"] == [{"base": "10.200.0.0/16", "size": 24}]' /etc/docker/daemon.json
 check "docker reloaded (live restore) before it was restarted (userland proxy)" \
   called_before "systemctl reload docker.service" "systemctl restart docker.service"
 
