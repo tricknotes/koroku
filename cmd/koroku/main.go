@@ -307,12 +307,18 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 	}
 	// Requests to the apps, counted from their access logs, put idle apps
 	// to sleep (ARCHITECTURE 8.4). The engine joins it below.
+	forwards := &idle.InFlight{}
+	apiOpts.Forwards = forwards
 	tracker := &idle.Tracker{
 		Store:        st,
 		Clock:        clk,
 		Logger:       logger,
 		AccessLogDir: accessLogDir,
 		ConsoleURL:   cfg.ConsoleURL,
+		Forwarded:    forwards.Count,
+	}
+	if cfg.Caddy.Enabled {
+		tracker.Proxy = &caddy.Client{AdminURL: cfg.Caddy.AdminURL}
 	}
 	collector, err := logs.New(logs.Options{
 		Dir:           cfg.Logs.Dir,

@@ -5,6 +5,11 @@
 // Requests are learnt from the per-app access logs: the log collector hands
 // every new entry to Observe. The last request of each app is kept in memory
 // only; at startup every app counts as just used.
+//
+// The proxy writes an entry when a request ends, so a connection that stays
+// open (WebSocket, event stream, long download) is not in the log while it
+// lasts. Before an app is put to sleep the requests in flight are asked for:
+// from the proxy, and from koroku itself for those it forwards after a wake.
 package idle
 
 import (
@@ -18,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tricknotes/koroku/internal/caddy"
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/deploy"
 	"github.com/tricknotes/koroku/internal/health"
@@ -33,13 +39,26 @@ type Sleeper interface {
 	Sleep(ctx context.Context, app store.App) error
 }
 
+// Upstreams reports how many requests the reverse proxy is handling right
+// now on each upstream, by dial address. *caddy.Client implements it.
+type Upstreams interface {
+	Upstreams(ctx context.Context) (map[string]int, error)
+}
+
 // Tracker keeps the time of each app's last request and puts idle apps to
 // sleep.
 type Tracker struct {
 	Store   *store.Store
 	Sleeper Sleeper
-	Clock   clock.Clock
-	Logger  *slog.Logger
+	// Proxy tells the requests in flight to each app's host ports. Nil asks
+	// nothing: only the access logs count.
+	Proxy Upstreams
+	// Forwarded, when set, is the number of requests koroku itself is
+	// forwarding to the app named slug (the wake path). The proxy sees
+	// those as requests to koroku, not to the app's port.
+	Forwarded func(slug string) int
+	Clock     clock.Clock
+	Logger    *slog.Logger
 	// AccessLogDir holds the access log of each app, <slug>.log. The files
 	// are looked at as a safeguard in case the collector stops delivering.
 	AccessLogDir string
@@ -195,7 +214,7 @@ func (t *Tracker) Check(ctx context.Context) {
 	if len(idle) == 0 || (t.Busy != nil && t.Busy()) {
 		return
 	}
-	for _, app := range idle {
+	for _, app := range t.unused(ctx, idle) {
 		if ctx.Err() != nil {
 			return
 		}
@@ -214,6 +233,41 @@ func (t *Tracker) Check(ctx context.Context) {
 			t.mu.Unlock()
 		}
 	}
+}
+
+// unused returns the apps of idle that have no request in flight. One that
+// has counts as just used. When the proxy cannot be asked nothing is
+// returned: an app is not stopped on a guess.
+func (t *Tracker) unused(ctx context.Context, idle []store.App) []store.App {
+	var upstreams map[string]int
+	if t.Proxy != nil {
+		var err error
+		if upstreams, err = t.Proxy.Upstreams(ctx); err != nil {
+			t.logger().Warn("asking the proxy for the requests in flight failed; no app is put to sleep this time", "error", err)
+			return nil
+		}
+	}
+	var unused []store.App
+	for _, app := range idle {
+		open := upstreams[caddy.AppUpstream(app.HostPort)]
+		if app.AltHostPort != 0 {
+			open += upstreams[caddy.AppUpstream(app.AltHostPort)]
+		}
+		if t.Forwarded != nil {
+			open += t.Forwarded(app.Slug)
+		}
+		if open == 0 {
+			unused = append(unused, app)
+			continue
+		}
+		t.logger().Debug("not putting an app with open requests to sleep", "app", app.Slug, "requests", open)
+		t.mu.Lock()
+		if st, ok := t.apps[app.Slug]; ok {
+			st.lastActive = t.now()
+		}
+		t.mu.Unlock()
+	}
+	return unused
 }
 
 // checkFile is the safeguard against a collector that stopped delivering:

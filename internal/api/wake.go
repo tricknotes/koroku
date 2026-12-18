@@ -29,6 +29,14 @@ type AppWaker interface {
 	Wake(ctx context.Context, app store.App) error
 }
 
+// ForwardCounter is told of every request koroku forwards to an app, from
+// its start until the response (or the upgraded connection) ends. The idle
+// tracker reads it: such a request does not show among the proxy's requests
+// to the app's port.
+type ForwardCounter interface {
+	Begin(slug string) (done func())
+}
+
 // DefaultWakeHold is how long a request waits for its app to wake before
 // it is answered with 503 and Retry-After.
 const DefaultWakeHold = 60 * time.Second
@@ -109,6 +117,9 @@ func (s *Server) handleWake(w http.ResponseWriter, r *http.Request, app store.Ap
 // would: the same Host and X-Forwarded-* headers, responses not buffered,
 // upgrades (WebSocket) passed through.
 func (s *Server) proxyToApp(w http.ResponseWriter, r *http.Request, app store.App) {
+	if s.forwards != nil {
+		defer s.forwards.Begin(app.Slug)()
+	}
 	target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(app.LivePort()))}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
