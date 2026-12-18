@@ -39,15 +39,24 @@ const (
 	// without Docker's userland proxy gives while the app is not listening.
 	// With docker-proxy the connection is made and then closed, and Caddy
 	// retries only GET (ARCHITECTURE 8, 10.10).
+	//
+	// Every held request dials once per upstreamTryInterval, and those
+	// connects are most of what holding costs: with about 3,000 requests
+	// held for a dead app, 250ms took more than a core and slowed the other
+	// apps, 1s did not (ARCHITECTURE 8). The price is up to one more second
+	// before a held request reaches an app that came back.
 	upstreamTryDuration = "30s"
-	upstreamTryInterval = "250ms"
+	upstreamTryInterval = "1s"
 
 	// Requests to koroku itself (the console, webhooks, the access gate and
 	// the wake of sleeping apps) are held while koroku restarts for an
 	// update: it does not listen for a few seconds, so no connection is made
 	// and every method can be retried. Shorter than the 10 s GitHub waits
 	// for a webhook delivery before it gives up for good (ARCHITECTURE 8).
+	// The outage and the hold are short, so retrying often costs little and
+	// keeps the wait after the restart small.
 	korokuTryDuration = "10s"
+	korokuTryInterval = "250ms"
 
 	// Rotation of the per-app access logs. A later collector ships them to
 	// object storage; these values only bound the local disk usage.
@@ -645,7 +654,7 @@ func wakeProxy(app App, korokuUpstream string) obj {
 
 // korokuRetries holds a request to koroku while it restarts.
 func korokuRetries() obj {
-	return obj{"try_duration": korokuTryDuration, "try_interval": upstreamTryInterval}
+	return obj{"try_duration": korokuTryDuration, "try_interval": korokuTryInterval}
 }
 
 // CheckExemptPath accepts a path prefix that may skip the access protection:
