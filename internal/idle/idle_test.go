@@ -2,6 +2,7 @@ package idle
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tricknotes/koroku/internal/caddy"
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/deploy"
 	"github.com/tricknotes/koroku/internal/store"
@@ -263,5 +265,110 @@ func TestBusyHostAndBusyAppsWait(t *testing.T) {
 	f.pass(time.Minute)
 	if got := f.sleeper.slept(); !slices.Equal(got, []string{"blog", "blog"}) {
 		t.Errorf("slept = %v: a busy app is tried again on the next check", got)
+	}
+}
+
+// fakeProxy answers Upstreams from a map by dial address, or fails.
+type fakeProxy struct {
+	requests map[string]int
+	err      error
+	calls    int
+}
+
+func (f *fakeProxy) Upstreams(ctx context.Context) (map[string]int, error) {
+	f.calls++
+	return f.requests, f.err
+}
+
+func TestOpenRequestsKeepAnAppAwake(t *testing.T) {
+	f := newFixture(t)
+	blog := f.app("blog", 30, false)
+	shop := f.app("shop", 30, false)
+	chat := f.app("chat", 30, false)
+	wiki := f.app("wiki", 30, false)
+	if _, err := f.st.AllocateAltHostPort(context.Background(), shop.ID, 20000, 20999); err != nil {
+		t.Fatal(err)
+	}
+	shop, err := f.st.GetAppByID(context.Background(), shop.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// blog has a WebSocket on its port, shop one on its second (green)
+	// port, chat one that koroku forwards since a wake; wiki has none.
+	proxy := &fakeProxy{requests: map[string]int{
+		caddy.AppUpstream(blog.HostPort):    1,
+		caddy.AppUpstream(shop.AltHostPort): 2,
+		caddy.AppUpstream(wiki.HostPort):    0,
+		"127.0.0.1:8080":                    5,
+	}}
+	forwarded := map[string]int{chat.Slug: 1}
+	f.tracker.Proxy = proxy
+	f.tracker.Forwarded = func(slug string) int { return forwarded[slug] }
+
+	f.pass(time.Minute)
+	if proxy.calls != 0 {
+		t.Errorf("the proxy was asked %d times while no app was idle", proxy.calls)
+	}
+	f.pass(30 * time.Minute)
+	if got := f.sleeper.slept(); !slices.Equal(got, []string{"wiki"}) {
+		t.Fatalf("slept = %v, want only [wiki]", got)
+	}
+
+	// The connections close without another request: each app sleeps a
+	// full idle time after it was last seen in use.
+	proxy.requests = map[string]int{}
+	forwarded = map[string]int{}
+	f.pass(29 * time.Minute)
+	if got := f.sleeper.slept(); len(got) != 1 {
+		t.Fatalf("slept too early after the connections closed: %v", got)
+	}
+	f.pass(time.Minute)
+	got := f.sleeper.slept()
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"blog", "chat", "shop", "wiki"}) {
+		t.Errorf("slept = %v, want all four", got)
+	}
+}
+
+func TestNothingSleepsWhileTheProxyCannotBeAsked(t *testing.T) {
+	f := newFixture(t)
+	f.app("blog", 30, false)
+	proxy := &fakeProxy{err: errors.New("connection refused")}
+	f.tracker.Proxy = proxy
+
+	f.pass(time.Minute)
+	f.pass(30 * time.Minute)
+	f.pass(time.Minute)
+	if got := f.sleeper.slept(); len(got) != 0 {
+		t.Fatalf("slept = %v while the proxy did not answer", got)
+	}
+	// It answers again: the app was idle all along and sleeps at once.
+	proxy.err = nil
+	f.pass(time.Minute)
+	if got := f.sleeper.slept(); !slices.Equal(got, []string{"blog"}) {
+		t.Errorf("slept = %v, want [blog]", got)
+	}
+}
+
+func TestInFlightCountsUntilDone(t *testing.T) {
+	var f InFlight
+	if got := f.Count("blog"); got != 0 {
+		t.Fatalf("Count = %d before any request", got)
+	}
+	doneA := f.Begin("blog")
+	doneB := f.Begin("blog")
+	doneShop := f.Begin("shop")
+	if blog, shop := f.Count("blog"), f.Count("shop"); blog != 2 || shop != 1 {
+		t.Fatalf("Count = %d for blog and %d for shop, want 2 and 1", blog, shop)
+	}
+	doneA()
+	doneA() // a second call counts nothing
+	if got := f.Count("blog"); got != 1 {
+		t.Errorf("Count = %d after one of two ended, want 1", got)
+	}
+	doneB()
+	doneShop()
+	if blog, shop := f.Count("blog"), f.Count("shop"); blog != 0 || shop != 0 {
+		t.Errorf("Count = %d and %d after all ended, want 0", blog, shop)
 	}
 }

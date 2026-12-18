@@ -438,11 +438,17 @@ func appRoutes(app App, gateUpstream string) []obj {
 	})
 }
 
+// AppUpstream is the address Caddy dials for an app's host port. The admin
+// API reports the upstreams by this address (Client.Upstreams).
+func AppUpstream(hostPort int) string {
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(hostPort))
+}
+
 // appProxy forwards to the app's public service on its loopback port.
 func appProxy(app App) obj {
 	return obj{
 		"handler":   "reverse_proxy",
-		"upstreams": []obj{{"dial": net.JoinHostPort("127.0.0.1", strconv.Itoa(app.HostPort))}},
+		"upstreams": []obj{{"dial": AppUpstream(app.HostPort)}},
 		// WebSocket and SSE work with the reverse proxy defaults (upgrades
 		// are passed through, event streams are flushed immediately).
 		"stream_close_delay": streamCloseDelay,

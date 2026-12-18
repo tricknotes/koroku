@@ -95,6 +95,9 @@ type Options struct {
 	// ReviewWatcher copies the parent's data into new review apps.
 	// Optional.
 	ReviewWatcher ReviewWatcher
+	// Forwards counts the requests forwarded to apps on the wake path.
+	// Optional.
+	Forwards ForwardCounter
 	// WakeHold is how long a request for a sleeping app waits for it.
 	// Default DefaultWakeHold.
 	WakeHold time.Duration
@@ -136,6 +139,7 @@ type Server struct {
 	pitrRestorer   PITRRestorer
 	users          UserLookup
 	waker          AppWaker
+	forwards       ForwardCounter
 	wakeHold       time.Duration
 	pulls          PullRequests
 	hostVerifier   HostVerifier
@@ -205,6 +209,7 @@ func New(opts Options) *Server {
 		pitrRestorer: opts.PITRRestorer,
 		users:        opts.Users,
 		waker:        opts.Waker,
+		forwards:     opts.Forwards,
 		pulls:        opts.Pulls,
 
 		hostVerifier:  opts.HostVerifier,

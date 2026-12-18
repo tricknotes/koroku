@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +153,47 @@ func TestClientLoadConnectionRefused(t *testing.T) {
 func TestClientDefaults(t *testing.T) {
 	if DefaultAdminURL != "http://127.0.0.1:2019" {
 		t.Errorf("DefaultAdminURL = %q", DefaultAdminURL)
+	}
+}
+
+func TestClientUpstreams(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/reverse_proxy/upstreams" {
+			t.Errorf("request = %s %s, want GET /reverse_proxy/upstreams", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `[{"address":"127.0.0.1:8080","num_requests":0,"fails":0},`+
+			`{"address":"127.0.0.1:20000","num_requests":7,"fails":0},`+
+			`{"address":"127.0.0.1:20001","num_requests":2,"fails":3}]`)
+	}))
+	defer srv.Close()
+
+	got, err := (&Client{AdminURL: srv.URL + "/"}).Upstreams(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"127.0.0.1:8080": 0, "127.0.0.1:20000": 7, "127.0.0.1:20001": 2}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Upstreams = %v, want %v", got, want)
+	}
+}
+
+func TestClientUpstreamsReportsFailures(t *testing.T) {
+	for name, handler := range map[string]http.HandlerFunc{
+		"status": func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, `{"error":"no such endpoint"}`, http.StatusNotFound)
+		},
+		"not JSON": func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, "<html>")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(handler)
+			defer srv.Close()
+			got, err := (&Client{AdminURL: srv.URL}).Upstreams(context.Background())
+			if err == nil {
+				t.Fatalf("Upstreams = %v, want an error", got)
+			}
+		})
 	}
 }

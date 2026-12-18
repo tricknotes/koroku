@@ -139,7 +139,8 @@ export default class IdleSleepSettings extends Component<Signature> {
               <span class="option-label">アクセスがない間は止める</span>
               <span class="option-hint" id="idle-sleep-hint">
                 最初のアクセスは起動を待ちます（Rails なら 5〜15
-                秒）。死活監視などの定期的なアクセスがあると休止しません。
+                秒）。死活監視などの定期的なアクセスがあるときと、WebSocket や
+                SSE がつながっている間は休止しません。
               </span>
             </span>
           </label>

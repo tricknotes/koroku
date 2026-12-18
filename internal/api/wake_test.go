@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -354,5 +355,58 @@ func TestIdleSleepSettings(t *testing.T) {
 	}
 	if rec := do(t, h, http.MethodGet, "/api/system"); !strings.Contains(rec.Body.String(), `"idle_sleep":{"available":false}`) {
 		t.Errorf("system: %s", rec.Body)
+	}
+}
+
+// recordingForwards is a ForwardCounter that keeps what it was told.
+type recordingForwards struct {
+	mu     sync.Mutex
+	began  []string
+	active int
+}
+
+func (c *recordingForwards) Begin(slug string) func() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.began = append(c.began, slug)
+	c.active++
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.active--
+	}
+}
+
+func (c *recordingForwards) state() ([]string, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.began), c.active
+}
+
+func TestForwardedRequestsAreCounted(t *testing.T) {
+	forwards := &recordingForwards{}
+	f := newWakeFixture(t, func(o *Options) { o.Forwards = forwards })
+
+	// A request that never reaches the app is not one in flight to it.
+	f.waker.err = errors.New("wake blog: health check did not pass")
+	if rec := f.forwarded(http.MethodGet, "/", "", "blog", nil); rec.Code != http.StatusBadGateway {
+		t.Fatalf("failed wake: status = %d", rec.Code)
+	}
+	if began, _ := forwards.state(); len(began) != 0 {
+		t.Fatalf("counted %v for a request that was not forwarded", began)
+	}
+
+	f.waker.mu.Lock()
+	f.waker.err = nil
+	f.waker.mu.Unlock()
+	if rec := f.forwarded(http.MethodGet, "/", "", "blog", nil); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	began, active := forwards.state()
+	if !slices.Equal(began, []string{"blog"}) {
+		t.Errorf("counted %v, want one request to blog", began)
+	}
+	if active != 0 {
+		t.Errorf("%d requests still counted after the answer", active)
 	}
 }
