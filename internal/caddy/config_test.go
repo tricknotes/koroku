@@ -1083,7 +1083,7 @@ func TestGenerateHoldsRequests(t *testing.T) {
 						switch {
 						case appDials[dial]:
 							held++
-							wantLB := map[string]any{"try_duration": "30s", "try_interval": "250ms"}
+							wantLB := map[string]any{"try_duration": "30s", "try_interval": "1s"}
 							if !reflect.DeepEqual(lb, wantLB) {
 								t.Errorf("proxy to %s: load_balancing = %v, want %v", dial, lb, wantLB)
 							}
