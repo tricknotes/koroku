@@ -184,6 +184,60 @@ func TestLiveLogStreamEndsWithTheRole(t *testing.T) {
 	owner.staysOpen()
 }
 
+// A log that never pauses leaves the stream no idle moment: the heartbeat,
+// and with it the question whether the reader may still read, must come
+// around all the same.
+func TestLiveLogStreamOfABusyLogEndsWithTheRole(t *testing.T) {
+	const backlog = 400_000
+	fastStreams(t)
+	logs := &fakeLogs{buffer: backlog}
+	f := newRoleFixture(t, func(o *Options) { o.Logs = logs })
+	ts := httptest.NewServer(f.h)
+	t.Cleanup(ts.Close)
+
+	req, err := http.NewRequest(http.MethodGet, ts.URL+liveLogsPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header = cookiesOf(f.as[viewerID])
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("opening the stream: %d", resp.StatusCode)
+	}
+	received := make(chan int, 1)
+	go func() {
+		n := 0
+		lines := bufio.NewScanner(resp.Body)
+		for lines.Scan() {
+			if strings.HasPrefix(lines.Text(), "data:") {
+				n++
+			}
+		}
+		received <- n
+	}()
+
+	// More lines wait than the stream can send before the role is gone.
+	live := logs.subscription("blog")
+	for i := range backlog {
+		live <- LogLine{Service: "web", Time: time.Unix(0, int64(i)), Line: "busy"}
+	}
+	if rec := f.owner.do(http.MethodDelete, fmt.Sprintf("/api/members/%d/roles/blog", viewerID), "", originHeader); rec.Code != http.StatusOK {
+		t.Fatalf("removing the role: %d %s", rec.Code, rec.Body)
+	}
+	select {
+	case n := <-received:
+		if n == backlog {
+			t.Errorf("the stream sent all %d waiting lines before it asked whether the reader may still read", n)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the stream stayed open")
+	}
+}
+
 func TestLiveLogStreamEndsWithTheSession(t *testing.T) {
 	f := newStreamFixture(t)
 	manager := f.as[managerID]
