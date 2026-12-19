@@ -164,6 +164,7 @@ var settingFields = []settingField{
 	{name: "dump_hook_command", get: func(a store.App) any { return a.DumpHookCommand }},
 	{name: "backup_before_deploy", get: func(a store.App) any { return a.BackupBeforeDeploy }},
 	{name: "dump_interval_hours", get: func(a store.App) any { return a.DumpIntervalHours }},
+	{name: "restore_drill_days", get: func(a store.App) any { return a.RestoreDrillDays }},
 	{name: "pitr_service", get: func(a store.App) any { return a.PITRService }},
 	{name: "load_hook_service", get: func(a store.App) any { return a.LoadHookService }},
 	{name: "load_hook_command", get: func(a store.App) any { return a.LoadHookCommand }},

@@ -17,6 +17,7 @@ export type AttentionItem =
   | { kind: 'backup-app'; slug: string }
   | { kind: 'backup-run' }
   | { kind: 'backup-system' }
+  | { kind: 'drill'; slug: string; status: 'failed' | 'warning' }
   | { kind: 'deployment'; slug: string; deployment: Deployment }
   | { kind: 'domains'; slug: string; count: number };
 
@@ -35,7 +36,8 @@ export function diskOverLimit(system: SystemInfo): boolean {
  * Everything that needs attention, host first: the disk above the limit at
  * which deployments are refused, koroku coming back from an end that was
  * not on purpose within the last day, failed backups (the run, the system, then
- * each app), no successful backup for 24 hours, apps
+ * each app), no successful backup for 24 hours, apps whose latest restore
+ * drill failed or warned, apps
  * whose latest deployment failed and apps with domains awaiting DNS
  * verification. Empty when all is well; data that could not be loaded
  * (`null`) contributes nothing.
@@ -79,6 +81,18 @@ export function attentionItems(
   if (backups?.configured && backups.warning) {
     items.push({ kind: 'backup', lastSuccessAt: backups.last_success_at });
   }
+  // A backup that cannot be restored is as bad as none (ARCHITECTURE
+  // 10.12): failed drills first, then those that warned.
+  if (backups?.configured) {
+    const drills = backups.drill_problems ?? [];
+    for (const status of ['failed', 'warning'] as const) {
+      for (const problem of drills) {
+        if (problem.status === status) {
+          items.push({ kind: 'drill', slug: problem.app, status });
+        }
+      }
+    }
+  }
   for (const app of apps ?? []) {
     if (app.latest_deployment?.status === 'failed') {
       items.push({
@@ -95,12 +109,16 @@ export function attentionItems(
   return items;
 }
 
-/** Failed backups: the banner turns from a warning into an error. */
+/**
+ * Failed backups, or backups a drill could not restore: the banner turns
+ * from a warning into an error.
+ */
 export function hasBackupFailure(items: AttentionItem[]): boolean {
   return items.some(
     (item) =>
       item.kind === 'backup-app' ||
       item.kind === 'backup-run' ||
-      item.kind === 'backup-system',
+      item.kind === 'backup-system' ||
+      (item.kind === 'drill' && item.status === 'failed'),
   );
 }

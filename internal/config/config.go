@@ -95,6 +95,18 @@ type Backup struct {
 	ResticPasswordFile string `toml:"restic_password_file"`
 	// Hour is the local hour (in Timezone) of the daily backup.
 	Hour int `toml:"hour"`
+	// DrillHour is the local hour of the scheduled restore drills
+	// (ARCHITECTURE 10.12).
+	DrillHour int `toml:"drill_hour"`
+	// DrillCPUs and DrillMemory bound the container a restore drill loads
+	// a dump into.
+	DrillCPUs   float64 `toml:"drill_cpus"`
+	DrillMemory string  `toml:"drill_memory"`
+	// DrillAccessKeyID and DrillSecretAccessKey are an optional key that
+	// can only read the bucket. Restore drills read the repository with it,
+	// without locks.
+	DrillAccessKeyID     string `toml:"drill_access_key_id"`
+	DrillSecretAccessKey string `toml:"drill_secret_access_key"`
 }
 
 // GitHub holds the GitHub App used for login and repository access.
@@ -234,7 +246,7 @@ func Default() Config {
 		Timezone:      "Asia/Tokyo",
 		Storage:       Storage{Region: "auto"},
 		Logs:          Logs{RetentionDays: 14, ArchiveIntervalHours: 4, DailyLimitMB: 100},
-		Backup:        Backup{ResticPasswordFile: "/etc/koroku/restic.key", Hour: 3},
+		Backup:        Backup{ResticPasswordFile: "/etc/koroku/restic.key", Hour: 3, DrillHour: 4, DrillCPUs: 1, DrillMemory: "1g"},
 		Tasks:         Tasks{TimeoutMinutes: 30},
 		Caddy: Caddy{
 			Enabled:      true,
@@ -276,7 +288,8 @@ func Load(path string) (Config, error) {
 // HasSecrets reports whether the configuration itself contains credentials
 // (as opposed to pointing at key files).
 func (c Config) HasSecrets() bool {
-	return c.GitHub.ClientSecret != "" || c.GitHub.WebhookSecret != "" || c.Storage.SecretAccessKey != ""
+	return c.GitHub.ClientSecret != "" || c.GitHub.WebhookSecret != "" || c.Storage.SecretAccessKey != "" ||
+		c.Backup.DrillSecretAccessKey != ""
 }
 
 // Parse decodes TOML text, applies defaults and validates the result.
@@ -380,6 +393,18 @@ func (c Config) Validate() error {
 	}
 	if c.Backup.Hour < 0 || c.Backup.Hour > 23 {
 		errs = append(errs, fmt.Errorf("backup.hour %d must be between 0 and 23", c.Backup.Hour))
+	}
+	if c.Backup.DrillHour < 0 || c.Backup.DrillHour > 23 {
+		errs = append(errs, fmt.Errorf("backup.drill_hour %d must be between 0 and 23", c.Backup.DrillHour))
+	}
+	if c.Backup.DrillCPUs <= 0 || c.Backup.DrillCPUs > 64 {
+		errs = append(errs, fmt.Errorf("backup.drill_cpus %g must be more than 0", c.Backup.DrillCPUs))
+	}
+	if !memoryLimitPattern.MatchString(c.Backup.DrillMemory) {
+		errs = append(errs, fmt.Errorf("backup.drill_memory %q must be a number with an optional unit (b, k, m, g), for example 1g", c.Backup.DrillMemory))
+	}
+	if (c.Backup.DrillAccessKeyID == "") != (c.Backup.DrillSecretAccessKey == "") {
+		errs = append(errs, errors.New("backup.drill_access_key_id and backup.drill_secret_access_key go together"))
 	}
 	if m := c.Tasks.TimeoutMinutes; m < 1 || m > 1440 {
 		errs = append(errs, fmt.Errorf("tasks.timeout_minutes %d must be between 1 and 1440", m))

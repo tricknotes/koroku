@@ -14,6 +14,7 @@ import BackupForm, {
   type VolumeChoice,
 } from 'koroku-console/utils/backup-form';
 import { findPreset, HOOK_PRESETS } from 'koroku-console/utils/db-copy';
+import { DRILL_INTERVALS } from 'koroku-console/utils/restore-drill';
 import {
   inputChecked,
   inputValue,
@@ -45,7 +46,8 @@ interface Signature {
 
 /**
  * What the backups take (ARCHITECTURE 10.2, 10.8): the volumes, the dump
- * hook and how often it runs, and whether a deployment backs up first. On
+ * hook and how often it runs, whether a deployment backs up first, and how
+ * often a restore drill proves the backups can be restored (10.12). On
  * the backup settings page, shown once backups are configured; the backups
  * tab shows a summary.
  */
@@ -124,6 +126,7 @@ export default class BackupSettings extends Component<Signature> {
       'dump_hook_service',
       'dump_hook_command',
       'dump_interval_hours',
+      'restore_drill_days',
     ]);
     return Object.entries(this.errors)
       .filter(([name]) => !known.has(name))
@@ -132,6 +135,11 @@ export default class BackupSettings extends Component<Signature> {
 
   chooseInterval = (event: Event) => {
     this.form.dumpIntervalHours = Number(inputValue(event));
+    this.touch();
+  };
+
+  chooseDrillDays = (event: Event) => {
+    this.form.restoreDrillDays = Number(inputValue(event));
     this.touch();
   };
 
@@ -479,6 +487,40 @@ export default class BackupSettings extends Component<Signature> {
                 </label>
               </div>
             </div>
+
+            {{#if this.form.drillAvailable}}
+              <div class="form-group" data-test-drill-settings>
+                <div>
+                  <h3 class="form-group-title">リストアの訓練</h3>
+                  <p class="form-group-description">
+                    最新のスナップショットを本番から切り離した場所へ戻して、戻せることを確かめます。本番のデータやコンテナには触れません。
+                  </p>
+                </div>
+                <div class="form-group-body">
+                  <FormField
+                    @label="定期の訓練"
+                    @hint="夜間（日次のバックアップのあと）に、前回の訓練からこの日数がたっていれば訓練します。結果はバックアップタブに出ます。"
+                    @error={{this.errors.restore_drill_days}}
+                    data-test-field-group="restore_drill_days"
+                    as |field|
+                  >
+                    <select
+                      id={{field.id}}
+                      aria-describedby={{field.describedBy}}
+                      data-test-field="restore_drill_days"
+                      {{on "change" this.chooseDrillDays}}
+                    >
+                      {{#each DRILL_INTERVALS key="days" as |choice|}}
+                        <option
+                          value={{choice.days}}
+                          selected={{eq choice.days this.form.restoreDrillDays}}
+                        >{{choice.label}}</option>
+                      {{/each}}
+                    </select>
+                  </FormField>
+                </div>
+              </div>
+            {{/if}}
 
             <div aria-live="polite">
               <ErrorMessage @error={{this.saveError}} />

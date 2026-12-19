@@ -493,6 +493,10 @@ type fakeBackupManager struct {
 
 func (f *fakeBackupManager) State() backup.State { return f.state }
 
+func (f *fakeBackupManager) BeginDrill(context.Context) (*backup.Drill, error) {
+	return nil, backup.ErrBusy
+}
+
 func (f *fakeBackupManager) Start(_ context.Context, trigger backup.Trigger) (*backup.Run, error) {
 	if f.startErr != nil {
 		return nil, f.startErr

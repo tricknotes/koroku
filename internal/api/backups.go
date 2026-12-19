@@ -251,9 +251,14 @@ func (s *Server) handleBackupStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	configured := s.backups != nil
 	problems := []backupProblemJSON{}
+	drillProblems := []drillProblemJSON{}
 	systemFailed := false
 	if configured {
 		if problems, err = s.backupProblems(r); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		if drillProblems, err = s.drillProblems(r); err != nil {
 			s.internalError(w, r, err)
 			return
 		}
@@ -287,6 +292,9 @@ func (s *Server) handleBackupStatus(w http.ResponseWriter, r *http.Request) {
 		// the system's did not (ARCHITECTURE 10.2).
 		"problems":      problems,
 		"system_failed": systemFailed,
+		// The apps whose latest restore drill failed or warned
+		// (ARCHITECTURE 10.12).
+		"drill_problems": drillProblems,
 	})
 }
 

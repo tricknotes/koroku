@@ -56,6 +56,15 @@ import {
   newRestore,
   settleCopies,
 } from './db-copy.mjs';
+import {
+  drillHistory,
+  drillJson,
+  drillList,
+  drillLog,
+  drillProblems,
+  newDrill,
+  settleDrills,
+} from './drills.mjs';
 import { LOG_SCENARIOS, registerLogRoutes } from './logs.mjs';
 import { memoryHistory } from './memory.mjs';
 import { composeView, containerView } from './compose.mjs';
@@ -109,12 +118,14 @@ function stateOf(name) {
   if (!states.has(name)) {
     const state = buildScenario(name);
     state.dbCopies = copyHistory(name);
+    state.drills = drillHistory(name, state);
     states.set(name, state);
   }
   const state = states.get(name);
   settle(state);
   settleBackups(state);
   settleCopies(state);
+  settleDrills(state);
   return state;
 }
 
@@ -509,6 +520,15 @@ route('PATCH', '/api/apps/:slug', (context) => {
     throw new HttpError(422, 'validation_failed', {
       auto_deploy_workflow:
         'must be a .yml or .yaml file directly in .github/workflows/',
+    });
+  }
+  // Scheduled restore drills (ARCHITECTURE 10.12).
+  if (
+    body.restore_drill_days !== undefined &&
+    ![0, 1, 7, 14, 30].includes(body.restore_drill_days)
+  ) {
+    throw new HttpError(422, 'validation_failed', {
+      restore_drill_days: 'must be 0, 1, 7, 14 or 30',
     });
   }
   // Blue/green deploys (ARCHITECTURE 7.2).
@@ -1295,9 +1315,18 @@ route('DELETE', '/api/apps/:slug/domains/:id', (context) => {
 // Runtime logs: the live tail, the search and the archives (logs.mjs).
 registerLogRoutes(route, { appOf, HttpError });
 
-route('GET', '/api/backups', ({ state }) => {
+route('GET', '/api/backups', ({ state, scenario }) => {
   if (state.backupsDown) throw new HttpError(500, 'internal');
-  return state.backups;
+  return {
+    ...state.backups,
+    // Only the apps the user has a role on (ARCHITECTURE 10.12).
+    drill_problems: state.backups.configured
+      ? drillProblems(
+          state,
+          (slug) => !isMember(scenario) || Boolean(roleOf(scenario, slug)),
+        )
+      : [],
+  };
 });
 route('POST', '/api/backups', ({ state }) => {
   if (!state.backups.configured) throw new HttpError(503, 'not_configured');
@@ -1368,6 +1397,62 @@ route('GET', '/api/apps/:slug/volumes', (context) => {
   const app = appOf(context);
   if (context.state.volumesDown) throw new HttpError(500, 'internal');
   return { volumes: appVolumes(context.state, app) };
+});
+
+// Restore drills (drills.mjs, ARCHITECTURE 10.12).
+function findDrill(context) {
+  const app = appOf(context);
+  const found = (context.state.drills.get(app.slug) ?? []).find(
+    (entry) => entry.id === Number(context.params.id),
+  );
+  if (!found) throw notFound();
+  return { app, found };
+}
+
+route('GET', '/api/apps/:slug/restore-drills', (context) =>
+  drillList(context.state, appOf(context)),
+);
+route('POST', '/api/apps/:slug/restore-drills', (context) => {
+  const { state, body } = context;
+  const app = appOf(context);
+  if (!state.backups.configured) throw new HttpError(503, 'not_configured');
+  const snapshotId = body.snapshot_id ?? '';
+  if (snapshotId && !/^[0-9a-f]{8,64}$/.test(snapshotId)) {
+    throw new HttpError(422, 'validation_failed', {
+      snapshot_id: 'is not a snapshot ID',
+    });
+  }
+  // One restic operation at a time on the whole host.
+  const busy =
+    state.backups.running ||
+    [...state.drills.values()].some((list) =>
+      list.some((entry) => entry.status === 'running'),
+    );
+  if (busy) throw new HttpError(409, 'busy');
+  let snapshot = null;
+  if (snapshotId) {
+    const list = state.snapshots?.get(app.slug) ?? snapshots();
+    snapshot = list.find((entry) => entry.id.startsWith(snapshotId));
+    if (!snapshot) throw notFound('snapshot_not_found');
+  }
+  if (!app.dump_hook_command && !app.current_deployment) {
+    throw new HttpError(422, 'nothing_to_drill');
+  }
+  const entry = newDrill(app, snapshot, { actor: userOf(context.scenario) });
+  state.drills.set(app.slug, [entry, ...(state.drills.get(app.slug) ?? [])]);
+  return { status: 202, json: drillJson(entry) };
+});
+route('GET', '/api/apps/:slug/restore-drills/:id/log', (context) => {
+  const { app, found } = findDrill(context);
+  const log = drillLog(found, app);
+  if (context.query.get('format') === 'text') {
+    return { text: log.lines.join('\n') + '\n' };
+  }
+  return {
+    sse: log.lines,
+    end: log.end,
+    next: log.next && (() => (settleDrills(context.state), log.next())),
+  };
 });
 
 // Database copies into staging apps (db-copy.mjs).
@@ -1699,7 +1784,7 @@ const ACCESS = [
   [
     'manage',
     'POST',
-    /^\/api\/apps\/([^/]+)\/(domains|task-runs|db-copies|db-restores|backups\/restore)(\/.*)?$/,
+    /^\/api\/apps\/([^/]+)\/(domains|task-runs|db-copies|db-restores|restore-drills|backups\/restore)(\/.*)?$/,
   ],
   ['manage', 'PATCH', /^\/api\/apps\/([^/]+)\/domains\//],
   ['manage', 'DELETE', /^\/api\/apps\/([^/]+)\/domains\//],

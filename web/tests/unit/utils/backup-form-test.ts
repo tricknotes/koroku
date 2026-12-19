@@ -140,6 +140,29 @@ module('Unit | Utility | backup-form', function () {
     assert.deepEqual(olderForm.patch(older), {}, 'a backend without intervals');
   });
 
+  test('the restore drill interval is sent when it changed, to a backend that knows it', function (assert) {
+    const app = makeApp({
+      backup_exclude_volumes: [],
+      backup_before_deploy: false,
+      restore_drill_days: 7,
+    });
+    const form = new BackupForm(app);
+    assert.true(form.drillAvailable);
+    assert.strictEqual(form.restoreDrillDays, 7);
+    assert.deepEqual(form.patch(app), {}, 'unchanged');
+    form.restoreDrillDays = 0;
+    assert.deepEqual(form.patch(app), { restore_drill_days: 0 }, 'turned off');
+
+    const older = makeApp({
+      backup_exclude_volumes: [],
+      backup_before_deploy: false,
+    });
+    const olderForm = new BackupForm(older);
+    assert.false(olderForm.drillAvailable);
+    olderForm.restoreDrillDays = 1;
+    assert.deepEqual(olderForm.patch(older), {}, 'a backend without drills');
+  });
+
   test('parseList splits on commas and whitespace', function (assert) {
     assert.deepEqual(parseList(''), []);
     assert.deepEqual(parseList(' a, b ,,c\nd '), ['a', 'b', 'c', 'd']);

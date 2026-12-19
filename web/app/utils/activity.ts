@@ -42,6 +42,7 @@ const SETTING_LABELS: Record<string, string> = {
   dump_hook_command: 'ダンプフックのコマンド',
   backup_before_deploy: 'デプロイ前のバックアップ',
   dump_interval_hours: 'ダンプの間隔（時間）',
+  restore_drill_days: 'リストアの訓練の間隔（日）',
   pitr_service: '時点指定の復旧のサービス',
   load_hook_service: 'ロードフックのサービス',
   load_hook_command: 'ロードフックのコマンド',

@@ -13,6 +13,7 @@ import ConfirmDialog from 'koroku-console/components/confirm-dialog';
 import DbCopyPanel from 'koroku-console/components/db-copy-panel';
 import DumpRestorePanel from 'koroku-console/components/dump-restore-panel';
 import PitrPanel from 'koroku-console/components/pitr-panel';
+import RestoreDrillPanel from 'koroku-console/components/restore-drill-panel';
 import CopyButton from 'koroku-console/components/copy-button';
 import EmptyState from 'koroku-console/components/empty-state';
 import ErrorMessage from 'koroku-console/components/error-message';
@@ -34,6 +35,11 @@ import {
 import { canRestoreDump } from 'koroku-console/utils/db-copy';
 import { formatBytes, formatDateTimeJst } from 'koroku-console/utils/format';
 import Loadable from 'koroku-console/utils/loadable';
+import RestoreDrillRunner from 'koroku-console/utils/restore-drill-runner';
+import {
+  DEFAULT_DRILL_DAYS,
+  drillIntervalLabel,
+} from 'koroku-console/utils/restore-drill';
 import { can } from 'koroku-console/utils/roles';
 import { BACKUP_TRIGGER_LABELS } from 'koroku-console/utils/status';
 import type {
@@ -79,6 +85,14 @@ function restoreDumpLabel(snapshot: Snapshot): string {
   return `${snapshot.target} の DB をこのダンプの時点に戻す`;
 }
 
+function drillLabel(snapshot: Snapshot): string {
+  return `${snapshot.target} をこのスナップショットから戻せるか訓練で試す`;
+}
+
+function shortId(id: string): string {
+  return id.slice(0, 8);
+}
+
 function intervalLabel(hours: number): string {
   return (
     DUMP_INTERVALS.find((choice) => choice.hours === hours)?.label ??
@@ -111,6 +125,8 @@ export default class AppBackupsTemplate extends Component<Signature> {
     this.api.getAppBackupStatus(this.slug),
   );
   snapshots = new Loadable<Snapshot[]>(() => this.api.listSnapshots(this.slug));
+  /** Restore drills (ARCHITECTURE 10.12), started here and on the rows. */
+  drills: RestoreDrillRunner;
 
   @tracked starting = false;
   @tracked runError: unknown = null;
@@ -125,8 +141,10 @@ export default class AppBackupsTemplate extends Component<Signature> {
 
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
+    this.drills = new RestoreDrillRunner(this.api, this.slug);
     void this.load();
     this.poller.every(this, RUNNING_INTERVAL, () => this.followRun());
+    this.poller.every(this, RUNNING_INTERVAL, () => this.drills.follow());
     this.poller.every(this, IDLE_INTERVAL, () => this.refreshOverview());
   }
 
@@ -171,6 +189,11 @@ export default class AppBackupsTemplate extends Component<Signature> {
     return this.snapshots.loaded && this.snapshots.value?.length === 0;
   }
 
+  /** A backend that knows restore drills reports their interval. */
+  get drillsAvailable(): boolean {
+    return this.app.restore_drill_days !== undefined;
+  }
+
   /** Whether this dump can be loaded back into the app from here. */
   canRestore = (snapshot: Snapshot): boolean =>
     canRestoreDump(this.app, snapshot);
@@ -197,6 +220,12 @@ export default class AppBackupsTemplate extends Component<Signature> {
     return intervalLabel(this.app.dump_interval_hours ?? 24);
   }
 
+  get drillIntervalText(): string {
+    return drillIntervalLabel(
+      this.app.restore_drill_days ?? DEFAULT_DRILL_DAYS,
+    );
+  }
+
   get lateHours(): number {
     return (this.app.dump_interval_hours ?? 24) * 2;
   }
@@ -213,7 +242,11 @@ export default class AppBackupsTemplate extends Component<Signature> {
   private async load(): Promise<void> {
     await this.overview.load();
     if (!this.overview.value?.configured) return;
-    await Promise.all([this.status.load(), this.snapshots.load()]);
+    await Promise.all([
+      this.status.load(),
+      this.snapshots.load(),
+      this.drillsAvailable ? this.drills.load() : null,
+    ]);
   }
 
   /** What a finished run may have changed: snapshots, and volumes it saw. */
@@ -285,6 +318,9 @@ export default class AppBackupsTemplate extends Component<Signature> {
   closeDumpRestore = () => {
     this.dumpToRestore = null;
   };
+
+  /** Starts a drill of one snapshot; its progress shows in the drill section. */
+  drillSnapshot = (snapshot: Snapshot) => this.drills.start(snapshot);
 
   confirmRestore = async () => {
     const snapshot = this.restoring;
@@ -404,6 +440,13 @@ export default class AppBackupsTemplate extends Component<Signature> {
               volume
               <strong>{{this.restored.target}}</strong>
               をリストアしました。アプリは元の状態に戻っています。
+            </Banner>
+          {{/if}}
+          {{#if this.drills.startedFor}}
+            <Banner data-test-drill-started>
+              スナップショット
+              <code>{{shortId this.drills.startedFor.id}}</code>
+              （{{this.drills.startedFor.target}}）の訓練を始めました。進み具合と結果は「リストアの訓練」に出ます。
             </Banner>
           {{/if}}
           <ErrorMessage @error={{this.restoreError}} />
@@ -530,7 +573,7 @@ export default class AppBackupsTemplate extends Component<Signature> {
                         </div>
                         <div class="snapshot-action">
                           {{#if this.readOnly}}
-                            {{! Restoring and downloading need manage. }}
+                            {{! Restoring, downloading and drills need manage. }}
                           {{else if (isVolume snapshot)}}
                             <Button
                               @size="small"
@@ -561,6 +604,17 @@ export default class AppBackupsTemplate extends Component<Signature> {
                               data-test-snapshot-download
                               {{on "click" this.checkDownload}}
                             >ダウンロード</a>
+                          {{/if}}
+                          {{#if this.canManage}}
+                            {{#if this.drillsAvailable}}
+                              <Button
+                                @size="small"
+                                @disabled={{this.drills.busy}}
+                                aria-label={{drillLabel snapshot}}
+                                data-test-snapshot-drill
+                                {{on "click" (fn this.drillSnapshot snapshot)}}
+                              >試す</Button>
+                            {{/if}}
                           {{/if}}
                         </div>
                       </Row>
@@ -611,6 +665,10 @@ export default class AppBackupsTemplate extends Component<Signature> {
           </AsyncView>
         </section>
 
+        {{#if this.drillsAvailable}}
+          <RestoreDrillPanel @model={{@model}} @runner={{this.drills}} />
+        {{/if}}
+
         <SettingsSummary
           @app={{this.app}}
           @title="バックアップの設定"
@@ -632,6 +690,10 @@ export default class AppBackupsTemplate extends Component<Signature> {
           {{#if this.app.dump_hook_service}}
             <dt>ダンプの間隔</dt>
             <dd data-test-backup-summary-interval>{{this.intervalText}}</dd>
+          {{/if}}
+          {{#if this.drillsAvailable}}
+            <dt>定期の訓練</dt>
+            <dd data-test-backup-summary-drill>{{this.drillIntervalText}}</dd>
           {{/if}}
           <dt>デプロイの前</dt>
           <dd data-test-backup-summary-before-deploy>
