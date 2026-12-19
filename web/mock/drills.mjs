@@ -315,7 +315,7 @@ export function drillProblems(state, visible) {
 /** The lines of a drill's log, each with when it is written. */
 function script(entry, app) {
   const slug = app?.slug ?? 'app';
-  const project = `korokudrill-${entry.id}`;
+  const project = `korokudrill-${slug}-${entry.id}`;
   const targets =
     entry.status === 'running' ? entry.mockTargets : entry.targets;
   const lines = [

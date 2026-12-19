@@ -27,14 +27,14 @@ const cleanupTimeout = 2 * time.Minute
 // dump into the hook and removes the project again, whatever happened.
 func (j *job) load(ctx context.Context, p planned, spec compose.DrillSpec, work string, log *drillLog) (int64, error) {
 	s, app := j.s, j.app
-	project := ProjectName(j.record.ID)
+	project := ProjectName(app.Slug, j.record.ID)
 	file := filepath.Join(work, "compose.json")
 	// The file holds the app's variables.
 	if err := os.WriteFile(file, spec.File, 0o600); err != nil {
 		return 0, fmt.Errorf("write the drill project: %w", err)
 	}
 	defer func() { _ = os.Remove(file) }()
-	defer s.removeProject(context.WithoutCancel(ctx), j.record.ID, file, log)
+	defer s.removeProject(context.WithoutCancel(ctx), app.Slug, j.record.ID, file, log)
 
 	log.Printf("Starting service %s alone in project %s: internal network only, no published ports, new volumes, at most %g CPU and %s of memory.",
 		spec.Service, project, s.opts.Limits.CPUs, formatBytes(s.opts.Limits.MemoryBytes))
@@ -154,14 +154,14 @@ func (w *pipeWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// removeProject takes down the drill project with its volumes. With file
-// set the project is read from it; otherwise from the containers' labels.
-// The volumes that carry the drill's label are removed as well, in case
-// Compose left one behind.
-func (s *Service) removeProject(ctx context.Context, id int64, file string, log *drillLog) {
+// removeProject takes down drill id of the app slug with its volumes.
+// With file set the project is read from it; otherwise from the
+// containers' labels. The volumes that carry the drill's label are removed
+// as well, in case Compose left one behind.
+func (s *Service) removeProject(ctx context.Context, slug string, id int64, file string, log *drillLog) {
 	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
-	project := ProjectName(id)
+	project := ProjectName(slug, id)
 	args := []string{"compose", "-p", project}
 	if file != "" {
 		if _, err := os.Stat(file); err == nil {
@@ -178,17 +178,24 @@ func (s *Service) removeProject(ctx context.Context, id int64, file string, log 
 	} else if log != nil {
 		log.Printf("Removed project %s and its volumes.", project)
 	}
-	s.removeVolumes(ctx, compose.DrillLabel+"="+fmt.Sprint(id))
+	s.removeVolumes(ctx, func(name string) bool { return name == Name(slug, id) })
 }
 
-// removeVolumes removes the volumes that carry the given label filter.
-func (s *Service) removeVolumes(ctx context.Context, label string) {
+// removeVolumes removes the volumes whose drill label value keep accepts.
+func (s *Service) removeVolumes(ctx context.Context, keep func(name string) bool) {
 	var out bytes.Buffer
-	if err := s.docker(ctx, "", &out, "volume", "ls", "-q", "--filter", "label="+label); err != nil {
+	if err := s.docker(ctx, "", &out, "volume", "ls", "--filter", "label="+compose.DrillLabel,
+		"--format", `{{.Name}}\t{{.Label "`+compose.DrillLabel+`"}}`); err != nil {
 		s.opts.Logger.Error("listing drill volumes failed", "error", err)
 		return
 	}
-	names := strings.Fields(out.String())
+	var names []string
+	for _, line := range strings.Split(out.String(), "\n") {
+		volume, label, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if ok && volume != "" && keep(label) {
+			names = append(names, volume)
+		}
+	}
 	if len(names) == 0 {
 		return
 	}
@@ -207,29 +214,41 @@ func (s *Service) docker(ctx context.Context, dir string, out io.Writer, args ..
 }
 
 // Recover cleans up after a previous process: drills it left running are
-// recorded as failed, and every drill project, volume and scratch
-// directory still on the host is removed. It is called once at startup,
-// before the schedule runs.
+// recorded as failed, and the drill projects, volumes and scratch
+// directories of this koroku's apps still on the host are removed. It is
+// called once at startup, before the schedule runs. Drill projects of
+// apps this koroku does not have are left alone: they belong to another
+// koroku on the same Docker host.
 func (s *Service) Recover(ctx context.Context) {
 	drills, err := s.opts.Store.FailInterruptedRestoreDrills(ctx, s.opts.Clock.Now())
 	if err != nil {
 		s.opts.Logger.Error("recovering interrupted restore drills failed", "error", err)
 	}
+	apps, err := s.opts.Store.ListApps(ctx)
+	if err != nil {
+		s.opts.Logger.Error("listing apps to clean up restore drills failed", "error", err)
+	}
+	slugs := map[int64]string{}
+	own := map[string]bool{}
+	for _, app := range apps {
+		slugs[app.ID] = app.Slug
+		own[app.Slug] = true
+	}
 	for _, d := range drills {
 		s.opts.Logger.Warn("restore drill was interrupted by a restart", "drill", d.ID)
-		s.removeProject(ctx, d.ID, "", nil)
+		if slug := slugs[d.AppID]; slug != "" {
+			s.removeProject(ctx, slug, d.ID, "", nil)
+		}
 	}
 	for _, name := range s.leftoverProjects(ctx) {
-		id, ok := strings.CutPrefix(name, "korokudrill-")
-		if !ok {
-			continue
-		}
-		var n int64
-		if _, err := fmt.Sscan(id, &n); err == nil && ProjectName(n) == name {
-			s.removeProject(ctx, n, "", nil)
+		if slug, id, ok := parseName(strings.TrimPrefix(name, projectPrefix)); ok && own[slug] {
+			s.removeProject(ctx, slug, id, "", nil)
 		}
 	}
-	s.removeVolumes(ctx, compose.DrillLabel)
+	s.removeVolumes(ctx, func(name string) bool {
+		slug, _, ok := parseName(name)
+		return ok && own[slug]
+	})
 	entries, err := os.ReadDir(s.opts.WorkDir)
 	if err != nil {
 		return
@@ -257,7 +276,7 @@ func (s *Service) leftoverProjects(ctx context.Context) []string {
 	}
 	var names []string
 	for _, p := range projects {
-		if strings.HasPrefix(p.Name, "korokudrill-") {
+		if strings.HasPrefix(p.Name, projectPrefix) {
 			names = append(names, p.Name)
 		}
 	}

@@ -18,7 +18,8 @@ import (
 // DrillNetwork is the only network of a drill project.
 const DrillNetwork = "drill"
 
-// DrillLabel marks the containers of a drill project with the drill's ID.
+// DrillLabel marks the containers and volumes of a drill project with the
+// drill's name.
 const DrillLabel = "dev.koroku.drill"
 
 // drillServiceKeys are the settings copied from the service. Anything else
@@ -63,15 +64,15 @@ type DrillSpec struct {
 // DrillProject builds the drill project of one service of a release.
 // project is the merged, resolved configuration of the release
 // (`docker compose config --format json`), service the name of the service
-// in it, releaseDir the directory the release runs from, and drillID the
-// value of DrillLabel.
+// in it, releaseDir the directory the release runs from, and label the
+// value of DrillLabel on the service and its volumes.
 //
 // Mounts are rewritten: named volumes and anything that is not a read-only
 // bind mount from inside the release directory become new volumes of the
 // drill project; tmpfs mounts stay. A read-only bind mount from inside the
 // release (a configuration file) is kept, with symlinks resolved, so that
 // it cannot lead out of the release.
-func DrillProject(project Project, service, releaseDir string, drillID int64, lim DrillLimits) (DrillSpec, error) {
+func DrillProject(project Project, service, releaseDir, label string, lim DrillLimits) (DrillSpec, error) {
 	svc, ok := project.Services[service]
 	if !ok {
 		return DrillSpec{}, fmt.Errorf("the release has no service %q", service)
@@ -139,11 +140,11 @@ func DrillProject(project Project, service, releaseDir string, drillID int64, li
 	out["pids_limit"] = lim.Pids
 	out["restart"] = "no"
 	out["pull_policy"] = "never"
-	out["labels"] = map[string]string{DrillLabel: fmt.Sprint(drillID)}
+	out["labels"] = map[string]string{DrillLabel: label}
 
 	volumes := map[string]any{}
 	for _, name := range spec.Volumes {
-		volumes[name] = map[string]any{"labels": map[string]string{DrillLabel: fmt.Sprint(drillID)}}
+		volumes[name] = map[string]any{"labels": map[string]string{DrillLabel: label}}
 	}
 	file := map[string]any{
 		"services": map[string]any{service: out},

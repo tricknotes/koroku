@@ -279,7 +279,7 @@ func TestDrillRestoresEveryTargetInIsolation(t *testing.T) {
 		t.Errorf("the load hook read %q", e.loaded.String())
 	}
 	cmds := e.commands()
-	project := ProjectName(d.ID)
+	project := ProjectName(e.app.Slug, d.ID)
 	for _, c := range cmds {
 		if strings.Contains(c, "koroku-blog") {
 			t.Errorf("a command touched the app's project: %s", c)
@@ -545,8 +545,11 @@ func TestRecoverRemovesLeftovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.run.Handler = func(_ context.Context, cmd runner.Cmd) (string, error) {
-		if strings.Join(cmd.Args, " ") == "compose ls --all --format json" {
-			return `[{"Name":"korokudrill-7","Status":"exited(1)"},{"Name":"koroku-blog","Status":"running(2)"}]`, nil
+		switch {
+		case strings.Join(cmd.Args, " ") == "compose ls --all --format json":
+			return `[{"Name":"korokudrill-blog-7","Status":"exited(1)"},{"Name":"korokudrill-other-9","Status":"running(1)"},{"Name":"koroku-blog","Status":"running(2)"}]`, nil
+		case len(cmd.Args) > 1 && cmd.Args[0] == "volume" && cmd.Args[1] == "ls":
+			return "korokudrill-blog-7_drill_0\tblog-7\nkorokudrill-other-9_drill_0\tother-9\n", nil
 		}
 		return "", nil
 	}
@@ -557,8 +560,9 @@ func TestRecoverRemovesLeftovers(t *testing.T) {
 	}
 	cmds := e.commands()
 	for _, want := range []string{
-		fmt.Sprintf("compose -p %s down --volumes --remove-orphans --timeout 10", ProjectName(d.ID)),
-		"compose -p korokudrill-7 down --volumes --remove-orphans --timeout 10",
+		fmt.Sprintf("compose -p %s down --volumes --remove-orphans --timeout 10", ProjectName(e.app.Slug, d.ID)),
+		"compose -p korokudrill-blog-7 down --volumes --remove-orphans --timeout 10",
+		"volume rm -- korokudrill-blog-7_drill_0",
 	} {
 		if !slices.Contains(cmds, want) {
 			t.Errorf("missing %q in %q", want, cmds)
@@ -567,6 +571,10 @@ func TestRecoverRemovesLeftovers(t *testing.T) {
 	for _, c := range cmds {
 		if strings.Contains(c, "koroku-blog") {
 			t.Errorf("an app project was touched: %s", c)
+		}
+		// Another koroku on the same Docker host owns the app "other".
+		if strings.Contains(c, "other-9") {
+			t.Errorf("a drill of another koroku was touched: %s", c)
 		}
 	}
 	if entries, _ := os.ReadDir(filepath.Join(e.dir, "restore-drills")); len(entries) != 0 {
@@ -591,5 +599,27 @@ func readStdin(ctx context.Context, r io.Reader) ([]byte, error) {
 		return res.data, res.err
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+}
+
+func TestParseName(t *testing.T) {
+	for name, want := range map[string]struct {
+		slug string
+		id   int64
+		ok   bool
+	}{
+		"blog-7":       {"blog", 7, true},
+		"my-blog-12":   {"my-blog", 12, true},
+		"blog":         {"", 0, false},
+		"-7":           {"", 0, false},
+		"blog-0":       {"", 0, false},
+		"blog-07":      {"", 0, false},
+		"blog-x":       {"", 0, false},
+		"blog-7-extra": {"", 0, false},
+	} {
+		slug, id, ok := parseName(name)
+		if slug != want.slug || id != want.id || ok != want.ok {
+			t.Errorf("parseName(%q) = %q, %d, %v", name, slug, id, ok)
+		}
 	}
 }

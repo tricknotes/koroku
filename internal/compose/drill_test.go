@@ -49,7 +49,7 @@ func TestDrillProjectCopiesAllowedSettingsOnly(t *testing.T) {
 			{"type":"tmpfs","target":"/tmp","tmpfs":{"size":1048576}}
 		]
 	}`)
-	spec, err := DrillProject(p, "db", release, 42, drillLimits)
+	spec, err := DrillProject(p, "db", release, "blog-42", drillLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestDrillProjectCopiesAllowedSettingsOnly(t *testing.T) {
 		"memswap_limit": `1073741824`,
 		"pids_limit":    `512`,
 		"networks":      `{"drill":{}}`,
-		"labels":        `{"dev.koroku.drill":"42"}`,
+		"labels":        `{"dev.koroku.drill":"blog-42"}`,
 	} {
 		if got := string(svc[key]); got != want {
 			t.Errorf("%s = %s, want %s", key, got, want)
@@ -125,7 +125,7 @@ func TestDrillProjectKeepsNoSymlinkOutOfTheRelease(t *testing.T) {
 	}
 	p := drillTestProject(t, `"db":{"image":"postgres:17","volumes":[
 		{"type":"bind","source":"`+link+`","target":"/conf","read_only":true}]}`)
-	spec, err := DrillProject(p, "db", release, 1, drillLimits)
+	spec, err := DrillProject(p, "db", release, "blog-1", drillLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,18 +142,18 @@ func TestDrillProjectRefusals(t *testing.T) {
 		"no target": `"db":{"image":"postgres:17","volumes":[{"type":"volume","source":"x"}]}`,
 	}
 	for name, svc := range cases {
-		_, err := DrillProject(drillTestProject(t, svc), "db", release, 1, drillLimits)
+		_, err := DrillProject(drillTestProject(t, svc), "db", release, "blog-1", drillLimits)
 		if !errors.Is(err, ErrDrillUnsupported) {
 			t.Errorf("%s: err = %v, want ErrDrillUnsupported", name, err)
 		}
 	}
-	if _, err := DrillProject(drillTestProject(t, `"db":{"build":{"context":"."}}`), "db", release, 1, drillLimits); err == nil {
+	if _, err := DrillProject(drillTestProject(t, `"db":{"build":{"context":"."}}`), "db", release, "blog-1", drillLimits); err == nil {
 		t.Error("a service without an image must be refused")
 	}
-	if _, err := DrillProject(drillTestProject(t, `"db":{"image":"postgres:17"}`), "web", release, 1, drillLimits); err == nil {
+	if _, err := DrillProject(drillTestProject(t, `"db":{"image":"postgres:17"}`), "web", release, "blog-1", drillLimits); err == nil {
 		t.Error("an unknown service must be refused")
 	}
-	if _, err := DrillProject(drillTestProject(t, `"db":{"image":"postgres:17"}`), "db", release, 1, DrillLimits{}); err == nil {
+	if _, err := DrillProject(drillTestProject(t, `"db":{"image":"postgres:17"}`), "db", release, "blog-1", DrillLimits{}); err == nil {
 		t.Error("missing limits must be refused")
 	}
 }
@@ -167,7 +167,7 @@ func TestDrillProjectHealthcheck(t *testing.T) {
 		`"db":{"image":"x","healthcheck":{"test":["CMD","true"]}}`:    true,
 		`"db":{"image":"x","healthcheck":{"test":["CMD-SHELL","x"]}}`: true,
 	} {
-		spec, err := DrillProject(drillTestProject(t, svc), "db", release, 1, drillLimits)
+		spec, err := DrillProject(drillTestProject(t, svc), "db", release, "blog-1", drillLimits)
 		if err != nil {
 			t.Fatal(err)
 		}

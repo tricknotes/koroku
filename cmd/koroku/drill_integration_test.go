@@ -171,11 +171,11 @@ func TestServeRunsARestoreDrill(t *testing.T) {
 	if got := psql("SELECT string_agg(title, ',' ORDER BY id) FROM posts"); got != "first,second,third" {
 		t.Errorf("production rows after the drill = %q", got)
 	}
-	project := fmt.Sprintf("korokudrill-%d", drill.ID)
+	project := fmt.Sprintf("korokudrill-%s-%d", slug, drill.ID)
 	if out, _ := exec.Command("docker", "ps", "-a", "--filter", "label=com.docker.compose.project="+project, "-q").Output(); strings.TrimSpace(string(out)) != "" {
 		t.Errorf("drill containers left: %s", out)
 	}
-	if out, _ := exec.Command("docker", "volume", "ls", "-q", "--filter", "label=dev.koroku.drill").Output(); strings.TrimSpace(string(out)) != "" {
+	if out, _ := exec.Command("docker", "volume", "ls", "-q", "--filter", fmt.Sprintf("label=dev.koroku.drill=%s-%d", slug, drill.ID)).Output(); strings.TrimSpace(string(out)) != "" {
 		t.Errorf("drill volumes left: %s", out)
 	}
 	if out, _ := exec.Command("docker", "network", "ls", "-q", "--filter", "label=com.docker.compose.project="+project).Output(); strings.TrimSpace(string(out)) != "" {

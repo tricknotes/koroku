@@ -2664,12 +2664,12 @@ PostgreSQL の DB を、指定した時刻（秒の単位）の状態に戻す�
 
 - 作り方: いまのリリースのファイルで `docker compose config --format json` を取り、ロードフックのサービス（blue/green の公開サービスなら、いまの色。7.2）の定義から、次の項目だけを写した Compose ファイルを作る。`image`、`entrypoint`、`command`、`environment`、`user`、`working_dir`、`healthcheck`、`shm_size`、`tmpfs`、`stop_signal`、`stop_grace_period`、`ulimits`、`sysctls`。許可する一覧で写すので、ホストやほかのアプリに届く設定（`privileged`、`network_mode`、`cap_add`、`devices`、`ports`、`extra_hosts`、`volumes_from` など）は持ち込まれない。
 - マウント: `volume` は訓練のプロジェクトの新しい volume に置き換える。`tmpfs` はそのまま。`bind` は、読み取り専用で、元のパスがリリースディレクトリの中にある（シンボリックリンクを解決して判定する。6 章）ものだけをそのまま渡し、それ以外は新しい volume に置き換える（設定ファイルを読み取り専用で渡す使い方だけを残し、本番のデータやホストのディレクトリには届かせない）。`secrets` と `configs` を使うサービスは訓練で起動しない（`read` に落とす）。
-- プロジェクト名は `korokudrill-<訓練の id>`。アプリのプロジェクト（`koroku-<slug>`）とは接頭辞が違うので、アプリのどのプロジェクト名とも重ならず、アプリの volume の列挙（10.2）にも入らない。
+- プロジェクト名は `korokudrill-<slug>-<訓練の id>`。アプリのプロジェクト（`koroku-<slug>`）とは接頭辞が違うので、アプリのどのプロジェクト名とも重ならず、アプリの volume の列挙（10.2）にも入らない。コンテナと volume にはラベル `dev.koroku.drill=<slug>-<訓練の id>` を付ける。名前とラベルに slug を入れるのは、同じ Docker を使うほかの `koroku`（結合テストを並べて動かすときなど）の訓練を、後片付けで消さないため。
 - ネットワークは `internal: true` のもの 1 つだけ。外部へも、ホストのループバックへも、ほかのアプリのコンテナへも出られない。ポートは公開しない。
 - イメージは手元にあるものだけを使う（`pull_policy: never`）。ビルドしたアプリのイメージはリリースごとのタグで残っている（6 章）。
 - 資源の上限: `cpus`、`mem_limit`（`memswap_limit` も同じ値にして swap を使わせない）、`pids_limit: 512`、`restart: "no"`。上限は `config.toml` の `[backup]` の `drill_cpus`（既定 1）と `drill_memory`（既定 `1g`）。起動の前にホストの空きメモリ（`/proc/meminfo` の `MemAvailable`）が上限より少なければ、起動せずに `read` に落とし、警告にする。本番アプリをメモリ不足に追い込まないため（6.2）。
 - 起動は `up -d --wait --pull never`。サービスに `healthcheck` があれば、healthy になるまで待ってから流し込む。なければ 20 秒待ってから流し込む（DB の起動を待つため。ダンプフックのサービスには `healthcheck` を書くことを勧める）。
-- 後片付け: 成功でも失敗でも `docker compose -p korokudrill-<id> down --volumes --remove-orphans` と作業ディレクトリの削除を行う。`koroku` の再起動で中断した訓練は、起動時に失敗として記録し、同じ後片付けをする。名前が `korokudrill-` で始まる Compose プロジェクトが残っていれば、それも起動時に消す。
+- 後片付け: 成功でも失敗でも `docker compose -p korokudrill-<slug>-<id> down --volumes --remove-orphans` と作業ディレクトリの削除を行う。`koroku` の再起動で中断した訓練は、起動時に失敗として記録し、同じ後片付けをする。名前が `korokudrill-<slug>-<id>` の形の Compose プロジェクトと、ラベル `dev.koroku.drill` の付いた volume が残っていれば、slug がこの `koroku` のアプリのものだけを起動時に消す。
 - 書き出した Compose ファイルは環境変数の値を含むので、作業ディレクトリ（0700）に 0600 で置き、後片付けで消す。訓練のログには、10.6 と同じくアプリの環境変数の値を伏せ字にして書き、ダンプの中身は書かない。
 
 **リポジトリの扱い**

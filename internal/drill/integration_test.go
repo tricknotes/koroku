@@ -218,10 +218,10 @@ func TestDrillLoadsADumpInIsolation(t *testing.T) {
 	if got := psql("SELECT string_agg(title, ',' ORDER BY id) FROM posts"); got != "first,second,third" {
 		t.Errorf("production rows = %q", got)
 	}
-	drillProject := ProjectName(d.ID)
+	drillProject := ProjectName(app.Slug, d.ID)
 	for _, args := range [][]string{
 		{"ps", "-a", "-q", "--filter", "label=com.docker.compose.project=" + drillProject},
-		{"volume", "ls", "-q", "--filter", "label=" + compose.DrillLabel},
+		{"volume", "ls", "-q", "--filter", "label=" + compose.DrillLabel + "=" + Name(app.Slug, d.ID)},
 		{"network", "ls", "-q", "--filter", "label=com.docker.compose.project=" + drillProject},
 	} {
 		if out := docker(args...); out != "" {

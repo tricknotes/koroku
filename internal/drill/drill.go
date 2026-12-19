@@ -196,9 +196,31 @@ func (s *Service) LogPath(slug string, id int64) string {
 	return filepath.Join(s.opts.AppsDir, slug, "restore-drills", strconv.FormatInt(id, 10)+".log")
 }
 
-// ProjectName is the Compose project of the dump drill of drill id. It
-// does not start with "koroku-", the prefix of every app's project.
-func ProjectName(id int64) string { return "korokudrill-" + strconv.FormatInt(id, 10) }
+// projectPrefix starts the name of every drill project. It is not
+// "koroku-", the prefix of every app's project.
+const projectPrefix = "korokudrill-"
+
+// Name names drill id of the app slug: it is the value of the drill label
+// on the drill project's containers and volumes.
+func Name(slug string, id int64) string { return slug + "-" + strconv.FormatInt(id, 10) }
+
+// ProjectName is the Compose project of the dump drill id of the app slug.
+// It carries the slug so that koroku only ever removes the drill projects
+// of its own apps, also when another koroku shares the Docker host.
+func ProjectName(slug string, id int64) string { return projectPrefix + Name(slug, id) }
+
+// parseName splits a drill name into the app's slug and the drill's ID.
+func parseName(name string) (slug string, id int64, ok bool) {
+	i := strings.LastIndexByte(name, '-')
+	if i <= 0 {
+		return "", 0, false
+	}
+	id, err := strconv.ParseInt(name[i+1:], 10, 64)
+	if err != nil || id <= 0 || Name(name[:i], id) != name {
+		return "", 0, false
+	}
+	return name[:i], id, true
+}
 
 // Start begins a manual drill of the app in the background and returns its
 // record. With snapshotID only that snapshot is restored; otherwise the
@@ -559,7 +581,7 @@ func (j *job) dump(ctx context.Context, p planned, work string, log *drillLog) s
 	if err != nil {
 		return readOnly(store.DrillReasonNotDeployed, "the files of the current release cannot be read: "+err.Error(), false)
 	}
-	spec, err := compose.DrillProject(project, app.LiveService(app.LoadHookService), dir, j.record.ID, s.opts.Limits)
+	spec, err := compose.DrillProject(project, app.LiveService(app.LoadHookService), dir, Name(app.Slug, j.record.ID), s.opts.Limits)
 	if errors.Is(err, compose.ErrDrillUnsupported) {
 		return readOnly(store.DrillReasonUnsupported, err.Error(), true)
 	}
