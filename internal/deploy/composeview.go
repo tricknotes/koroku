@@ -737,3 +737,38 @@ func stateMismatches(info ContainerInfo) []string {
 	}
 	return out
 }
+
+// releaseConfigTimeout bounds ReleaseConfig.
+const releaseConfigTimeout = time.Minute
+
+// ReleaseConfig returns the merged configuration of the app's current
+// release, with variables interpolated and env files resolved, and the
+// directory the release runs from. A restore drill builds its isolated
+// project from it (ARCHITECTURE 10.12). The configuration holds the values
+// of the app's variables and must never be logged. It fails with
+// ErrNotDeployed when the app has no current release on disk.
+func (e *Engine) ReleaseConfig(ctx context.Context, app store.App) (compose.Project, string, error) {
+	inv, dir, ok := e.currentInvocation(app)
+	if !ok {
+		return compose.Project{}, "", ErrNotDeployed
+	}
+	ctx, cancel := context.WithTimeout(ctx, releaseConfigTimeout)
+	defer cancel()
+	out, err := runner.Output(ctx, e.opts.Runner, runner.Cmd{
+		Name: "docker", Args: inv.Args("config", "--format", "json"), Env: inv.Env(), CleanEnv: true, Dir: dir,
+	})
+	if err != nil {
+		// The error output of `config` may quote values: keep the exit
+		// status only.
+		var exit *runner.ExitError
+		if errors.As(err, &exit) {
+			return compose.Project{}, "", fmt.Errorf("docker compose config of the current release failed with exit status %d", exit.Code)
+		}
+		return compose.Project{}, "", errors.New("docker compose config of the current release failed")
+	}
+	project, err := compose.ParseProject(out)
+	if err != nil {
+		return compose.Project{}, "", err
+	}
+	return project, dir, nil
+}

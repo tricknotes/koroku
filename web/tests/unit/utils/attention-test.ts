@@ -79,6 +79,30 @@ module('Unit | Utility | attention', function () {
     );
   });
 
+  test('apps whose restore drill did not succeed are flagged, failures first', function (assert) {
+    const backups = makeBackups({
+      drill_problems: [
+        { app: 'shop', status: 'warning' },
+        { app: 'blog', status: 'failed' },
+      ],
+    });
+    const items = attentionItems([], null, backups);
+    assert.deepEqual(items, [
+      { kind: 'drill', slug: 'blog', status: 'failed' },
+      { kind: 'drill', slug: 'shop', status: 'warning' },
+    ]);
+    assert.true(hasBackupFailure(items), 'a failed drill is an error');
+    assert.false(
+      hasBackupFailure([{ kind: 'drill', slug: 'shop', status: 'warning' }]),
+      'a warning stays a warning',
+    );
+    assert.deepEqual(
+      attentionItems([], null, { ...backups, configured: false }),
+      [],
+      'nothing without backups',
+    );
+  });
+
   test('a run that failed before backing anything up is one line', function (assert) {
     assert.deepEqual(
       attentionItems(

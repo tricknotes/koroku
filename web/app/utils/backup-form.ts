@@ -1,4 +1,5 @@
 import { tracked } from '@glimmer/tracking';
+import { DEFAULT_DRILL_DAYS } from 'koroku-console/utils/restore-drill';
 import type {
   App,
   AppPatch,
@@ -91,7 +92,8 @@ function sameSet(a: string[], b: string[]): boolean {
 
 /**
  * Editable copy of an app's backup settings: which volumes are left out,
- * the dump hook and "back up before a deployment". `patch` returns only
+ * the dump hook, "back up before a deployment" and how often the restore
+ * drills run. `patch` returns only
  * what differs from the app, because `PATCH` updates just the fields it is
  * sent (and a backend that does not report these fields would reject them).
  */
@@ -102,11 +104,15 @@ export default class BackupForm {
   @tracked dumpHookCommand: string;
   @tracked backupBeforeDeploy: boolean;
   @tracked dumpIntervalHours: number;
+  /** Days between scheduled restore drills; 0 turns them off. */
+  @tracked restoreDrillDays: number;
 
   /** Whether the backend reports the backup fields at all. */
   readonly available: boolean;
   /** Whether the backend takes dumps between the daily runs. */
   readonly intervalAvailable: boolean;
+  /** Whether the backend runs restore drills (ARCHITECTURE 10.12). */
+  readonly drillAvailable: boolean;
 
   constructor(app: App) {
     this.available = app.backup_before_deploy !== undefined;
@@ -116,6 +122,8 @@ export default class BackupForm {
     this.backupBeforeDeploy = app.backup_before_deploy ?? false;
     this.intervalAvailable = app.dump_interval_hours !== undefined;
     this.dumpIntervalHours = app.dump_interval_hours ?? 24;
+    this.drillAvailable = app.restore_drill_days !== undefined;
+    this.restoreDrillDays = app.restore_drill_days ?? DEFAULT_DRILL_DAYS;
   }
 
   isExcluded(volume: string): boolean {
@@ -167,6 +175,12 @@ export default class BackupForm {
       this.dumpIntervalHours !== (app.dump_interval_hours ?? 24)
     ) {
       patch.dump_interval_hours = this.dumpIntervalHours;
+    }
+    if (
+      this.drillAvailable &&
+      this.restoreDrillDays !== (app.restore_drill_days ?? DEFAULT_DRILL_DAYS)
+    ) {
+      patch.restore_drill_days = this.restoreDrillDays;
     }
     return patch;
   }

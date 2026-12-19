@@ -311,6 +311,8 @@ const (
 	OpRestore Operation = "restore"
 	// OpMaintenance is a standalone Forget or Check.
 	OpMaintenance Operation = "maintenance"
+	// OpDrill is a restore drill (ARCHITECTURE 10.12).
+	OpDrill Operation = "drill"
 )
 
 // State tells what the Manager is doing right now.
@@ -401,8 +403,9 @@ func New(opts Options) (*Manager, error) {
 		}
 	}
 	return &Manager{
-		opts:     opts,
-		masker:   secrets.NewMasker(opts.Repository.AccessKeyID, opts.Repository.SecretAccessKey),
+		opts: opts,
+		masker: secrets.NewMasker(opts.Repository.AccessKeyID, opts.Repository.SecretAccessKey,
+			opts.Repository.DrillAccessKeyID, opts.Repository.DrillSecretAccessKey),
 		listings: memo.New[string, []record](listingTTL, opts.Clock),
 	}, nil
 }

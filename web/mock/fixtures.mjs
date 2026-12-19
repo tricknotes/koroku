@@ -100,6 +100,10 @@ export const SCENARIOS = {
     'everything fine; blog saved smaller reservations, but its running release was deployed before koroku recorded the memory shapes, so the next reservations are unknown',
   restarted:
     'everything fine now, but the watchdog restarted koroku two hours ago; earlier the host went down and koroku was killed for memory',
+  'restore-drills':
+    'restore drills: blog loads its dump and restores its volume, the load hook of blog-staging fails, shop warns (an old volume snapshot, too little memory to load its dump) and is overdue, shop-staging has scheduled drills off',
+  'restore-drills-running':
+    'restore drills as in restore-drills, and a manual drill of blog is running',
   'reservations-tight':
     'production apps reserve more memory than a 4 GB host can keep with its 1 GB margin; docs was switched to staging but not redeployed',
 };
@@ -261,6 +265,7 @@ function app(slug, overrides = {}) {
     dump_hook_command: 'pg_dump -U postgres app',
     backup_before_deploy: production,
     dump_interval_hours: 24,
+    restore_drill_days: 7,
     pitr_service: '',
     // Staging apps take copies of the production database (10.5).
     load_hook_service: production ? '' : 'db',
@@ -1647,6 +1652,23 @@ function seedScenario(name) {
           ],
         ],
       ]);
+      return state;
+    }
+    case 'restore-drills':
+    case 'restore-drills-running': {
+      // Restore drills (ARCHITECTURE 10.12); the drills are in drills.mjs.
+      const state = scenario(healthyApps());
+      const set = (slug, fields) =>
+        state.apps.set(slug, { ...state.apps.get(slug), ...fields });
+      // blog loads its dump in the drill, so it has a load hook.
+      set('blog', {
+        load_hook_service: 'db',
+        load_hook_command:
+          'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
+      });
+      set('blog-staging', { restore_drill_days: 1 });
+      set('shop', { restore_drill_days: 14 });
+      set('shop-staging', { restore_drill_days: 0 });
       return state;
     }
     case 'dump-restore': {

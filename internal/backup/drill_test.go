@@ -1,0 +1,181 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/tricknotes/koroku/internal/runner"
+)
+
+const (
+	testDrillKey    = "AKIDREADONLY00000001"
+	testDrillSecret = "read-only-secret-00000001"
+)
+
+func TestDrillRestoresVolumeIntoDirectory(t *testing.T) {
+	e := newEnv(t)
+	rec := e.host.addRecord(testNow, "/", "app:blog", "kind:volume", "target:uploads")
+	e.host.set("restic restore", func(_ context.Context, cmd runner.Cmd) (string, error) {
+		target := cmd.Args[slices.Index(cmd.Args, "--target")+1]
+		writeFiles(t, target, map[string]string{"a.txt": "hello", "dir/b.txt": "world!"})
+		return "", nil
+	})
+	drill, err := e.m.BeginDrill(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drill.Close()
+	if st := e.m.State(); !st.Busy || st.Operation != OpDrill {
+		t.Errorf("state during a drill = %+v", st)
+	}
+	if _, err := e.m.Start(context.Background(), TriggerManual); !errors.Is(err, ErrBusy) {
+		t.Errorf("a backup during a drill = %v, want ErrBusy", err)
+	}
+
+	dir := filepath.Join(t.TempDir(), "uploads")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	check, err := drill.RestoreVolume(context.Background(), blog, rec.ShortID, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if check.Files != 2 || check.Bytes != int64(len("hello")+len("world!")) {
+		t.Errorf("check = %+v", check)
+	}
+	assertLines(t, "restore", e.host.calls("restic restore"), []string{
+		"restic restore --retry-lock 1m0s --verify --target " + dir + " " + rec.ID,
+	})
+	e.assertCleanCommands()
+
+	drill.Close()
+	drill.Close()
+	if e.m.State().Busy {
+		t.Error("the repository is still held after Close")
+	}
+}
+
+func TestDrillRefusesOtherSnapshots(t *testing.T) {
+	e := newEnv(t)
+	dump := e.host.addRecord(testNow, "/blog-db.dump", "app:blog", "kind:dump", "target:db")
+	other := e.host.addRecord(testNow, "/", "app:shop", "kind:volume", "target:uploads")
+	vol := e.host.addRecord(testNow, "/", "app:blog", "kind:volume", "target:uploads")
+	drill, err := e.m.BeginDrill(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drill.Close()
+	dir := t.TempDir()
+	for _, id := range []string{dump.ShortID, other.ShortID, "latest", "--help"} {
+		if _, err := drill.RestoreVolume(context.Background(), blog, id, dir); !errors.Is(err, ErrSnapshotNotFound) {
+			t.Errorf("RestoreVolume(%s) = %v, want ErrSnapshotNotFound", id, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := drill.RestoreVolume(context.Background(), blog, vol.ShortID, dir); err == nil || !strings.Contains(err.Error(), "not empty") {
+		t.Errorf("a directory that is not empty = %v", err)
+	}
+	if _, err := drill.RestoreVolume(context.Background(), blog, vol.ShortID, "relative"); err == nil {
+		t.Error("a relative directory must be refused")
+	}
+	if calls := e.host.calls("restic restore"); len(calls) != 0 {
+		t.Errorf("restore ran: %q", calls)
+	}
+}
+
+func TestDrillUsesReadOnlyKeyWithoutLocks(t *testing.T) {
+	e := newEnv(t, func(o *Options) {
+		o.Repository.DrillAccessKeyID = testDrillKey
+		o.Repository.DrillSecretAccessKey = testDrillSecret
+	})
+	dump := e.host.addRecord(testNow, "/blog-db.dump", "app:blog", "kind:dump", "target:db")
+	var got []runnerCall
+	e.host.set("restic --no-lock", func(_ context.Context, cmd runner.Cmd) (string, error) {
+		got = append(got, runnerCall{args: cmd.Args, env: cmd.Env})
+		return "the dump\n", nil
+	})
+	drill, err := e.m.BeginDrill(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drill.Close()
+	if !drill.ReadOnly() {
+		t.Error("ReadOnly = false with a drill key")
+	}
+	var out bytes.Buffer
+	if err := drill.ReadDump(context.Background(), blog, dump.ShortID, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "the dump\n" {
+		t.Errorf("dump = %q", out.String())
+	}
+	if len(got) != 1 {
+		t.Fatalf("drill calls = %+v", got)
+	}
+	wantArgs := []string{"--no-lock", "dump", dump.ID, "/blog-db.dump"}
+	if !slices.Equal(got[0].args, wantArgs) {
+		t.Errorf("args = %q, want %q", got[0].args, wantArgs)
+	}
+	if !slices.Contains(got[0].env, "AWS_ACCESS_KEY_ID="+testDrillKey) ||
+		!slices.Contains(got[0].env, "AWS_SECRET_ACCESS_KEY="+testDrillSecret) ||
+		slices.Contains(got[0].env, "AWS_ACCESS_KEY_ID="+testAccessKey) {
+		t.Errorf("env = %q", got[0].env)
+	}
+	// Listing and opening the repository keep the regular key.
+	for _, c := range e.host.run.Calls() {
+		if commandKey(c) != "restic --no-lock" && !slices.Contains(c.Env, "AWS_ACCESS_KEY_ID="+testAccessKey) && c.Name == "restic" {
+			t.Errorf("%s ran without the regular key", c)
+		}
+	}
+}
+
+func TestDrillMasksTheDrillKey(t *testing.T) {
+	e := newEnv(t, func(o *Options) {
+		o.Repository.DrillAccessKeyID = testDrillKey
+		o.Repository.DrillSecretAccessKey = testDrillSecret
+	})
+	vol := e.host.addRecord(testNow, "/", "app:blog", "kind:volume", "target:uploads")
+	e.host.set("restic --no-lock", func(_ context.Context, cmd runner.Cmd) (string, error) {
+		_, _ = cmd.Stderr.Write([]byte("Fatal: access denied for " + testDrillKey + "\n"))
+		return "", exit("restic", 1)
+	})
+	drill, err := e.m.BeginDrill(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drill.Close()
+	_, err = drill.RestoreVolume(context.Background(), blog, vol.ShortID, t.TempDir())
+	if err == nil {
+		t.Fatal("the restore must fail")
+	}
+	if strings.Contains(err.Error(), testDrillKey) {
+		t.Errorf("error shows the drill key: %v", err)
+	}
+}
+
+func TestBeginDrillWithoutRepository(t *testing.T) {
+	e := newEnv(t)
+	e.host.set("restic cat", func(context.Context, runner.Cmd) (string, error) { return "", exit("restic", 10) })
+	if _, err := e.m.BeginDrill(context.Background()); !errors.Is(err, ErrNoRepository) {
+		t.Errorf("BeginDrill = %v, want ErrNoRepository", err)
+	}
+	if e.m.State().Busy {
+		t.Error("a failed BeginDrill holds the repository")
+	}
+	if calls := e.host.calls("restic init"); len(calls) != 0 {
+		t.Errorf("a drill initialized the repository: %q", calls)
+	}
+}
+
+type runnerCall struct {
+	args []string
+	env  []string
+}

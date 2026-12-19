@@ -18,7 +18,7 @@
 }
 
 .snapshot-rows {
-  --row-columns: minmax(0, 1.1fr) 5.5rem minmax(0, 1.2fr) 6rem 6.5rem 14rem;
+  --row-columns: minmax(0, 1.1fr) 5.5rem minmax(0, 1.2fr) 6rem 6.5rem 17rem;
 }
 
 .snapshot-rows .row {
@@ -179,4 +179,90 @@
   .inline-add {
     flex-direction: column;
   }
+}
+
+/* Restore drills (ARCHITECTURE 10.12): the schedule, the result of each
+   target, and the history laid out like the restores of dumps. */
+.drill-off {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}
+
+.drill-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.drill-targets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drill-target {
+  padding: var(--space-4);
+}
+
+.drill-target-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.drill-target-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.drill-target-head > .status {
+  margin-left: auto;
+}
+
+.drill-target-facts {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}
+
+.drill-reason {
+  max-width: 44rem;
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+}
+
+.drill-reason > .button {
+  margin-left: var(--space-2);
+}
+
+.drill-message {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.drill-log-toggle {
+  margin: var(--space-3) 0 0;
+}
+
+.restore-rows.drill-rows {
+  --row-columns: 7rem minmax(0, 1.4fr) 7rem 6.5rem 5.5rem 4.5rem;
+}
+
+.restore-drill > .backup-note {
+  margin-bottom: var(--space-4);
+}
+
+.restore-drill .role-note {
+  margin-top: var(--space-3);
 }

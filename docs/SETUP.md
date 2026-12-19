@@ -246,6 +246,8 @@ staging アプリのデプロイタブにある「レビューアプリ」から
 
 **`config.toml`**: `[storage]` の `endpoint`、`region`、`bucket`、`access_key_id`、`secret_access_key`。
 
+**リストアの訓練用の読み取り専用キー（任意）**: 事業者がバケットの読み取りだけを許すアクセスキーを作れるなら、もう 1 つ作り、`[backup]` の `drill_access_key_id` と `drill_secret_access_key` に置く。リストアの訓練（ARCHITECTURE 10.12）はこのキーで、restic のロックを書かずにリポジトリを読む。訓練がリポジトリを書き換える経路を、キーの権限でも閉じるため。置かなければ、ふだんのキーで動く。
+
 ## 6. restic のパスワードと、サーバーの外に控えるもの
 
 サーバー上でパスワードを作り、そのまま鍵ファイルにする。

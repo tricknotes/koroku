@@ -32,7 +32,11 @@ func backupRepository(cfg config.Config) backup.Repository {
 		Region:          cfg.Storage.Region,
 		AccessKeyID:     cfg.Storage.AccessKeyID,
 		SecretAccessKey: cfg.Storage.SecretAccessKey,
-		PasswordFile:    cfg.Backup.ResticPasswordFile,
+		// Restore drills read with this key when it is set (ARCHITECTURE
+		// 10.12).
+		DrillAccessKeyID:     cfg.Backup.DrillAccessKeyID,
+		DrillSecretAccessKey: cfg.Backup.DrillSecretAccessKey,
+		PasswordFile:         cfg.Backup.ResticPasswordFile,
 		// systemd gives the service no cache directory of its own.
 		CacheDir: filepath.Join(cfg.DataDir, "restic-cache"),
 	}
@@ -228,6 +232,9 @@ type backupManager interface {
 	// recovery (ARCHITECTURE 10.9).
 	BackupStream(ctx context.Context, s backup.Stream) (string, error)
 	WriteStream(ctx context.Context, app backup.App, kind backup.Kind, snapshotID string, w io.Writer) error
+	// BeginDrill holds the repository for a restore drill (ARCHITECTURE
+	// 10.12).
+	BeginDrill(ctx context.Context) (*backup.Drill, error)
 }
 
 // backupService adapts the backup manager to the API and the deploy engine.
