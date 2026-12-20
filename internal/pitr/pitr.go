@@ -175,6 +175,26 @@ func (s *Service) sh(ctx context.Context, app store.App, service, script string,
 	return s.run(ctx, execArgs(app, service, append([]string{"sh", "-c", script, "sh"}, args...)...))
 }
 
+// mounted reports whether the running release mounts the archive directory
+// into the service. The answer is read from the script's output: a command
+// that could not run in the container (it is restarting, Docker did not
+// answer in time) exits like a failed test, and says nothing about the
+// mount. Taking it for a missing mount would record a time that cannot be
+// restored to although the WAL of that time is archived.
+func (s *Service) mounted(ctx context.Context, app store.App, service string) (bool, error) {
+	out, err := s.sh(ctx, app, service, `if test -d "$1"; then echo mounted; else echo missing; fi`, compose.WALMountTarget)
+	if err != nil {
+		return false, fmt.Errorf("look for the archive directory: %w", err)
+	}
+	switch out {
+	case "mounted":
+		return true, nil
+	case "missing":
+		return false, nil
+	}
+	return false, fmt.Errorf("look for the archive directory: unexpected output %q", out)
+}
+
 // psql connects over the local socket as the image's database user, which
 // the official image trusts (ARCHITECTURE 10.9).
 const psqlScript = `exec psql -X -tA -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" -c "$1"`
@@ -321,7 +341,9 @@ func (s *Service) setUp(ctx context.Context, app store.App, st *store.PITRState,
 	if err := s.checkVolume(ctx, app, service, dataDir); err != nil {
 		return false, err
 	}
-	if _, err := s.sh(ctx, app, service, `test -d "$1"`, compose.WALMountTarget); err != nil {
+	if mounted, err := s.mounted(ctx, app, service); err != nil {
+		return false, err
+	} else if !mounted {
 		return false, ErrNotMounted
 	}
 	if _, err := s.run(ctx, append([]string{"compose", "-p", app.ProjectName(), "exec", "-T", "-u", "root", service},
@@ -588,7 +610,11 @@ func (s *Service) archive(ctx context.Context, app store.App) error {
 		return nil
 	}
 	now := s.opts.Clock.Now()
-	if _, err := s.sh(ctx, app, service, `test -d "$1"`, compose.WALMountTarget); err != nil {
+	mounted, err := s.mounted(ctx, app, service)
+	if err != nil {
+		return err
+	}
+	if !mounted {
 		st.Warning = "The running release does not mount the archive directory: nothing is archived until the app is deployed again."
 		st.UpdatedAt = now
 		if err := s.opts.Store.OpenPITRGap(ctx, app.ID, service, store.PITRGapMountMissing, now); err != nil {

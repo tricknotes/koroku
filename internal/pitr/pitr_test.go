@@ -2,11 +2,13 @@ package pitr
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/tricknotes/koroku/internal/backup"
 	"github.com/tricknotes/koroku/internal/clock"
+	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/store"
 )
 
@@ -88,5 +90,70 @@ func TestStatus(t *testing.T) {
 	got, _ = svc.Status(ctx, app)
 	if got.EarliestAt == nil || !got.EarliestAt.Equal(now.Add(-24*time.Hour)) || len(got.Gaps) != 1 {
 		t.Errorf("after a version change: %+v", got)
+	}
+}
+
+// TestArchiveRecordsAGapOnlyForAMissingMount ships WAL while the question
+// "is the archive directory mounted?" gets each of its answers. Only "no"
+// is a time that cannot be restored to; a command that did not run in the
+// container exits like a failed test and must not be read as "no".
+func TestArchiveRecordsAGapOnlyForAMissingMount(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		probe   func() (string, error)
+		wantErr bool
+		gaps    int
+	}{
+		{name: "the command did not run in the container", wantErr: true,
+			probe: func() (string, error) { return "", &runner.ExitError{Cmd: "docker", Code: 1} }},
+		{name: "the command printed something else", wantErr: true,
+			probe: func() (string, error) { return "", nil }},
+		{name: "the directory is not there", gaps: 1,
+			probe: func() (string, error) { return "missing\n", nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			st, err := store.Open(ctx, ":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			now := time.Date(2026, 11, 25, 4, 0, 0, 0, time.UTC)
+			app, err := st.CreateApp(ctx, store.App{Slug: "blog", RepoFullName: "octo/blog", DefaultBranch: "main",
+				WebService: "web", WebPort: 3000, HealthcheckPath: "/up", PITRService: "db"}, 20000, 20999, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.PutPITRState(ctx, store.PITRState{AppID: app.ID, Service: "db", Status: store.PITRReady,
+				DataDirectory: "/var/lib/postgresql/data", ServerVersionNum: 170010, UpdatedAt: now}); err != nil {
+				t.Fatal(err)
+			}
+			fake := &runner.Fake{Handler: func(_ context.Context, cmd runner.Cmd) (string, error) {
+				if !strings.Contains(strings.Join(cmd.Args, " "), "test -d") {
+					t.Errorf("unexpected command after the look for the archive directory: %v", cmd.Args)
+				}
+				return tc.probe()
+			}}
+			svc := New(Options{Store: st, Runner: fake, Clock: clock.NewFake(now)})
+
+			err = svc.Archive(ctx, app)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Archive: %v", err)
+			}
+			gaps, err := st.ListPITRGaps(ctx, app.ID, now.Add(-time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(gaps) != tc.gaps {
+				t.Errorf("gaps = %+v, want %d", gaps, tc.gaps)
+			}
+			state, err := st.GetPITRState(ctx, app.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (state.Warning != "") != (tc.gaps > 0) {
+				t.Errorf("warning = %q with %d gaps", state.Warning, tc.gaps)
+			}
+		})
 	}
 }
