@@ -24,7 +24,7 @@ func (f *fakeDrills) Start(ctx context.Context, app store.App, snapshotID string
 		return store.RestoreDrill{}, f.err
 	}
 	f.snaps = append(f.snaps, snapshotID)
-	return f.store.StartRestoreDrill(ctx, app.ID, store.DrillTriggerManual, time.Date(2026, 11, 18, 3, 0, 0, 0, time.UTC))
+	return f.store.StartRestoreDrill(ctx, app.ID, store.DrillTriggerManual, store.DrillScopeAll, time.Date(2026, 11, 18, 3, 0, 0, 0, time.UTC))
 }
 
 func (f *fakeDrills) NextDrill(app store.App, last *time.Time, now time.Time) *time.Time {
@@ -109,14 +109,19 @@ func TestRestoreDrillsAPI(t *testing.T) {
 	}
 
 	// Refusals of the service map to their codes.
-	for err, want := range map[error]int{
-		ErrBackupBusy:       http.StatusConflict,
-		ErrSnapshotNotFound: http.StatusNotFound,
-		ErrNothingToDrill:   http.StatusUnprocessableEntity,
+	for err, want := range map[error]struct {
+		status int
+		code   string
+	}{
+		ErrBackupBusy:       {http.StatusConflict, "busy"},
+		ErrSnapshotNotFound: {http.StatusNotFound, "snapshot_not_found"},
+		ErrNoBackups:        {http.StatusConflict, "no_backups"},
+		ErrNothingToDrill:   {http.StatusUnprocessableEntity, "nothing_to_drill"},
 	} {
 		drills.err = err
-		if rec := f.owner.do(http.MethodPost, "/api/apps/blog/restore-drills", `{}`, originHeader); rec.Code != want {
-			t.Errorf("%v: %d, want %d", err, rec.Code, want)
+		rec := f.owner.do(http.MethodPost, "/api/apps/blog/restore-drills", `{}`, originHeader)
+		if rec.Code != want.status || !strings.Contains(rec.Body.String(), `"`+want.code+`"`) {
+			t.Errorf("%v: %d %s, want %d %s", err, rec.Code, rec.Body, want.status, want.code)
 		}
 	}
 }

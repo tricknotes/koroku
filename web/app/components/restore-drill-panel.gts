@@ -11,6 +11,7 @@ import {
   drillStatusLabel,
   drillStatusQuiet,
   formatMs,
+  drillTriggerLabel,
   latestFinishedDrill,
   reasonText,
   suggestsLoadHook,
@@ -37,15 +38,6 @@ import RowList from './row-list';
 import SettingsLink from './settings-link';
 import StatusIndicator from './status-indicator';
 import TimeUntil from './time-until';
-
-const TRIGGERS: Record<RestoreDrill['trigger'], string> = {
-  scheduled: '定期',
-  manual: '手動',
-};
-
-function triggerLabel(drill: RestoreDrill): string {
-  return TRIGGERS[drill.trigger] ?? drill.trigger;
-}
 
 function shortId(id: string | undefined): string {
   return (id ?? '').slice(0, 8);
@@ -285,7 +277,7 @@ export default class RestoreDrillPanel extends Component<Signature> {
             @label={{drillStatusLabel this.shown}}
             @quiet={{drillStatusQuiet this.shown}}
           />
-          <span>{{triggerLabel this.shown}}・開始
+          <span>{{drillTriggerLabel this.shown}}・開始
             <RelativeTime @time={{this.shown.started_at}} /></span>
           {{#if this.shown.actor}}
             <span>実行: {{this.shown.actor.login}}</span>
@@ -427,7 +419,7 @@ export default class RestoreDrillPanel extends Component<Signature> {
                 </div>
                 <div class="restore-size">
                   <span class="cell-label">種類</span>
-                  <span>{{triggerLabel drill}}</span>
+                  <span>{{drillTriggerLabel drill}}</span>
                   {{#if drill.actor}}
                     <span
                       class="deploy-actor restore-actor"

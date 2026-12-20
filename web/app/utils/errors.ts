@@ -71,6 +71,8 @@ const MESSAGES: Record<string, string> = {
   env_var_not_found:
     'この環境変数は見つかりません。ほかの画面で変更されたかもしれません。再読み込みしてください。',
   busy: 'ほかの処理が実行中です。しばらくしてからやり直してください。',
+  no_backups:
+    'まだバックアップがありません。バックアップを取ってから試してください。',
   nothing_to_drill:
     'このアプリには訓練で戻すもの（バックアップする volume もダンプフックも）がありません。',
   draining:

@@ -12,12 +12,15 @@ import (
 
 // Refusals of a restore drill (ARCHITECTURE 10.12).
 var (
+	// ErrNoBackups: the repository does not exist yet, so there is nothing
+	// to restore.
+	ErrNoBackups = errors.New("there is no backup yet")
 	// ErrNothingToDrill: the app has no volume and no dump hook.
 	ErrNothingToDrill = errors.New("the app has nothing to restore")
 )
 
 // Drills runs restore drills. The implementation maps its own errors to
-// ErrBackupBusy, ErrSnapshotNotFound and ErrNothingToDrill.
+// ErrBackupBusy, ErrSnapshotNotFound, ErrNoBackups and ErrNothingToDrill.
 type Drills interface {
 	// Start begins a manual drill of the app in the background; with
 	// snapshotID only that snapshot is restored.
@@ -46,6 +49,7 @@ type drillTargetJSON struct {
 type restoreDrillJSON struct {
 	ID         int64             `json:"id"`
 	Trigger    string            `json:"trigger"`
+	Scope      string            `json:"scope"`
 	Status     string            `json:"status"`
 	Error      string            `json:"error"`
 	StartedAt  time.Time         `json:"started_at"`
@@ -55,7 +59,7 @@ type restoreDrillJSON struct {
 }
 
 func restoreDrillToJSON(d store.RestoreDrill) restoreDrillJSON {
-	out := restoreDrillJSON{ID: d.ID, Trigger: d.Trigger, Status: d.Status, Error: d.Error,
+	out := restoreDrillJSON{ID: d.ID, Trigger: d.Trigger, Scope: d.Scope, Status: d.Status, Error: d.Error,
 		StartedAt: d.StartedAt, FinishedAt: d.FinishedAt, Actor: actorToJSON(d.Actor), Targets: []drillTargetJSON{}}
 	for _, t := range d.Targets {
 		out.Targets = append(out.Targets, drillTargetJSON{Kind: t.Kind, Target: t.Target, SnapshotID: t.SnapshotID,
@@ -138,6 +142,8 @@ func (s *Server) handleStartRestoreDrill(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusConflict, "busy", "a backup, a restore or another drill is in progress")
 	case errors.Is(err, ErrSnapshotNotFound):
 		writeError(w, http.StatusNotFound, "snapshot_not_found", "no such snapshot for this app")
+	case errors.Is(err, ErrNoBackups):
+		writeError(w, http.StatusConflict, "no_backups", "no backup has been taken yet")
 	case errors.Is(err, ErrNothingToDrill):
 		writeError(w, http.StatusUnprocessableEntity, "nothing_to_drill", "the app has no volume and no dump hook to restore")
 	case err != nil:
@@ -182,8 +188,8 @@ type drillProblemJSON struct {
 	Status string `json:"status"` // failed | warning
 }
 
-// drillProblems lists the apps the user can see whose latest drill failed
-// or warned (ARCHITECTURE 10.12).
+// drillProblems lists the apps the user can see whose latest drill of every
+// target failed or warned (ARCHITECTURE 10.12).
 func (s *Server) drillProblems(r *http.Request) ([]drillProblemJSON, error) {
 	out := []drillProblemJSON{}
 	if s.drills == nil {

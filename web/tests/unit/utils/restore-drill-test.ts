@@ -5,6 +5,7 @@ import {
   drillStatusKind,
   drillStatusLabel,
   drillStepLabel,
+  drillTriggerLabel,
   formatMs,
   latestFinishedDrill,
   reasonText,
@@ -20,6 +21,7 @@ function drill(id: number, status: RestoreDrill['status']): RestoreDrill {
   return {
     id,
     trigger: 'scheduled',
+    scope: 'all',
     status,
     error: '',
     started_at: '2026-11-17T19:00:00Z',
@@ -64,6 +66,18 @@ module('Unit | Utility | restore-drill', function () {
     assert.strictEqual(drillStatusLabel(drill(1, 'warning')), '警告あり');
   });
 
+  test('a drill of one picked snapshot is told apart', function (assert) {
+    assert.strictEqual(drillTriggerLabel(drill(1, 'succeeded')), '定期');
+    assert.strictEqual(
+      drillTriggerLabel({ trigger: 'manual', scope: 'all' }),
+      '手動',
+    );
+    assert.strictEqual(
+      drillTriggerLabel({ trigger: 'manual', scope: 'snapshot' }),
+      '手動・1 つだけ',
+    );
+  });
+
   test('how far a target was checked', function (assert) {
     assert.strictEqual(checkLabel(target()), '書き出して検証');
     assert.strictEqual(
@@ -93,6 +107,12 @@ module('Unit | Utility | restore-drill', function () {
     ] as const) {
       assert.notStrictEqual(reasonText(target({ reason })), '', reason);
     }
+    assert.true(
+      reasonText(target({ kind: 'dump', reason: 'disk' })).includes(
+        '読み出すだけ',
+      ),
+      'a dump that was not loaded for lack of disk space was still read',
+    );
     assert.true(suggestsLoadHook(target({ reason: 'no_load_hook' })));
     assert.false(suggestsLoadHook(target({ reason: 'memory' })));
   });

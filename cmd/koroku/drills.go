@@ -57,6 +57,8 @@ func (d drillAPI) Start(ctx context.Context, app store.App, snapshotID string) (
 		return rec, fmt.Errorf("%w: %w", api.ErrBackupBusy, err)
 	case errors.Is(err, drill.ErrSnapshotNotFound), errors.Is(err, backup.ErrSnapshotNotFound):
 		return rec, fmt.Errorf("%w: %w", api.ErrSnapshotNotFound, err)
+	case errors.Is(err, drill.ErrNoBackups):
+		return rec, fmt.Errorf("%w: %w", api.ErrNoBackups, err)
 	case errors.Is(err, drill.ErrNothingToDrill):
 		return rec, fmt.Errorf("%w: %w", api.ErrNothingToDrill, err)
 	}

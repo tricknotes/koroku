@@ -61,6 +61,70 @@ func TestDrillRestoresVolumeIntoDirectory(t *testing.T) {
 	}
 }
 
+// A drill only reads, and a backup that is a step of a deployment, a
+// database copy or point-in-time recovery only adds: they go on together,
+// in either order. Everything else waits for the drill, and the drill for it.
+func TestDrillAndStepBackupsHoldTheRepositoryTogether(t *testing.T) {
+	e := newEnv(t)
+	for _, trigger := range []Trigger{TriggerPreDeploy, TriggerPreCopy, TriggerPITR} {
+		drill, err := e.m.begin(OpDrill, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := e.m.begin(OpRun, trigger)
+		if err != nil {
+			t.Fatalf("a %s backup during a drill = %v", trigger, err)
+		}
+		if st := e.m.State(); !st.Running() || st.Trigger != trigger {
+			t.Errorf("state during a drill and a %s backup = %+v", trigger, st)
+		}
+		if _, err := e.m.begin(OpDrill, ""); !errors.Is(err, ErrBusy) {
+			t.Errorf("a second drill = %v, want ErrBusy", err)
+		}
+		if _, err := e.m.begin(OpRun, TriggerPreDeploy); !errors.Is(err, ErrBusy) {
+			t.Errorf("a second backup = %v, want ErrBusy", err)
+		}
+		drill()
+		if st := e.m.State(); !st.Running() {
+			t.Errorf("state after the drill = %+v", st)
+		}
+		// The other order: the drill begins while the backup runs.
+		drill, err = e.m.begin(OpDrill, "")
+		if err != nil {
+			t.Fatalf("a drill during a %s backup = %v", trigger, err)
+		}
+		run()
+		if st := e.m.State(); !st.Busy || st.Operation != OpDrill {
+			t.Errorf("state after the backup = %+v", st)
+		}
+		drill()
+		if st := e.m.State(); st.Busy {
+			t.Errorf("state at the end = %+v", st)
+		}
+	}
+	for _, c := range []struct {
+		op      Operation
+		trigger Trigger
+	}{{OpRun, TriggerScheduled}, {OpRun, TriggerManual}, {OpRun, TriggerInterval}, {OpRestore, ""}, {OpMaintenance, ""}} {
+		drill, err := e.m.begin(OpDrill, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.m.begin(c.op, c.trigger); !errors.Is(err, ErrBusy) {
+			t.Errorf("%s %s during a drill = %v, want ErrBusy", c.op, c.trigger, err)
+		}
+		drill()
+		other, err := e.m.begin(c.op, c.trigger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.m.begin(OpDrill, ""); !errors.Is(err, ErrBusy) {
+			t.Errorf("a drill during %s %s = %v, want ErrBusy", c.op, c.trigger, err)
+		}
+		other()
+	}
+}
+
 func TestDrillRefusesOtherSnapshots(t *testing.T) {
 	e := newEnv(t)
 	dump := e.host.addRecord(testNow, "/blog-db.dump", "app:blog", "kind:dump", "target:db")

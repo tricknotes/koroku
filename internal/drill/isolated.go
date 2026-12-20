@@ -61,7 +61,40 @@ func (j *job) load(ctx context.Context, p planned, spec compose.DrillSpec, work 
 	}
 
 	log.Printf("Loading the dump with the load hook: %s", app.LoadHookCommand)
-	return j.pipe(ctx, p, container, log)
+	loadCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	loaded := make(chan struct{})
+	defer close(loaded)
+	go s.watchDisk(work, loaded, stop)
+	n, err := j.pipe(loadCtx, p, container, log)
+	if errors.Is(context.Cause(loadCtx), errDiskFull) {
+		log.Printf("Stopped the load: the data disk is too full.")
+		return n, errDiskFull
+	}
+	return n, err
+}
+
+// errDiskFull stops a load that fills the data disk.
+var errDiskFull = errors.New("the data disk is too full")
+
+// watchDisk stops a load, by calling stop with errDiskFull, once the data
+// disk is too full, and returns when the load is over. The loaded database
+// goes to a new volume on the disk all apps share, and nothing tells
+// beforehand how large it gets.
+func (s *Service) watchDisk(work string, loaded <-chan struct{}, stop context.CancelCauseFunc) {
+	ticker := time.NewTicker(s.opts.DiskPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-loaded:
+			return
+		case <-ticker.C:
+			if s.diskShort(work, 0) {
+				stop(errDiskFull)
+				return
+			}
+		}
+	}
 }
 
 // pipe streams the dump into the load hook, which runs inside the drill's

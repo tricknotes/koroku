@@ -39,7 +39,7 @@ func TestRestoreDrills(t *testing.T) {
 	if last, err := s.LastRestoreDrillStart(ctx, app.ID); err != nil || last != nil {
 		t.Fatalf("LastRestoreDrillStart before any drill = %v, %v", last, err)
 	}
-	first, err := s.StartRestoreDrill(ctx, app.ID, DrillTriggerManual, testNow)
+	first, err := s.StartRestoreDrill(ctx, app.ID, DrillTriggerManual, DrillScopeAll, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,26 @@ func TestRestoreDrills(t *testing.T) {
 		t.Errorf("dump target = %+v", got.Targets[1])
 	}
 
-	second, _ := s.StartRestoreDrill(ctx, app.ID, DrillTriggerScheduled, testNow.Add(time.Hour))
+	// A drill of one picked snapshot tells nothing of the other targets: it
+	// neither stands for the app's latest result nor moves the schedule.
+	picked, err := s.StartRestoreDrill(ctx, app.ID, DrillTriggerManual, DrillScopeSnapshot, testNow.Add(30*time.Minute))
+	if err != nil || picked.Scope != DrillScopeSnapshot {
+		t.Fatalf("drill of one snapshot = %+v, %v", picked, err)
+	}
+	if err := s.FinishRestoreDrill(ctx, picked.ID, "", targets[:1], testNow.Add(31*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if last, _ := s.LastRestoreDrillStart(ctx, app.ID); last == nil || !last.Equal(testNow) {
+		t.Errorf("LastRestoreDrillStart after a drill of one snapshot = %v", last)
+	}
+	if latest, _ := s.LatestFinishedRestoreDrill(ctx, app.ID); latest == nil || latest.ID != first.ID {
+		t.Errorf("latest finished after a drill of one snapshot = %+v", latest)
+	}
+	if _, err := s.StartRestoreDrill(ctx, app.ID, DrillTriggerManual, "some", testNow); err == nil {
+		t.Error("an unknown scope was accepted")
+	}
+
+	second, _ := s.StartRestoreDrill(ctx, app.ID, DrillTriggerScheduled, DrillScopeAll, testNow.Add(time.Hour))
 	if second.Actor != nil {
 		t.Errorf("a scheduled drill has no actor: %+v", second.Actor)
 	}
@@ -88,7 +107,7 @@ func TestRestoreDrills(t *testing.T) {
 	if latest, _ := s.LatestFinishedRestoreDrill(ctx, app.ID); latest == nil || latest.ID != first.ID {
 		t.Errorf("latest finished = %+v", latest)
 	}
-	if _, err := s.StartRestoreDrill(ctx, other.ID, DrillTriggerScheduled, testNow); err != nil {
+	if _, err := s.StartRestoreDrill(ctx, other.ID, DrillTriggerScheduled, DrillScopeAll, testNow); err != nil {
 		t.Fatal(err)
 	}
 
@@ -102,7 +121,7 @@ func TestRestoreDrills(t *testing.T) {
 	}
 
 	list, err := s.ListRestoreDrills(ctx, app.ID, 10)
-	if err != nil || len(list) != 2 || list[0].ID != second.ID {
+	if err != nil || len(list) != 3 || list[0].ID != second.ID {
 		t.Fatalf("ListRestoreDrills = %+v, %v", list, err)
 	}
 }
@@ -113,7 +132,7 @@ func TestRestoreDrillsArePruned(t *testing.T) {
 	app := mustCreateApp(t, s, "blog")
 	var firstID int64
 	for i := range drillsKept + 3 {
-		d, err := s.StartRestoreDrill(ctx, app.ID, DrillTriggerScheduled, testNow.Add(time.Duration(i)*time.Hour))
+		d, err := s.StartRestoreDrill(ctx, app.ID, DrillTriggerScheduled, DrillScopeAll, testNow.Add(time.Duration(i)*time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}

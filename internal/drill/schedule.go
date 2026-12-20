@@ -10,21 +10,21 @@ import (
 	"github.com/tricknotes/koroku/internal/store"
 )
 
-// dueSlack lets a drill that started a little earlier than the day before
-// count as a day old: the schedule starts within the poll interval.
-const dueSlack = time.Hour
+// dueAt is the daily check at which the scheduled drill after one that
+// started at lastStart is due: the app's number of days later, counted in
+// daily checks. Counting checks and not hours keeps the interval when a
+// drill starts late, behind the drills of other apps or a busy repository.
+func (s *Service) dueAt(app store.App, lastStart time.Time) time.Time {
+	return s.NextRun(lastStart.In(s.opts.Location).AddDate(0, 0, app.RestoreDrillDays-1))
+}
 
 // Due reports whether a scheduled drill of the app is due at now: drills
-// are on, and the newest drill started at least the app's number of days
-// ago (or there was none).
-func Due(app store.App, lastStart *time.Time, now time.Time) bool {
+// are on, and there was no drill yet or the check dueAt names has come.
+func (s *Service) Due(app store.App, lastStart *time.Time, now time.Time) bool {
 	if app.RestoreDrillDays <= 0 {
 		return false
 	}
-	if lastStart == nil {
-		return true
-	}
-	return now.Sub(*lastStart) >= time.Duration(app.RestoreDrillDays)*24*time.Hour-dueSlack
+	return lastStart == nil || !now.Before(s.dueAt(app, *lastStart))
 }
 
 // Overdue reports whether the scheduled drills of the app have fallen
@@ -48,13 +48,12 @@ func (s *Service) NextDrill(app store.App, lastStart *time.Time, now time.Time) 
 	if app.RestoreDrillDays <= 0 || s.opts.Repository == nil {
 		return nil
 	}
-	from := now
 	if lastStart != nil {
-		if due := lastStart.Add(time.Duration(app.RestoreDrillDays)*24*time.Hour - dueSlack); due.After(from) {
-			from = due
+		if due := s.dueAt(app, *lastStart); due.After(now) {
+			return &due
 		}
 	}
-	next := s.NextRun(from)
+	next := s.NextRun(now)
 	return &next
 }
 
@@ -62,16 +61,15 @@ func (s *Service) NextDrill(app store.App, lastStart *time.Time, now time.Time) 
 // until ctx is done. Apps are drilled one after another. When the
 // repository is held by something else the schedule waits and tries again,
 // until the window after the hour closes; what is left runs the next day.
+// Without backups there is nothing to drill, and the loop only beats.
 func (s *Service) Run(ctx context.Context) error {
 	s.mu.Lock()
 	s.base = ctx
 	s.mu.Unlock()
-	if s.opts.Repository == nil {
-		<-ctx.Done()
-		return ctx.Err()
-	}
 	next := s.NextRun(s.opts.Clock.Now())
-	s.opts.Logger.Info("restore drill schedule", "next", next.UTC().Format(time.RFC3339))
+	if s.Configured() {
+		s.opts.Logger.Info("restore drill schedule", "next", next.UTC().Format(time.RFC3339))
+	}
 	timer := time.NewTimer(s.opts.PollInterval)
 	defer timer.Stop()
 	for {
@@ -82,7 +80,7 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		s.opts.Heartbeat.Beat()
 		now := s.opts.Clock.Now()
-		if !now.Before(next) {
+		if s.Configured() && !now.Before(next) {
 			if now.After(next.Add(s.opts.Window)) {
 				next = s.NextRun(now)
 			} else if s.runDue(ctx) {
@@ -146,7 +144,7 @@ func (s *Service) dueApps(ctx context.Context) ([]store.App, error) {
 		if err != nil {
 			return nil, err
 		}
-		if Due(app, last, now) {
+		if s.Due(app, last, now) {
 			due = append(due, app)
 		}
 	}

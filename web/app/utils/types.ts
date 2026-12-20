@@ -1082,6 +1082,11 @@ export interface RestoreDrillTarget {
 export interface RestoreDrill {
   id: number;
   trigger: 'scheduled' | 'manual';
+  /**
+   * `all`: the newest snapshot of every target. `snapshot`: one snapshot
+   * the user picked; the schedule and the warnings do not count it.
+   */
+  scope: 'all' | 'snapshot';
   status: RestoreDrillStatus;
   /** Why the whole drill failed before reaching its targets; '' if not. */
   error: string;

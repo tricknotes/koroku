@@ -10,12 +10,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/tricknotes/koroku/internal/backup"
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/compose"
+	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/secrets"
 	"github.com/tricknotes/koroku/internal/store"
@@ -31,6 +33,8 @@ type fakeRepo struct {
 	busy      bool
 	held      bool
 	snaps     []backup.Snapshot
+	beginErr  error
+	snapErr   error
 	dump      string
 	dumpErr   error
 	restoreFn func(dir string) error
@@ -44,6 +48,9 @@ func (r *fakeRepo) BeginDrill(context.Context) (Session, error) {
 	if r.busy || r.held {
 		return nil, backup.ErrBusy
 	}
+	if r.beginErr != nil {
+		return nil, r.beginErr
+	}
 	r.held = true
 	return &fakeSession{r: r}, nil
 }
@@ -54,7 +61,7 @@ type fakeSession struct {
 }
 
 func (s *fakeSession) Snapshots(context.Context, store.App) ([]backup.Snapshot, error) {
-	return slices.Clone(s.r.snaps), nil
+	return slices.Clone(s.r.snaps), s.r.snapErr
 }
 
 func (s *fakeSession) RestoreVolume(_ context.Context, _ store.App, id, dir string) (backup.VolumeCheck, error) {
@@ -426,13 +433,79 @@ func TestDrillSkipsVolumeWithoutDiskSpace(t *testing.T) {
 	}
 }
 
+// A dump is not loaded when the disk has no room for it, and a load that
+// fills the disk is stopped: either way the dump is still read.
+func TestDrillDoesNotFillTheDiskWithALoadedDump(t *testing.T) {
+	roomy := DiskSpace{Available: 100 << 30, Used: 10 << 30, Usable: 110 << 30}
+	full := DiskSpace{Available: 2 << 30, Used: 108 << 30, Usable: 110 << 30}
+	check := func(t *testing.T, e *env) store.DrillTarget {
+		t.Helper()
+		d := e.runManual("")
+		got := d.Targets[0]
+		if got.Status != store.DrillWarning || got.Reason != store.DrillReasonDisk || got.Check != store.DrillCheckRead || got.Bytes != int64(len(e.repo.dump)) {
+			t.Errorf("target = %+v", got)
+		}
+		return got
+	}
+	t.Run("before the load", func(t *testing.T) {
+		e := newEnv(t, func(o *Options, _ *env) {
+			o.VolumeNames = nil
+			o.Disk = func(string) (DiskSpace, error) { return full, nil }
+		})
+		e.setHooks(true, true)
+		e.snapshot("dddd0001", backup.KindDump, "db", time.Hour)
+		check(t, e)
+		if cmds := e.commands(); len(cmds) != 0 {
+			t.Errorf("commands = %v, want none: nothing is started", cmds)
+		}
+	})
+	t.Run("during the load", func(t *testing.T) {
+		var filling atomic.Bool
+		e := newEnv(t, func(o *Options, e *env) {
+			o.VolumeNames = nil
+			o.DiskPoll = time.Millisecond
+			o.Disk = func(string) (DiskSpace, error) {
+				if filling.Load() {
+					return full, nil
+				}
+				return roomy, nil
+			}
+			e.run.Handler = func(ctx context.Context, cmd runner.Cmd) (string, error) {
+				if len(cmd.Args) > 0 && cmd.Args[0] == "exec" {
+					// The hook writes and writes, until it is stopped.
+					filling.Store(true)
+					<-ctx.Done()
+					return "", ctx.Err()
+				}
+				return e.handle(ctx, cmd)
+			}
+		})
+		e.setHooks(true, true)
+		e.snapshot("dddd0001", backup.KindDump, "db", time.Hour)
+		check(t, e)
+		cmds := e.commands()
+		if !slices.ContainsFunc(cmds, func(c string) bool { return strings.Contains(c, " down --volumes") }) {
+			t.Errorf("commands = %v, want the drill project removed", cmds)
+		}
+		if len(e.repo.read) != 2 {
+			t.Errorf("read %v, want the dump read again after the load was stopped", e.repo.read)
+		}
+	})
+}
+
 func TestDrillOneSnapshot(t *testing.T) {
 	e := newEnv(t)
 	e.snapshot("aaaa0001", backup.KindVolume, "uploads", time.Hour)
 	e.snapshot("bbbb0001", backup.KindVolume, "pgdata", time.Hour)
 	d := e.runManual("bbbb0001")
-	if len(d.Targets) != 1 || d.Targets[0].Target != "pgdata" {
+	if len(d.Targets) != 1 || d.Targets[0].Target != "pgdata" || d.Scope != store.DrillScopeSnapshot {
 		t.Errorf("drill = %+v", d)
+	}
+	// A snapshot that was picked is not judged by its age: that it is old
+	// says nothing about the newest backup.
+	e.snapshot("dddd0001", backup.KindVolume, "pgdata", 72*time.Hour)
+	if d := e.runManual("dddd0001"); d.Status != store.DrillSucceeded || d.Targets[0].Reason != "" {
+		t.Errorf("picked old snapshot = %s %+v", d.Status, d.Targets)
 	}
 	if _, err := e.s.Start(context.Background(), e.app, "cccc0001"); !errors.Is(err, ErrSnapshotNotFound) {
 		t.Errorf("unknown snapshot = %v", err)
@@ -473,20 +546,108 @@ func TestScheduledDrillSkipsAppWithoutSnapshots(t *testing.T) {
 	}
 }
 
+// A repository that cannot be opened or listed is a failed drill on record,
+// by hand and on the schedule: that is what a drill is there to find.
+func TestDrillThatCannotOpenTheRepositoryIsRecorded(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*fakeRepo)
+		want string
+	}{
+		{"open", func(r *fakeRepo) { r.beginErr = errors.New("wrong password " + secretValue) }, "open the backup repository: wrong password [MASKED]"},
+		{"list", func(r *fakeRepo) { r.snapErr = errors.New("no such key") }, "list the snapshots of blog: no such key"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.snapshot("aaaa0001", backup.KindVolume, "uploads", time.Hour)
+			c.set(e.repo)
+			d, ok, err := e.s.RunScheduled(context.Background(), e.app)
+			if err != nil || !ok || d.Status != store.DrillFailed || !strings.Contains(d.Error, c.want) || len(d.Targets) != 0 {
+				t.Errorf("RunScheduled = %+v, %v, %v; want a failed drill with %q", d, ok, err, c.want)
+			}
+			if d := e.runManual(""); d.Status != store.DrillFailed || !strings.Contains(d.Error, c.want) {
+				t.Errorf("manual = %+v; want a failed drill with %q", d, c.want)
+			}
+			if e.repo.held {
+				t.Error("a drill that failed before its targets holds the repository")
+			}
+			log, err := os.ReadFile(e.s.LogPath("blog", d.ID))
+			if err != nil || !strings.Contains(string(log), c.want) || strings.Contains(string(log), secretValue) {
+				t.Errorf("log = %q, %v", log, err)
+			}
+		})
+	}
+}
+
+// Before the first backup there is no repository: nothing is recorded.
+func TestDrillWithoutRepository(t *testing.T) {
+	e := newEnv(t)
+	e.repo.beginErr = fmt.Errorf("check the repository: %w", backup.ErrNoRepository)
+	if _, err := e.s.Start(context.Background(), e.app, ""); !errors.Is(err, ErrNoBackups) {
+		t.Errorf("Start = %v, want ErrNoBackups", err)
+	}
+	if _, ok, err := e.s.RunScheduled(context.Background(), e.app); ok || err != nil {
+		t.Errorf("RunScheduled = %v, %v; want no drill", ok, err)
+	}
+	if drills, err := e.st.ListRestoreDrills(context.Background(), e.app.ID, 10); err != nil || len(drills) != 0 {
+		t.Errorf("recorded drills = %+v, %v", drills, err)
+	}
+}
+
+// The schedule loop is watched for liveness (ARCHITECTURE 10.11), so it has
+// to come round on a host without backups too.
+func TestRunBeatsWithoutBackups(t *testing.T) {
+	clk := clock.NewFake(testNow)
+	monitor := &health.Monitor{Clock: clk}
+	e := newEnv(t, func(o *Options, _ *env) {
+		o.Repository = nil
+		o.Clock = clk
+		o.PollInterval = time.Millisecond
+		o.Heartbeat = monitor.Loop("restore-drill", 30*time.Second)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = e.s.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	clk.Advance(time.Hour)
+	for range 500 {
+		if len(monitor.Stalled()) == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Errorf("stalled loops = %v", monitor.Stalled())
+}
+
 func TestDueAndOverdue(t *testing.T) {
+	e := newEnv(t)
 	app := store.App{RestoreDrillDays: 7}
 	week := testNow.Add(-7 * 24 * time.Hour)
-	almost := testNow.Add(-7*24*time.Hour + 30*time.Minute)
+	// Started late, behind other drills or a busy repository: the next one
+	// is still due at the check a week later.
+	late := testNow.Add(-7*24*time.Hour + 3*time.Hour + 59*time.Minute)
+	// Started by hand in the afternoon: due at the seventh check after it.
+	afternoon := testNow.Add(-7*24*time.Hour + 11*time.Hour)
+	nextAfternoon := afternoon.Add(24 * time.Hour)
 	recent := testNow.Add(-6 * 24 * time.Hour)
 	for _, c := range []struct {
+		name string
 		last *time.Time
 		want bool
-	}{{nil, true}, {&week, true}, {&almost, true}, {&recent, false}} {
-		if got := Due(app, c.last, testNow); got != c.want {
-			t.Errorf("Due(%v) = %v, want %v", c.last, got, c.want)
+	}{{"never", nil, true}, {"a week ago", &week, true}, {"late", &late, true}, {"afternoon", &afternoon, true}, {"the afternoon after", &nextAfternoon, false}, {"6 days ago", &recent, false}} {
+		if got := e.s.Due(app, c.last, testNow); got != c.want {
+			t.Errorf("Due(%s) = %v, want %v", c.name, got, c.want)
 		}
 	}
-	if Due(store.App{RestoreDrillDays: 0}, nil, testNow) {
+	daily := store.App{RestoreDrillDays: 1}
+	yesterdayLate := testNow.Add(-24*time.Hour + 90*time.Minute)
+	if !e.s.Due(daily, &yesterdayLate, testNow) {
+		t.Error("a daily drill that started 90 minutes late is not due the next day")
+	}
+	if e.s.Due(daily, &yesterdayLate, testNow.Add(-time.Minute)) {
+		t.Error("a daily drill is due before the next check")
+	}
+	if e.s.Due(store.App{RestoreDrillDays: 0}, nil, testNow) {
 		t.Error("drills that are off are never due")
 	}
 	old := testNow.Add(-15 * 24 * time.Hour)
@@ -507,6 +668,12 @@ func TestNextDrill(t *testing.T) {
 	got = e.s.NextDrill(app, &last, testNow)
 	if want := testNow.Add(5 * 24 * time.Hour); got == nil || !got.Equal(want) {
 		t.Errorf("NextDrill(2 days ago) = %v, want %v", got, want)
+	}
+	// A drill that started late does not move the next one.
+	late := testNow.Add(-2*24*time.Hour + 90*time.Minute)
+	got = e.s.NextDrill(app, &late, testNow)
+	if want := testNow.Add(5 * 24 * time.Hour); got == nil || !got.Equal(want) {
+		t.Errorf("NextDrill(2 days ago, late) = %v, want %v", got, want)
 	}
 	if e.s.NextDrill(store.App{}, nil, testNow) != nil {
 		t.Error("drills that are off have no next drill")
@@ -537,7 +704,7 @@ func TestStaleAfter(t *testing.T) {
 
 func TestRecoverRemovesLeftovers(t *testing.T) {
 	e := newEnv(t)
-	d, err := e.st.StartRestoreDrill(context.Background(), e.app.ID, store.DrillTriggerScheduled, testNow)
+	d, err := e.st.StartRestoreDrill(context.Background(), e.app.ID, store.DrillTriggerScheduled, store.DrillScopeAll, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}

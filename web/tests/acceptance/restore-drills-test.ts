@@ -78,6 +78,7 @@ function makeDrill(overrides: Partial<RestoreDrill> = {}): RestoreDrill {
   return {
     id: 7,
     trigger: 'scheduled',
+    scope: 'all',
     status: 'succeeded',
     error: '',
     started_at: '2026-11-17T19:00:00Z',

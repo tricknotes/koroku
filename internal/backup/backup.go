@@ -368,6 +368,9 @@ type Manager struct {
 
 	mu    sync.Mutex
 	state State
+	// drill is the restore drill in progress. It is held beside state: see
+	// besideDrill.
+	drill State
 
 	repoMu    sync.Mutex
 	repoReady bool
@@ -414,15 +417,36 @@ func New(opts Options) (*Manager, error) {
 func (m *Manager) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.state.Busy {
+		return m.drill
+	}
 	return m.state
 }
 
-// begin claims the repository for one exclusive operation. The returned
-// function releases it. While koroku drains for an update, an operation
-// that would start on its own (a scheduled run, a manual one, a restore)
-// fails with drain.ErrDraining; one that is a step of work already in
-// progress (a deployment, a database copy, point-in-time recovery, which
-// registered with the gate themselves) goes on (ARCHITECTURE 10.10).
+// besideDrill reports whether an operation may hold the repository together
+// with a restore drill (ARCHITECTURE 10.12): a run that is a step of a
+// deployment, a database copy or point-in-time recovery. Such a run only
+// adds snapshots, which takes nothing from what a drill reads, and
+// refusing it would fail the work it belongs to.
+func besideDrill(op Operation, trigger Trigger) bool {
+	if op != OpRun {
+		return false
+	}
+	switch trigger {
+	case TriggerPreDeploy, TriggerPreCopy, TriggerPITR:
+		return true
+	}
+	return false
+}
+
+// begin claims the repository for one operation. Operations exclude each
+// other, except that a restore drill and a run besideDrill names go on
+// together. The returned function releases it. While koroku drains for an
+// update, an operation that would start on its own (a scheduled run, a
+// manual one, a restore) fails with drain.ErrDraining; one that is a step
+// of work already in progress (a deployment, a database copy, point-in-time
+// recovery, which registered with the gate themselves) goes on
+// (ARCHITECTURE 10.10).
 func (m *Manager) begin(op Operation, trigger Trigger) (release func(), err error) {
 	done := func() {}
 	switch trigger {
@@ -438,14 +462,24 @@ func (m *Manager) begin(op Operation, trigger Trigger) (release func(), err erro
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.state.Busy {
-		done()
-		return nil, &BusyError{State: m.state}
+	// run is the operation on the other side of the drill: the one that
+	// begins beside a drill, or the one a drill begins beside.
+	held, other, run := &m.state, &m.drill, State{Operation: op, Trigger: trigger}
+	if op == OpDrill {
+		held, other, run = &m.drill, &m.state, m.state
 	}
-	m.state = State{Busy: true, Operation: op, Trigger: trigger, StartedAt: m.opts.Clock.Now()}
+	switch {
+	case held.Busy:
+		done()
+		return nil, &BusyError{State: *held}
+	case other.Busy && !besideDrill(run.Operation, run.Trigger):
+		done()
+		return nil, &BusyError{State: *other}
+	}
+	*held = State{Busy: true, Operation: op, Trigger: trigger, StartedAt: m.opts.Clock.Now()}
 	return func() {
 		m.mu.Lock()
-		m.state = State{}
+		*held = State{}
 		m.mu.Unlock()
 		done()
 	}, nil

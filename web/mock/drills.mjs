@@ -85,6 +85,7 @@ function drill(startedAgo, targets, overrides = {}) {
   return {
     id: nextId++,
     trigger: 'scheduled',
+    scope: 'all',
     status: worst(targets),
     error: '',
     started_at: ago(startedAgo),
@@ -117,7 +118,8 @@ const PG_RESTORE_ERROR = [
 
 /**
  * The drills of each app in a scenario, newest first. `restore-drills`
- * shows every outcome: blog proves both of its targets, blog-staging's
+ * shows every outcome: blog proves both of its targets (and once tried one
+ * snapshot alone), blog-staging's
  * load hook fails, shop warns (an old volume snapshot, and too little
  * memory to load its dump) and has fallen behind its interval,
  * shop-staging has scheduled drills off.
@@ -132,7 +134,18 @@ export function drillHistory(name, state) {
     const blogStaging = state.apps.get('blog-staging');
     const shop = state.apps.get('shop');
     const shopStaging = state.apps.get('shop-staging');
-    drills.set('blog', routine(blog, 15 * HOUR, 7));
+    const [latest, ...older] = routine(blog, 15 * HOUR, 7);
+    drills.set('blog', [
+      latest,
+      // One snapshot picked from the list: it stands beside the drills of
+      // every target without counting for the schedule.
+      drill(3 * DAY + 6 * HOUR, [volumeTarget(4 * DAY + 16 * HOUR)], {
+        trigger: 'manual',
+        scope: 'snapshot',
+        actor: OWNER,
+      }),
+      ...older,
+    ]);
     drills.set('blog-staging', [
       drill(
         3 * HOUR,
@@ -226,6 +239,7 @@ export function newDrill(
   return {
     id: nextId++,
     trigger: 'manual',
+    scope: snapshot ? 'snapshot' : 'all',
     status: 'running',
     error: '',
     started_at: ago(startedAgo),
@@ -260,7 +274,8 @@ export function drillJson(entry) {
 
 /**
  * `GET /api/apps/{slug}/restore-drills`: the next scheduled drill counts
- * from the latest one, at 04:00 (JST) at the earliest tomorrow.
+ * from the latest drill of every target, at 04:00 (JST) at the earliest
+ * tomorrow.
  */
 export function drillList(state, app) {
   const days = app.restore_drill_days ?? 7;
@@ -274,7 +289,8 @@ export function drillList(state, app) {
     };
   }
   const list = state.drills.get(app.slug) ?? [];
-  const last = list[0] ? Date.parse(list[0].started_at) : null;
+  const full = list.find((entry) => entry.scope === 'all');
+  const last = full ? Date.parse(full.started_at) : null;
   let next = null;
   let overdue = false;
   if (days > 0) {
@@ -299,12 +315,14 @@ function nextFourOClock(ms) {
   return at.getTime();
 }
 
-/** Apps whose latest finished drill did not succeed. */
+/** Apps whose latest finished drill of every target did not succeed. */
 export function drillProblems(state, visible) {
   const problems = [];
   for (const [slug, list] of state.drills ?? []) {
     if (!visible(slug)) continue;
-    const latest = list.find((entry) => entry.status !== 'running');
+    const latest = list.find(
+      (entry) => entry.scope === 'all' && entry.status !== 'running',
+    );
     if (latest && latest.status !== 'succeeded') {
       problems.push({ app: slug, status: latest.status });
     }

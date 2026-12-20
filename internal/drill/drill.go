@@ -31,6 +31,7 @@ import (
 	"github.com/tricknotes/koroku/internal/backup"
 	"github.com/tricknotes/koroku/internal/clock"
 	"github.com/tricknotes/koroku/internal/compose"
+	"github.com/tricknotes/koroku/internal/drain"
 	"github.com/tricknotes/koroku/internal/health"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/secrets"
@@ -43,6 +44,9 @@ var (
 	// ErrBusy is returned when another backup operation holds the
 	// repository.
 	ErrBusy = errors.New("another backup operation is in progress")
+	// ErrNoBackups is returned while the repository does not exist: no
+	// backup has run yet.
+	ErrNoBackups = errors.New("there is no backup to restore yet")
 	// ErrNothingToDrill is returned for an app with no volume and no dump
 	// hook.
 	ErrNothingToDrill = errors.New("the app has nothing to restore: no volume and no dump hook")
@@ -106,8 +110,8 @@ type Options struct {
 	WorkDir string
 	// Limits bound the container of a dump drill.
 	Limits compose.DrillLimits
-	// DiskLimitPercent is the disk usage a restored volume may not push
-	// the data disk beyond (the deploy limit).
+	// DiskLimitPercent is the disk usage a drill may not push the data
+	// disk beyond (the deploy limit).
 	DiskLimitPercent float64
 
 	// VolumeNames lists the app's volumes as the backup sees them.
@@ -116,6 +120,9 @@ type Options struct {
 	MemAvailable func() (uint64, error)
 	// Disk measures the filesystem of a path. Default: statfs.
 	Disk func(path string) (DiskSpace, error)
+	// DiskPoll is how often the disk is measured while a dump is loaded.
+	// Default 5s.
+	DiskPoll time.Duration
 	// Settle is the wait after starting a service without a healthcheck.
 	// Default 20s.
 	Settle time.Duration
@@ -160,6 +167,9 @@ func New(opts Options) (*Service, error) {
 	}
 	if opts.Disk == nil {
 		opts.Disk = statfs
+	}
+	if opts.DiskPoll == 0 {
+		opts.DiskPoll = 5 * time.Second
 	}
 	if opts.Settle == 0 {
 		opts.Settle = 20 * time.Second
@@ -238,7 +248,7 @@ func (s *Service) Start(ctx context.Context, app store.App, snapshotID string) (
 // when the app had nothing to drill.
 func (s *Service) RunScheduled(ctx context.Context, app store.App) (drill store.RestoreDrill, ok bool, err error) {
 	job, err := s.prepare(ctx, app, store.DrillTriggerScheduled, "")
-	if errors.Is(err, ErrNothingToDrill) {
+	if errors.Is(err, ErrNothingToDrill) || errors.Is(err, ErrNoBackups) {
 		return store.RestoreDrill{}, false, nil
 	}
 	if err != nil {
@@ -270,27 +280,54 @@ type planned struct {
 type job struct {
 	s      *Service
 	app    store.App
-	sess   Session
 	record store.RestoreDrill
-	plan   []planned
+	// sess and plan are unset when the drill failed before its targets:
+	// startErr says why.
+	sess     Session
+	plan     []planned
+	startErr error
 }
 
 // prepare holds the repository, picks the snapshots and records the drill.
+// A repository that cannot be opened or listed is what a drill is there to
+// find, so that is a recorded drill that failed, not an error.
 func (s *Service) prepare(ctx context.Context, app store.App, trigger, snapshotID string) (*job, error) {
 	if s.opts.Repository == nil {
 		return nil, ErrNotConfigured
 	}
-	sess, err := s.opts.Repository.BeginDrill(ctx)
-	if errors.Is(err, backup.ErrBusy) {
-		return nil, fmt.Errorf("%w: %w", ErrBusy, err)
+	record := func(sess Session, plan []planned, startErr error) (*job, error) {
+		scope := store.DrillScopeAll
+		if snapshotID != "" {
+			scope = store.DrillScopeSnapshot
+		}
+		record, err := s.opts.Store.StartRestoreDrill(ctx, app.ID, trigger, scope, s.opts.Clock.Now())
+		if err != nil {
+			if sess != nil {
+				sess.Close()
+			}
+			return nil, err
+		}
+		return &job{s: s, app: app, record: record, sess: sess, plan: plan, startErr: startErr}, nil
 	}
-	if err != nil {
+	sess, err := s.opts.Repository.BeginDrill(ctx)
+	switch {
+	case errors.Is(err, backup.ErrBusy):
+		return nil, fmt.Errorf("%w: %w", ErrBusy, err)
+	case errors.Is(err, backup.ErrNoRepository):
+		return nil, fmt.Errorf("%w: %w", ErrNoBackups, err)
+	case errors.Is(err, drain.ErrDraining), err != nil && ctx.Err() != nil:
 		return nil, err
+	case err != nil:
+		return record(nil, nil, fmt.Errorf("open the backup repository: %w", err))
 	}
 	plan, err := s.plan(ctx, sess, app, snapshotID)
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrSnapshotNotFound), errors.Is(err, ErrNothingToDrill), err != nil && ctx.Err() != nil:
 		sess.Close()
 		return nil, err
+	case err != nil:
+		sess.Close()
+		return record(nil, nil, err)
 	}
 	if trigger == store.DrillTriggerScheduled && !hasSnapshot(plan) {
 		// An app that has no backup at all is warned about by the backups
@@ -298,12 +335,7 @@ func (s *Service) prepare(ctx context.Context, app store.App, trigger, snapshotI
 		sess.Close()
 		return nil, ErrNothingToDrill
 	}
-	record, err := s.opts.Store.StartRestoreDrill(ctx, app.ID, trigger, s.opts.Clock.Now())
-	if err != nil {
-		sess.Close()
-		return nil, err
-	}
-	return &job{s: s, app: app, sess: sess, record: record, plan: plan}, nil
+	return record(sess, plan, nil)
 }
 
 func hasSnapshot(plan []planned) bool {
@@ -363,7 +395,9 @@ func (s *Service) plan(ctx context.Context, sess Session, app store.App, snapsho
 func (j *job) run(ctx context.Context) {
 	s := j.s
 	logger := s.opts.Logger.With("app", j.app.Slug, "drill", j.record.ID)
-	defer j.sess.Close()
+	if j.sess != nil {
+		defer j.sess.Close()
+	}
 	work := filepath.Join(s.opts.WorkDir, strconv.FormatInt(j.record.ID, 10))
 	defer func() { _ = os.RemoveAll(work) }()
 
@@ -394,11 +428,15 @@ func (j *job) run(ctx context.Context) {
 		fail(fmt.Errorf("read the variables of %s to hide them: %w", j.app.Slug, maskErr))
 		return
 	}
+	log.Step(stepCheck, "Restore drill of %s", j.app.Slug)
+	if j.startErr != nil {
+		fail(j.startErr)
+		return
+	}
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		fail(fmt.Errorf("create the scratch directory: %w", err))
 		return
 	}
-	log.Step(stepCheck, "Restore drill of %s", j.app.Slug)
 	if s.opts.Repository != nil {
 		log.Printf("Nothing of %s is touched: snapshots are restored into a scratch directory and an isolated project.", j.app.Slug)
 	}
@@ -460,10 +498,11 @@ func staleAfter(app store.App, kind backup.Kind) time.Duration {
 }
 
 // markStale turns a restored target into a warning when its snapshot is
-// too old.
+// too old. A snapshot the user picked says nothing about how old the
+// newest one is.
 func (j *job) markStale(res *store.DrillTarget, p planned) {
 	limit := staleAfter(j.app, p.kind)
-	if limit == 0 || res.Status != store.DrillSucceeded || p.snap == nil {
+	if j.record.Scope == store.DrillScopeSnapshot || limit == 0 || res.Status != store.DrillSucceeded || p.snap == nil {
 		return
 	}
 	age := j.s.opts.Clock.Now().Sub(p.snap.Time)
@@ -501,6 +540,18 @@ func failed(t store.DrillTarget, err error) store.DrillTarget {
 
 const diskMargin = 1 << 30
 
+// diskShort reports whether writing need more bytes would leave the data
+// disk too full: less than a margin free, or beyond the deploy limit. A
+// disk that cannot be measured is not judged.
+func (s *Service) diskShort(work string, need uint64) bool {
+	space, err := s.opts.Disk(work)
+	if err != nil {
+		return false
+	}
+	after := float64(space.Used+need) / float64(max(space.Usable, 1)) * 100
+	return space.Available < need+diskMargin || after > s.opts.DiskLimitPercent
+}
+
 // volume restores one volume snapshot into the scratch directory.
 func (j *job) volume(ctx context.Context, p planned, work string, log *drillLog) store.DrillTarget {
 	s := j.s
@@ -512,16 +563,12 @@ func (j *job) volume(ctx context.Context, p planned, work string, log *drillLog)
 		return noSnapshot(t, "volume "+p.target)
 	}
 	log.Printf("Snapshot %s, taken %s, %s.", p.snap.ID, p.snap.Time.UTC().Format(time.RFC3339), formatBytes(p.snap.Size))
-	if space, err := s.opts.Disk(work); err == nil {
-		need := uint64(max(p.snap.Size, 0))
-		after := float64(space.Used+need) / float64(max(space.Usable, 1)) * 100
-		if space.Available < need+diskMargin || after > s.opts.DiskLimitPercent {
-			t.Status = store.DrillWarning
-			t.Reason = store.DrillReasonDisk
-			t.Message = fmt.Sprintf("not restored: %s would leave too little space on the data disk", formatBytes(p.snap.Size))
-			log.Printf("Skipped: %s.", t.Message)
-			return t
-		}
+	if s.diskShort(work, uint64(max(p.snap.Size, 0))) {
+		t.Status = store.DrillWarning
+		t.Reason = store.DrillReasonDisk
+		t.Message = fmt.Sprintf("not restored: %s would leave too little space on the data disk", formatBytes(p.snap.Size))
+		log.Printf("Skipped: %s.", t.Message)
+		return t
 	}
 	dir := filepath.Join(work, "volume-"+p.target)
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -594,7 +641,16 @@ func (j *job) dump(ctx context.Context, p planned, work string, log *drillLog) s
 				fmt.Sprintf("the host has %s of memory available, less than the %s a drill may use", formatBytes(int64(avail)), formatBytes(s.opts.Limits.MemoryBytes)), true)
 		}
 	}
+	// How large the loaded database gets is not known: the dump's own size
+	// is the least it takes, and the load is watched from there.
+	if s.diskShort(work, uint64(max(p.snap.Size, 0))) {
+		return readOnly(store.DrillReasonDisk,
+			fmt.Sprintf("loading %s would leave too little space on the data disk", formatBytes(p.snap.Size)), true)
+	}
 	n, err := j.load(ctx, p, spec, work, log)
+	if errors.Is(err, errDiskFull) {
+		return readOnly(store.DrillReasonDisk, "the load was stopped: it left too little space on the data disk", true)
+	}
 	if err != nil {
 		t.Bytes = n
 		return failed(t, err)

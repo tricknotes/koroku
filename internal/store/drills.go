@@ -44,11 +44,22 @@ const DrillInterruptedError = "interrupted: koroku restarted while the drill was
 // drillsKept is how many drills of one app are kept.
 const drillsKept = 50
 
+// What a drill restores.
+const (
+	// DrillScopeAll is the newest snapshot of every target of the app.
+	DrillScopeAll = "all"
+	// DrillScopeSnapshot is one snapshot the user picked. Such a drill
+	// tells nothing of the other targets, so the schedule and the warnings
+	// do not count it (ARCHITECTURE 10.12).
+	DrillScopeSnapshot = "snapshot"
+)
+
 // RestoreDrill is one restore drill of an app.
 type RestoreDrill struct {
 	ID         int64
 	AppID      int64
 	Trigger    string
+	Scope      string
 	Status     string
 	Error      string
 	StartedAt  time.Time
@@ -102,7 +113,7 @@ func WorstDrillStatus(targets []DrillTarget) string {
 	return status
 }
 
-const drillColumns = `id, app_id, trigger, status, error, started_at, finished_at, actor_user_id, actor_login`
+const drillColumns = `id, app_id, trigger, scope, status, error, started_at, finished_at, actor_user_id, actor_login`
 
 func scanDrill(row rowScanner) (RestoreDrill, error) {
 	var (
@@ -112,7 +123,7 @@ func scanDrill(row rowScanner) (RestoreDrill, error) {
 		actorID  sql.NullInt64
 		actor    string
 	)
-	err := row.Scan(&d.ID, &d.AppID, &d.Trigger, &d.Status, &d.Error, &started, &finished, &actorID, &actor)
+	err := row.Scan(&d.ID, &d.AppID, &d.Trigger, &d.Scope, &d.Status, &d.Error, &started, &finished, &actorID, &actor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RestoreDrill{}, ErrNotFound
 	}
@@ -127,18 +138,21 @@ func scanDrill(row rowScanner) (RestoreDrill, error) {
 
 // StartRestoreDrill records the beginning of a drill of the app. The actor
 // of ctx is kept for a manual drill.
-func (s *Store) StartRestoreDrill(ctx context.Context, appID int64, trigger string, now time.Time) (RestoreDrill, error) {
+func (s *Store) StartRestoreDrill(ctx context.Context, appID int64, trigger, scope string, now time.Time) (RestoreDrill, error) {
 	if trigger != DrillTriggerScheduled && trigger != DrillTriggerManual {
 		return RestoreDrill{}, fmt.Errorf("unknown drill trigger %q", trigger)
+	}
+	if scope != DrillScopeAll && scope != DrillScopeSnapshot {
+		return RestoreDrill{}, fmt.Errorf("unknown drill scope %q", scope)
 	}
 	actorID, actorLogin := sql.NullInt64{}, ""
 	if trigger == DrillTriggerManual {
 		actorID, actorLogin = actorColumns(ctx)
 	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO restore_drills (app_id, trigger, status, started_at, actor_user_id, actor_login)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		appID, trigger, DrillRunning, toMillis(now), actorID, actorLogin)
+		`INSERT INTO restore_drills (app_id, trigger, scope, status, started_at, actor_user_id, actor_login)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		appID, trigger, scope, DrillRunning, toMillis(now), actorID, actorLogin)
 	if err != nil {
 		return RestoreDrill{}, fmt.Errorf("start restore drill: %w", err)
 	}
@@ -240,12 +254,13 @@ func (s *Store) ListRestoreDrills(ctx context.Context, appID int64, limit int) (
 	return out, nil
 }
 
-// LatestFinishedRestoreDrill returns the newest finished drill of the app,
-// or nil when it has none.
+// LatestFinishedRestoreDrill returns the newest finished drill of every
+// target of the app, or nil when it has none. It is what tells whether the
+// app's backups can be restored.
 func (s *Store) LatestFinishedRestoreDrill(ctx context.Context, appID int64) (*RestoreDrill, error) {
 	d, err := scanDrill(s.ro.QueryRowContext(ctx,
-		`SELECT `+drillColumns+` FROM restore_drills WHERE app_id = ? AND status != ? ORDER BY id DESC LIMIT 1`,
-		appID, DrillRunning))
+		`SELECT `+drillColumns+` FROM restore_drills WHERE app_id = ? AND scope = ? AND status != ? ORDER BY id DESC LIMIT 1`,
+		appID, DrillScopeAll, DrillRunning))
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
@@ -259,12 +274,12 @@ func (s *Store) LatestFinishedRestoreDrill(ctx context.Context, appID int64) (*R
 	return &drills[0], nil
 }
 
-// LastRestoreDrillStart returns when the newest drill of the app started,
-// running or not; nil when it never had one. The scheduler counts the days
-// to the next drill from it.
+// LastRestoreDrillStart returns when the newest drill of every target of
+// the app started, running or not; nil when it never had one. The scheduler
+// counts the days to the next drill from it.
 func (s *Store) LastRestoreDrillStart(ctx context.Context, appID int64) (*time.Time, error) {
 	var started sql.NullInt64
-	err := s.ro.QueryRowContext(ctx, `SELECT MAX(started_at) FROM restore_drills WHERE app_id = ?`, appID).Scan(&started)
+	err := s.ro.QueryRowContext(ctx, `SELECT MAX(started_at) FROM restore_drills WHERE app_id = ? AND scope = ?`, appID, DrillScopeAll).Scan(&started)
 	if err != nil {
 		return nil, fmt.Errorf("last restore drill: %w", err)
 	}

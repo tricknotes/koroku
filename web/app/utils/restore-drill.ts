@@ -121,6 +121,9 @@ export function reasonText(
       ? '戻せましたが、最新のスナップショットが 48 時間より古いものでした。バックアップが取れているか確かめてください。'
       : '戻せましたが、最新のダンプがダンプの間隔の 2 倍より古いものでした。ダンプが取れているか確かめてください。';
   }
+  if (target.reason === 'disk' && target.kind === 'dump') {
+    return 'データディスクの空きが足りなくなるため、流し込まずに、ダンプを読み出すだけにしました。ほかのアプリと共有するディスクを訓練で埋めないためです。';
+  }
   return REASONS[target.reason] ?? '';
 }
 
@@ -139,6 +142,19 @@ export function formatMs(ms: number | null | undefined): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes} 分 ${seconds % 60} 秒`;
   return `${Math.floor(minutes / 60)} 時間 ${minutes % 60} 分`;
+}
+
+const TRIGGERS: Record<RestoreDrill['trigger'], string> = {
+  scheduled: '定期',
+  manual: '手動',
+};
+
+/** `定期`, `手動`, `手動・1 つだけ` (a drill of one picked snapshot). */
+export function drillTriggerLabel(
+  drill: Pick<RestoreDrill, 'trigger' | 'scope'>,
+): string {
+  const trigger = TRIGGERS[drill.trigger] ?? drill.trigger;
+  return drill.scope === 'snapshot' ? `${trigger}・1 つだけ` : trigger;
 }
 
 /** The newest drill that has ended; `drills` are newest first. */

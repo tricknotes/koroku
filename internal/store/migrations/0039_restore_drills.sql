@@ -9,6 +9,9 @@ CREATE TABLE restore_drills (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     app_id        INTEGER NOT NULL REFERENCES apps (id) ON DELETE CASCADE,
     trigger       TEXT    NOT NULL CHECK (trigger IN ('scheduled', 'manual')),
+    -- all: the newest snapshot of every target. snapshot: one snapshot the
+    -- user picked, which says nothing about the other targets.
+    scope         TEXT    NOT NULL DEFAULT 'all' CHECK (scope IN ('all', 'snapshot')),
     status        TEXT    NOT NULL DEFAULT 'running'
                   CHECK (status IN ('running', 'succeeded', 'warning', 'failed')),
     error         TEXT    NOT NULL DEFAULT '',
