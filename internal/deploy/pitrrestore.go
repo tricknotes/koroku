@@ -56,6 +56,17 @@ const (
 // one-off containers.
 const trashMount = "/koroku/trash"
 
+// partialTrash is where the data directory is copied before the copy takes
+// the name of the trash directory. A directory at the trash path is
+// therefore always a complete copy: putting it back, by the restore or by
+// hand (docs/OPERATIONS.md), never replaces the data directory with less
+// than it held. No slug contains a dot, so the name cannot be another
+// restore's trash directory, and its timestamp lets the cleanup of the
+// trash remove one that was left behind.
+func partialTrash(trash string) string {
+	return filepath.Join(filepath.Dir(trash), "partial."+filepath.Base(trash))
+}
+
 // PITRRestoreLogPath is the log of one restore.
 func (e *Engine) PITRRestoreLogPath(slug string, id int64) string {
 	return filepath.Join(e.appDir(slug), "pitr-restores", strconv.FormatInt(id, 10)+".log")
@@ -157,10 +168,19 @@ func (e *Engine) failInterruptedPITRRestores(ctx context.Context, now time.Time)
 	}
 	for _, r := range list {
 		e.opts.Logger.Warn("point-in-time restore was interrupted by a restart", "restore", r.ID)
+		where := "the data directory was not changed; start the app from the console."
+		if r.TrashPath != "" {
+			if err := os.RemoveAll(partialTrash(r.TrashPath)); err != nil {
+				e.opts.Logger.Warn("removing the incomplete copy of an interrupted point-in-time restore failed", "restore", r.ID, "error", err)
+			}
+			if _, err := os.Stat(r.TrashPath); err == nil {
+				where = "the data before the restore is in " + r.TrashPath +
+					" (see docs/OPERATIONS.md to put it back), or start the app from the console."
+			}
+		}
 		if app, err := e.opts.Store.GetAppByID(ctx, r.AppID); err == nil {
 			appendLogLine(e.PITRRestoreLogPath(app.Slug, r.ID), "Failed: "+store.PITRRestoreInterruptedError+
-				". The app may be stopped; the data before the restore is in "+r.TrashPath+
-				" (see docs/OPERATIONS.md to put it back), or start the app from the console.")
+				". The app may be stopped; "+where)
 		}
 	}
 }
@@ -178,8 +198,9 @@ type pitrJob struct {
 	masker  *secrets.Masker
 
 	wasRunning bool
-	// moved is set once the data directory has been moved aside: a
-	// failure then puts it back.
+	// moved is set once the trash directory holds a complete copy of the
+	// data directory, before the data directory is emptied: a failure then
+	// puts the copy back.
 	moved bool
 }
 
@@ -234,12 +255,8 @@ func (j *pitrJob) run(ctx context.Context) (err error) {
 	}
 
 	j.log.Step(StepMove, "Moving the data directory aside to %s", j.trash)
-	if err := os.MkdirAll(j.trash, 0o700); err != nil {
-		return fmt.Errorf("create %s: %w", j.trash, err)
-	}
-	j.moved = true
-	if err := j.oneOff(ctx, nil, `set -e; cp -a "$1/." `+trashMount+`/; find "$1" -mindepth 1 -delete`, j.dataDir); err != nil {
-		return fmt.Errorf("move the data directory aside: %w", err)
+	if err := j.moveAside(ctx); err != nil {
+		return err
 	}
 
 	j.log.Step(StepBase, "Unpacking the base backup %s", shortSnapshotID(j.plan.Base.SnapshotID))
@@ -320,16 +337,48 @@ chown -R postgres:postgres restore; ls restore | wc -l`, compose.WALMountTarget)
 	return nil
 }
 
+// moveAside copies the data directory to the trash and then empties it.
+// The data directory is not touched before the copy is complete, so a copy
+// that fails (a full disk, the time limit) leaves the database as it was.
+func (j *pitrJob) moveAside(ctx context.Context) error {
+	partial := partialTrash(j.trash)
+	err := os.MkdirAll(partial, 0o700)
+	if err == nil {
+		err = j.oneOffWithTrash(ctx, partial, nil, `cp -a "$1/." `+trashMount+`/`, j.dataDir)
+	}
+	if err == nil {
+		err = os.Rename(partial, j.trash)
+	}
+	if err != nil {
+		if rerr := os.RemoveAll(partial); rerr != nil {
+			j.log.Printf("Removing the incomplete copy %s failed: %s", partial, rerr)
+		}
+		j.log.Printf("The data directory was not changed.")
+		return fmt.Errorf("copy the data directory aside: %w", err)
+	}
+	j.moved = true
+	if err := j.oneOff(ctx, nil, `find "$1" -mindepth 1 -delete`, j.dataDir); err != nil {
+		return fmt.Errorf("empty the data directory: %w", err)
+	}
+	return nil
+}
+
 // oneOff runs a shell script in a one-off container of the database's
 // service, with the release's mounts and the trash directory. Its first
 // arguments are $1, $2, ...
 func (j *pitrJob) oneOff(ctx context.Context, stdin io.Reader, script string, args ...string) error {
+	return j.oneOffWithTrash(ctx, j.trash, stdin, script, args...)
+}
+
+// oneOffWithTrash is oneOff with trash mounted in place of the trash
+// directory.
+func (j *pitrJob) oneOffWithTrash(ctx context.Context, trash string, stdin io.Reader, script string, args ...string) error {
 	inv, dir, ok := j.e.currentInvocation(j.app)
 	if !ok {
 		return errors.New("the files of the running release are gone; deploy the app again")
 	}
 	runArgs := inv.Args(append([]string{"run", "--rm", "--no-deps", "-T", "--user", "root",
-		"--volume", j.trash + ":" + trashMount, "--entrypoint", "sh", j.app.PITRService, "-c", script, "sh"}, args...)...)
+		"--volume", trash + ":" + trashMount, "--entrypoint", "sh", j.app.PITRService, "-c", script, "sh"}, args...)...)
 	ctx, cancel := context.WithTimeout(ctx, j.e.opts.CopyTimeout)
 	defer cancel()
 	return j.e.opts.Runner.Run(ctx, runner.Cmd{Name: "docker", Args: runArgs, Env: inv.Env(), CleanEnv: true, Dir: dir,

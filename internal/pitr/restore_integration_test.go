@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,6 +73,27 @@ func (h *hooks) RequestBase(id int64) {
 	}
 }
 
+// obstructedCopy runs commands for real. While armed, it puts a file where
+// the copy of the data directory aside creates a directory, so that the
+// copy fails after copying a part, as it does on a full disk.
+type obstructedCopy struct {
+	runner.Exec
+	armed atomic.Bool
+}
+
+func (o *obstructedCopy) Run(ctx context.Context, cmd runner.Cmd) error {
+	if o.armed.Load() && strings.Contains(strings.Join(cmd.Args, " "), `cp -a "$1/." /koroku/trash`) {
+		for i, arg := range cmd.Args {
+			if dir, ok := strings.CutSuffix(arg, ":/koroku/trash"); ok && cmd.Args[i-1] == "--volume" {
+				if err := os.WriteFile(filepath.Join(dir, "base"), nil, 0o600); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return o.Exec.Run(ctx, cmd)
+}
+
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -90,7 +112,8 @@ func git(t *testing.T, dir string, args ...string) string {
 // point-in-time recovery, writes rows around a time, and restores the
 // database to that time through the deploy engine (ARCHITECTURE 10.9):
 // the rows written by then are there, the later ones are not, and WAL
-// that never left the host counts too.
+// that never left the host counts too. A restore that fails while it moves
+// the data directory aside leaves the database as it was.
 func TestIntegrationRestoreToAPointInTime(t *testing.T) {
 	if _, err := exec.LookPath("restic"); err != nil {
 		t.Skip("restic is not on PATH")
@@ -153,8 +176,9 @@ func TestIntegrationRestoreToAPointInTime(t *testing.T) {
 	}
 	h := &hooks{}
 	run := runner.Exec{}
+	copying := &obstructedCopy{}
 	engine := deploy.New(deploy.Options{
-		Store: st, Runner: run, Clock: clock.System{}, Box: box,
+		Store: st, Runner: copying, Clock: clock.System{}, Box: box,
 		System:  system.Host{DataDir: dir, Runner: run},
 		Fetcher: gitrepo.Fetcher{Runner: run, AllowFileURLs: true},
 		AppsDir: filepath.Join(dir, "apps"), BaseDomain: "dev.example.com",
@@ -228,17 +252,51 @@ func TestIntegrationRestoreToAPointInTime(t *testing.T) {
 		t.Errorf("a time before the base backup: %v", err)
 	}
 
-	r, err := engine.StartPITRRestore(ctx, app, target)
-	if err != nil {
-		t.Fatalf("StartPITRRestore: %v", err)
+	restore := func() (store.PITRRestore, []byte) {
+		t.Helper()
+		r, err := engine.StartPITRRestore(ctx, app, target)
+		for errors.Is(err, deploy.ErrBusy) {
+			// The restore before this one is finished in the records
+			// before it lets go of the app.
+			time.Sleep(200 * time.Millisecond)
+			r, err = engine.StartPITRRestore(ctx, app, target)
+		}
+		if err != nil {
+			t.Fatalf("StartPITRRestore: %v", err)
+		}
+		for r.Status == "running" {
+			time.Sleep(500 * time.Millisecond)
+			if r, err = st.GetPITRRestore(ctx, r.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		log, _ := os.ReadFile(engine.PITRRestoreLogPath(slug, r.ID))
+		return r, log
 	}
-	for r.Status == "running" {
-		time.Sleep(500 * time.Millisecond)
-		if r, err = st.GetPITRRestore(ctx, r.ID); err != nil {
-			t.Fatal(err)
+
+	copying.armed.Store(true)
+	failed, log := restore()
+	copying.armed.Store(false)
+	if failed.Status != "failed" {
+		t.Fatalf("restore with a failing copy: %s\n%s", failed.Status, log)
+	}
+	if got := psql("SELECT string_agg(title, ',' ORDER BY title) FROM posts"); got != "second,third" {
+		t.Fatalf("rows after the restore that failed to copy = %q\n%s", got, log)
+	}
+	if !strings.Contains(failed.Error, "copy the data directory aside") {
+		t.Errorf("restore with a failing copy: %s\n%s", failed.Error, log)
+	}
+	// Nothing may be left under the name of a complete copy. The copy in
+	// progress holds files of the container's users, which koroku removes
+	// as root on a host; a test run by another user cannot.
+	left, _ := os.ReadDir(filepath.Join(dir, "restore-trash"))
+	for _, e := range left {
+		if os.Geteuid() == 0 || !strings.HasPrefix(e.Name(), "partial.") {
+			t.Errorf("the trash keeps %s after the copy failed", e.Name())
 		}
 	}
-	log, _ := os.ReadFile(engine.PITRRestoreLogPath(slug, r.ID))
+
+	r, log := restore()
 	if r.Status != "succeeded" {
 		t.Fatalf("restore %s: %s\n%s", r.Status, r.Error, log)
 	}
