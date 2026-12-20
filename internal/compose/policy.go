@@ -146,6 +146,11 @@ func (e *PolicyError) Error() string {
 // CheckPolicy inspects the normalized project (repository file plus override)
 // against ARCHITECTURE chapter 6.
 //
+// The coloured copies of a blue/green release are judged like every other
+// service. They are the services that serve, and what they run is not
+// only the override's copy of the public service: Compose lays that copy
+// over whatever the repository defines under the same name.
+//
 // Port exposure is never waived: with Docker, a published port bypasses the
 // host firewall, so anything other than the web service's loopback binding
 // would be reachable from outside. Neither is the stop grace limit
@@ -171,10 +176,6 @@ func CheckPolicy(p Project, params PolicyParams) PolicyResult {
 			}
 			add(name, RulePortExposure,
 				fmt.Sprintf("unexpected published port %s (only the web service may publish, on loopback)", describePort(port)), false)
-		}
-		if params.BlueGreen && isColored(name, params.WebService) {
-			// A copy of the public service, which is checked itself.
-			continue
 		}
 		if svc.Privileged {
 			add(name, RulePrivileged, "privileged: true is not allowed", true)
@@ -219,9 +220,6 @@ func CheckPolicy(p Project, params PolicyParams) PolicyResult {
 
 	for _, name := range p.ServiceNames() {
 		svc := p.Services[name]
-		if params.BlueGreen && isColored(name, params.WebService) {
-			continue
-		}
 		for field, value := range map[string]string{"ipc": svc.Ipc, "uts": svc.Uts, "userns_mode": svc.UsernsMode, "cgroup": svc.Cgroup} {
 			if value == "host" {
 				add(name, RuleHostNamespace, fmt.Sprintf("%s: host is not allowed", field), true)
@@ -412,9 +410,7 @@ func CheckPolicy(p Project, params PolicyParams) PolicyResult {
 		}
 	}
 
-	for _, u := range unsupportedSettings(p.Raw, func(service string) bool {
-		return params.BlueGreen && isColored(service, params.WebService)
-	}) {
+	for _, u := range unsupportedSettings(p.Raw) {
 		add(u.Service, RuleUnsupported, fmt.Sprintf("%s is not a setting koroku allows", u.Path), true)
 	}
 

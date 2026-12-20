@@ -136,10 +136,9 @@ type unsupported struct {
 }
 
 // unsupportedSettings lists, sorted, the settings of the normalized project
-// that koroku does not allow. skip names services that are not looked at.
-// A setting with an empty value (null, false, 0, "", [] or {}) says nothing
-// and is not reported.
-func unsupportedSettings(raw json.RawMessage, skip func(service string) bool) []unsupported {
+// that koroku does not allow. A setting with an empty value (null, false, 0,
+// "", [] or {}) says nothing and is not reported.
+func unsupportedSettings(raw json.RawMessage) []unsupported {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -150,7 +149,7 @@ func unsupportedSettings(raw json.RawMessage, skip func(service string) bool) []
 		return nil // ParseProject has refused the input already
 	}
 	var found []unsupported
-	walkSchema(doc, projectSchema, nil, skip, &found)
+	walkSchema(doc, projectSchema, nil, &found)
 	sort.Slice(found, func(i, j int) bool {
 		if found[i].Service != found[j].Service {
 			return found[i].Service < found[j].Service
@@ -167,7 +166,7 @@ func unsupportedSettings(raw json.RawMessage, skip func(service string) bool) []
 	return out
 }
 
-func walkSchema(value any, s *schema, path []string, skip func(string) bool, found *[]unsupported) {
+func walkSchema(value any, s *schema, path []string, found *[]unsupported) {
 	if s.free || emptyValue(value) {
 		return
 	}
@@ -183,10 +182,7 @@ func walkSchema(value any, s *schema, path []string, skip func(string) bool, fou
 		switch {
 		case s.values != nil:
 			for name, item := range v {
-				if len(path) == 1 && path[0] == "services" && skip != nil && skip(name) {
-					continue
-				}
-				walkSchema(item, s.values, append(path, name), skip, found)
+				walkSchema(item, s.values, append(path, name), found)
 			}
 		case s.keys != nil:
 			for key, item := range v {
@@ -200,7 +196,7 @@ func walkSchema(value any, s *schema, path []string, skip func(string) bool, fou
 					}
 					continue
 				}
-				walkSchema(item, child, append(path, key), skip, found)
+				walkSchema(item, child, append(path, key), found)
 			}
 		default:
 			report(path)
@@ -211,7 +207,7 @@ func walkSchema(value any, s *schema, path []string, skip func(string) bool, fou
 			return
 		}
 		for _, item := range v {
-			walkSchema(item, s.items, path, skip, found)
+			walkSchema(item, s.items, path, found)
 		}
 	default:
 		// A scalar where an object or a list is expected: a form of the

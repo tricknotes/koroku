@@ -1,0 +1,295 @@
+{
+  "name": "koroku-shop",
+  "networks": {
+    "default": {
+      "name": "koroku-shop_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "db": {
+      "restart": "unless-stopped",
+      "command": null,
+      "entrypoint": null,
+      "env_file": [
+        {
+          "path": "/var/lib/koroku/apps/shop/env"
+        }
+      ],
+      "image": "postgres:17",
+      "mem_limit": "536870912",
+      "mem_reservation": "268435456",
+      "networks": {
+        "default": null
+      },
+      "oom_score_adj": -400,
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "pgdata",
+          "target": "/var/lib/postgresql/data",
+          "volume": {}
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "pg_isready"
+        ],
+        "interval": "5s"
+      }
+    },
+    "web": {
+      "profiles": [
+        "koroku-disabled"
+      ],
+      "restart": "unless-stopped",
+      "command": [
+        "bin/rails",
+        "server",
+        "-b",
+        "0.0.0.0"
+      ],
+      "entrypoint": null,
+      "environment": {
+        "RAILS_ENV": "production"
+      },
+      "env_file": [
+        {
+          "path": "/var/lib/koroku/apps/shop/env"
+        },
+        {
+          "path": "/var/lib/koroku/apps/shop/env.release"
+        }
+      ],
+      "image": "koroku-shop-web:r43",
+      "mem_limit": "536870912",
+      "mem_reservation": "268435456",
+      "networks": {
+        "default": null
+      },
+      "oom_score_adj": -400,
+      "stop_grace_period": "30s",
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "uploads",
+          "target": "/app/storage",
+          "volume": {}
+        },
+        {
+          "type": "bind",
+          "source": "/var/lib/koroku/apps/shop/releases/43/config/app.conf",
+          "target": "/etc/app.conf",
+          "read_only": true,
+          "bind": {}
+        }
+      ],
+      "build": {
+        "context": "/var/lib/koroku/apps/shop/releases/43",
+        "dockerfile": "Dockerfile"
+      },
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost:3000/up"
+        ],
+        "interval": "5s"
+      }
+    },
+    "web-blue": {
+      "restart": "unless-stopped",
+      "command": [
+        "bin/rails",
+        "server",
+        "-b",
+        "0.0.0.0"
+      ],
+      "entrypoint": null,
+      "environment": {
+        "RAILS_ENV": "production"
+      },
+      "env_file": [
+        {
+          "path": "/var/lib/koroku/apps/shop/env"
+        },
+        {
+          "path": "/var/lib/koroku/apps/shop/env.release"
+        }
+      ],
+      "image": "koroku-shop-web:r43",
+      "mem_limit": "536870912",
+      "mem_reservation": "268435456",
+      "networks": {
+        "default": {
+          "aliases": [
+            "web"
+          ]
+        }
+      },
+      "oom_score_adj": -400,
+      "pull_policy": "never",
+      "stop_grace_period": "30s",
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "uploads",
+          "target": "/app/storage",
+          "volume": {}
+        },
+        {
+          "type": "bind",
+          "source": "/var/lib/koroku/apps/shop/releases/43/config/app.conf",
+          "target": "/etc/app.conf",
+          "read_only": true,
+          "bind": {}
+        }
+      ],
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost:3000/up"
+        ],
+        "interval": "5s"
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "host_ip": "127.0.0.1",
+          "target": 3000,
+          "published": "20001",
+          "protocol": "tcp"
+        }
+      ]
+    },
+    "web-green": {
+      "restart": "unless-stopped",
+      "command": [
+        "bin/rails",
+        "server",
+        "-b",
+        "0.0.0.0"
+      ],
+      "entrypoint": null,
+      "environment": {
+        "RAILS_ENV": "production"
+      },
+      "env_file": [
+        {
+          "path": "/var/lib/koroku/apps/shop/env"
+        },
+        {
+          "path": "/var/lib/koroku/apps/shop/env.release"
+        }
+      ],
+      "image": "koroku-shop-web:r43",
+      "mem_limit": "536870912",
+      "mem_reservation": "268435456",
+      "networks": {
+        "default": {
+          "aliases": [
+            "web"
+          ]
+        }
+      },
+      "oom_score_adj": -400,
+      "pull_policy": "never",
+      "stop_grace_period": "30s",
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "uploads",
+          "target": "/app/storage",
+          "volume": {}
+        },
+        {
+          "type": "bind",
+          "source": "/var/lib/koroku/apps/shop/releases/43/config/app.conf",
+          "target": "/etc/app.conf",
+          "read_only": true,
+          "bind": {}
+        }
+      ],
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost:3000/up"
+        ],
+        "interval": "5s"
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "host_ip": "127.0.0.1",
+          "target": 3000,
+          "published": "20002",
+          "protocol": "tcp"
+        }
+      ]
+    },
+    "worker": {
+      "restart": "unless-stopped",
+      "command": [
+        "bin/jobs"
+      ],
+      "entrypoint": null,
+      "env_file": [
+        {
+          "path": "/var/lib/koroku/apps/shop/env"
+        },
+        {
+          "path": "/var/lib/koroku/apps/shop/env.release"
+        }
+      ],
+      "image": "koroku-shop-worker:r43",
+      "mem_limit": "536870912",
+      "mem_reservation": "268435456",
+      "networks": {
+        "default": null
+      },
+      "oom_score_adj": -400,
+      "build": {
+        "context": "/var/lib/koroku/apps/shop/releases/43",
+        "dockerfile": "Dockerfile"
+      },
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      }
+    }
+  },
+  "volumes": {
+    "pgdata": {
+      "name": "koroku-shop_pgdata"
+    },
+    "uploads": {
+      "name": "koroku-shop_uploads"
+    }
+  }
+}

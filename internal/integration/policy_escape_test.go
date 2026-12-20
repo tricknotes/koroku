@@ -62,7 +62,9 @@ func TestPolicyBlocksWaysOut(t *testing.T) {
 		files map[string]string
 		links map[string]string
 		exec  string
-		want  string // part of the deployment's error
+		// settings are the app's, set before the deployment.
+		settings map[string]any
+		want     string // part of the deployment's error
 	}{
 		{name: "provider", exec: "run.sh", want: "provider is not a setting koroku allows", files: map[string]string{
 			"compose.yaml": "services:\n" + escapeWeb + "  x:\n    provider:\n      type: ./run.sh\n",
@@ -132,6 +134,13 @@ func TestPolicyBlocksWaysOut(t *testing.T) {
 			"compose.yaml": "services:\n" + escapeWeb + "    security_opt:\n      - seccomp=./allow.json\n",
 			"allow.json":   "{\"defaultAction\":\"SCMP_ACT_ALLOW\"}\n",
 		}},
+		// A profile keeps the service out of the repository's normalized
+		// project, but Compose lays the blue/green override's web-blue
+		// over it and the override clears the profile.
+		{name: "colour-behind-profile", settings: map[string]any{"blue_green": true},
+			want: "the service name web-blue is used for a colour of the public service", files: map[string]string{
+				"compose.yaml": "services:\n" + escapeWeb + "  web-blue:\n    profiles: [\"never\"]\n    image: busybox:1.37\n    stop_signal: SIGKILL\n    command: [\"sleep\", \"infinity\"]\n    privileged: true\n    pid: host\n",
+			}},
 	} {
 		source := newRepo(t, "")
 		for name, content := range tc.files {
@@ -153,6 +162,11 @@ func TestPolicyBlocksWaysOut(t *testing.T) {
 		sha := source.commit(tc.name)
 		slug := e.slug(tc.name)
 		e.createApp(slug, source.url())
+		if tc.settings != nil {
+			if status := e.call("PATCH", "/api/apps/"+slug, tc.settings, nil); status != 200 {
+				t.Fatalf("%s: settings: status %d", tc.name, status)
+			}
+		}
 		d := e.deploy(slug, map[string]string{"sha": sha})
 		log := e.logText(d.ID)
 		if d.Status != "failed" || !strings.Contains(d.Error, "policy check failed") || !strings.Contains(d.Error, tc.want) {

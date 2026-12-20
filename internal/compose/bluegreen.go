@@ -2,7 +2,6 @@ package compose
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 )
@@ -52,6 +51,8 @@ type BlueGreenParams struct {
 // CheckBlueGreen checks the conditions of ARCHITECTURE 7.2 on the
 // repository's project alone (without the override): the public service
 // web can be copied and run twice, and nothing else refers to it by name.
+// The normalized project leaves out the services behind a profile;
+// CheckColoredNames finds the coloured names among those too.
 func CheckBlueGreen(p Project, web string) []Violation {
 	var found []Violation
 	add := func(service, message string) {
@@ -72,7 +73,7 @@ func CheckBlueGreen(p Project, web string) []Violation {
 	}
 	for _, colored := range ColoredNames(web) {
 		if _, taken := p.Services[colored]; taken {
-			add(colored, fmt.Sprintf("the service name %s is used for a colour of the public service", colored))
+			found = append(found, coloredNameTaken(colored))
 		}
 	}
 	for _, name := range p.ServiceNames() {
@@ -111,6 +112,13 @@ func CheckBlueGreen(p Project, web string) []Violation {
 		return found[i].Message < found[j].Message
 	})
 	return found
+}
+
+// coloredNameTaken is the RuleBlueGreen finding for a service of the
+// repository that carries a coloured name of the public service.
+func coloredNameTaken(colored string) Violation {
+	return Violation{Service: colored, Rule: RuleBlueGreen,
+		Message: fmt.Sprintf("the service name %s is used for a colour of the public service", colored)}
 }
 
 func replicas(svc Service) int {
@@ -164,6 +172,3 @@ func colorNetworks(b *strings.Builder, web string, svc Service) {
 		fmt.Fprintf(b, "      %s:\n        aliases:\n          - %s\n", quote(name), quote(web))
 	}
 }
-
-// isColored reports whether name is a coloured copy of web.
-func isColored(name, web string) bool { return slices.Contains(ColoredNames(web), name) }

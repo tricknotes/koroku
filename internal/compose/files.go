@@ -66,11 +66,33 @@ var remoteLocation = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://|[^/]+@[^/]
 // relaxable. A file that cannot be read as YAML is a finding too: what
 // koroku cannot read, it cannot vouch for.
 func ScanFiles(releaseDir, composeFile string) []Violation {
-	s := fileScan{root: resolvePath(releaseDir), seen: map[string]bool{}, dotenvs: map[string]bool{}}
-	main := filepath.Join(s.root, composeFile)
-	s.file(main, filepath.Dir(main))
+	s := scanFiles(releaseDir, composeFile)
 	sort.SliceStable(s.found, func(i, j int) bool { return s.found[i].Message < s.found[j].Message })
 	return s.found
+}
+
+// CheckColoredNames reports the services named like a coloured copy of the
+// public service web (RuleBlueGreen) in the files ScanFiles reads. The
+// normalized project that CheckBlueGreen sees leaves out a service behind a
+// profile, but Compose still lays the override's coloured copy over it, and
+// the override clears the profiles of the result: the repository's
+// definition would run as the public service.
+func CheckColoredNames(releaseDir, composeFile, web string) []Violation {
+	s := scanFiles(releaseDir, composeFile)
+	var found []Violation
+	for _, colored := range ColoredNames(web) {
+		if s.services[colored] {
+			found = append(found, coloredNameTaken(colored))
+		}
+	}
+	return found
+}
+
+func scanFiles(releaseDir, composeFile string) *fileScan {
+	s := &fileScan{root: resolvePath(releaseDir), seen: map[string]bool{}, dotenvs: map[string]bool{}, services: map[string]bool{}}
+	main := filepath.Join(s.root, composeFile)
+	s.file(main, filepath.Dir(main))
+	return s
 }
 
 type fileScan struct {
@@ -81,6 +103,10 @@ type fileScan struct {
 	// dotenvs has the `.env` files that were checked.
 	dotenvs map[string]bool
 	found   []Violation
+	// services are the names of the services the files define, whether
+	// Compose loads the file into the project (include) or copies single
+	// services from it (extends.file).
+	services map[string]bool
 }
 
 func (s *fileScan) add(rule, format string, args ...any) {
@@ -168,6 +194,7 @@ func (s *fileScan) document(path, projectDir string, doc map[string]any) {
 	}
 	services, _ := doc["services"].(map[string]any)
 	for name, service := range services {
+		s.services[name] = true
 		svc, _ := service.(map[string]any)
 		if v, ok := svc["label_file"]; ok && v != nil {
 			s.add(RuleUnsupported, "service %q in %s sets label_file, which is not allowed (Compose reads the file, wherever it is, while it loads the project)", name, s.name(path))

@@ -63,7 +63,7 @@ func TestReleaseEnvServicesSameWithBlueGreen(t *testing.T) {
 	bg := blueGreenParams(loadProject(t, "rails-postgres"))
 	var withoutColors []string
 	for _, name := range bg.ReleaseEnvServices() {
-		if !isColored(name, "web") {
+		if !slices.Contains(ColoredNames("web"), name) {
 			withoutColors = append(withoutColors, name)
 		}
 	}

@@ -1,0 +1,22 @@
+# A service that carries a coloured name of the public service behind a
+# profile. The normalized project of this file alone does not list it, but
+# Compose lays the blue/green override's web-blue over it and the override
+# clears its profiles: bluegreen-escape.config.json is what a real
+# `docker compose config --profile koroku-disabled` prints for this file
+# with the override, and web-blue there is the service that would run.
+services:
+  web:
+    image: nginx:1.29-alpine
+    ports:
+      - "8080:80"
+  web-blue:
+    profiles: ["never"]
+    image: alpine:3.22
+    command: ["sleep", "infinity"]
+    privileged: true
+    pid: host
+    cap_add: ["SYS_ADMIN"]
+    security_opt: ["apparmor=unconfined"]
+    cgroup_parent: system.slice
+    volumes:
+      - /:/host

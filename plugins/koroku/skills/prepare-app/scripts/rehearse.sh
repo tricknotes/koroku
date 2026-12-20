@@ -370,9 +370,13 @@ if [ "$blue_green" = 1 ]; then
   if is_oneshot "$service"; then
     problems+=("$service is a one-shot service (another service waits for it to complete)")
   fi
+  # A profile does not keep the name free: Compose lays koroku's coloured
+  # service over a service of that name whatever its profiles, so the names
+  # are read with every profile active.
+  named="$("${base[@]}" --profile '*' config --services 2>/dev/null)" || named="$services"
   for colour in blue green; do
-    if printf '%s\n' "$services" | grep -qx -- "$service-$colour"; then
-      problems+=("a service is named $service-$colour: koroku adds a service with that name")
+    if printf '%s\n' "$named" | grep -qx -- "$service-$colour"; then
+      problems+=("a service is named $service-$colour (behind a profile or not): koroku adds a service with that name")
     fi
   done
   # References to the public service, which a profile takes out of up.
