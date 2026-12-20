@@ -126,9 +126,6 @@ const PG_RESTORE_ERROR = [
  */
 export function drillHistory(name, state) {
   const drills = new Map();
-  if (['fresh', 'empty', 'undeployed', 'unconfigured'].includes(name)) {
-    return drills;
-  }
   if (name === 'restore-drills' || name === 'restore-drills-running') {
     const blog = state.apps.get('blog');
     const blogStaging = state.apps.get('blog-staging');
@@ -206,10 +203,13 @@ export function drillHistory(name, state) {
     }
     return drills;
   }
-  // Every other scenario: the weekly drills went well.
+  // Every other scenario: only the apps that chose an interval were
+  // drilled, and it went well.
   for (const app of state.apps.values()) {
-    if (!app.current_deployment || app.review) continue;
-    drills.set(app.slug, routine(app, 15 * HOUR, 7));
+    if (!app.current_deployment || app.review || !app.restore_drill_days) {
+      continue;
+    }
+    drills.set(app.slug, routine(app, 15 * HOUR, app.restore_drill_days));
   }
   return drills;
 }
@@ -278,7 +278,7 @@ export function drillJson(entry) {
  * tomorrow.
  */
 export function drillList(state, app) {
-  const days = app.restore_drill_days ?? 7;
+  const days = app.restore_drill_days ?? 0;
   if (!state.backups.configured) {
     return {
       configured: false,

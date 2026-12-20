@@ -29,10 +29,6 @@ const (
 	DrillCheckRead = "read"
 )
 
-// DefaultRestoreDrillDays is the drill interval of an app that has not
-// chosen one.
-const DefaultRestoreDrillDays = 7
-
 // AllowedRestoreDrillDays are the values of App.RestoreDrillDays; 0 turns
 // the scheduled drills off.
 var AllowedRestoreDrillDays = []int{0, 1, 7, 14, 30}

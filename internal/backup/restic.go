@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,10 @@ type Repository struct {
 	// even by mistake. Ignored for a local Path.
 	DrillAccessKeyID     string
 	DrillSecretAccessKey string
+	// DrillDownloadKiB bounds how fast a restore drill downloads, in KiB/s
+	// (restic's --limit-download); 0 is no limit. A drill downloads all it
+	// restores on the host and the line the apps serve from.
+	DrillDownloadKiB int
 
 	// PasswordFile holds the repository password. Only its path is used;
 	// restic reads the file.
@@ -260,10 +265,15 @@ func (m *Manager) restic(ctx context.Context, c resticCall) error {
 	args, env := c.args, m.opts.Repository.env()
 	if c.drill {
 		env = m.opts.Repository.drillEnv()
+		var global []string
 		if m.opts.Repository.readOnlyDrills() {
 			// A key that can only read cannot write the lock files.
-			args = append([]string{"--no-lock"}, args...)
+			global = append(global, "--no-lock")
 		}
+		if n := m.opts.Repository.DrillDownloadKiB; n > 0 {
+			global = append(global, "--limit-download", strconv.Itoa(n))
+		}
+		args = append(global, args...)
 	}
 	cmd := runner.Cmd{
 		Name:   "restic",

@@ -499,7 +499,7 @@ export default class BackupSettings extends Component<Signature> {
                 <div class="form-group-body">
                   <FormField
                     @label="定期の訓練"
-                    @hint="夜間（日次のバックアップのあと）に、前回の訓練からこの日数がたっていれば訓練します。結果はバックアップタブに出ます。"
+                    @hint="夜間（日次のバックアップのあと）に、前回の訓練からこの日数がたっていれば訓練します。訓練のたびに、戻すデータをすべてストレージから取り出します。結果はバックアップタブに出ます。"
                     @error={{this.errors.restore_drill_days}}
                     data-test-field-group="restore_drill_days"
                     as |field|

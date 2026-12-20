@@ -369,7 +369,7 @@ func TestRestoreDrillSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := cfg.Backup; b.DrillHour != 4 || b.DrillCPUs != 1 || b.DrillMemory != "1g" {
+	if b := cfg.Backup; b.DrillHour != 4 || b.DrillCPUs != 1 || b.DrillMemory != "1g" || b.DrillDownloadLimitMbps != 50 {
 		t.Errorf("drill defaults = %+v", b)
 	}
 	cfg, err = Parse(`base_domain = "dev.example.com"
@@ -377,19 +377,21 @@ func TestRestoreDrillSettings(t *testing.T) {
 drill_hour = 2
 drill_cpus = 0.5
 drill_memory = "768m"
+drill_download_limit_mbps = 0
 drill_access_key_id = "ro"
 drill_secret_access_key = "ro-secret"
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.HasSecrets() || cfg.Backup.DrillHour != 2 || cfg.Backup.DrillCPUs != 0.5 {
+	if !cfg.HasSecrets() || cfg.Backup.DrillHour != 2 || cfg.Backup.DrillCPUs != 0.5 || cfg.Backup.DrillDownloadLimitMbps != 0 {
 		t.Errorf("drill settings = %+v", cfg.Backup)
 	}
 	for _, bad := range []string{
 		"drill_hour = 24",
 		"drill_cpus = 0",
 		`drill_memory = "lots"`,
+		"drill_download_limit_mbps = -1",
 		`drill_access_key_id = "ro"`,
 	} {
 		if _, err := Parse("base_domain = \"dev.example.com\"\n[backup]\n" + bad + "\n"); err == nil {

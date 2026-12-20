@@ -1,8 +1,9 @@
 -- Restore drills: the newest snapshots of an app restored where nothing of
 -- production can be reached, by hand or on a schedule (ARCHITECTURE 10.12).
 
--- Days between two scheduled drills of the app; 0 turns them off.
-ALTER TABLE apps ADD COLUMN restore_drill_days INTEGER NOT NULL DEFAULT 7
+-- Days between two scheduled drills of the app; 0, the default, is none:
+-- a drill downloads everything it restores, which is the owner's to choose.
+ALTER TABLE apps ADD COLUMN restore_drill_days INTEGER NOT NULL DEFAULT 0
     CHECK (restore_drill_days IN (0, 1, 7, 14, 30));
 
 CREATE TABLE restore_drills (

@@ -89,9 +89,8 @@ type App struct {
 	// daily run (ARCHITECTURE 10.8): one of AllowedDumpIntervals.
 	DumpIntervalHours int
 	// RestoreDrillDays is the number of days between two scheduled restore
-	// drills, one of AllowedRestoreDrillDays; 0 turns them off
-	// (ARCHITECTURE 10.12). A new app gets DefaultRestoreDrillDays from the
-	// column's default.
+	// drills, one of AllowedRestoreDrillDays; 0, which a new app starts
+	// with, is none (ARCHITECTURE 10.12).
 	RestoreDrillDays int
 	// PITRService is the PostgreSQL service whose WAL is archived for
 	// point-in-time recovery; '' when it is off (ARCHITECTURE 10.9).

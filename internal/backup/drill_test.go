@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -197,6 +198,47 @@ func TestDrillUsesReadOnlyKeyWithoutLocks(t *testing.T) {
 	for _, c := range e.host.run.Calls() {
 		if commandKey(c) != "restic --no-lock" && !slices.Contains(c.Env, "AWS_ACCESS_KEY_ID="+testAccessKey) && c.Name == "restic" {
 			t.Errorf("%s ran without the regular key", c)
+		}
+	}
+}
+
+// A drill downloads all it restores over the line the apps serve on: its
+// restic commands, and only they, are held to the download limit.
+func TestDrillLimitsItsDownloads(t *testing.T) {
+	e := newEnv(t, func(o *Options) { o.Repository.DrillDownloadKiB = 6103 })
+	dump := e.host.addRecord(testNow, "/blog-db.dump", "app:blog", "kind:dump", "target:db")
+	vol := e.host.addRecord(testNow, "/", "app:blog", "kind:volume", "target:uploads")
+	var got [][]string
+	e.host.set("restic --limit-download", func(_ context.Context, cmd runner.Cmd) (string, error) {
+		got = append(got, cmd.Args)
+		return "the dump\n", nil
+	})
+	drill, err := e.m.BeginDrill(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer drill.Close()
+	if err := drill.ReadDump(context.Background(), blog, dump.ShortID, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "uploads")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := drill.RestoreVolume(context.Background(), blog, vol.ShortID, dir); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("limited calls = %q, want the dump and the restore", got)
+	}
+	for i, sub := range []string{"dump", "restore"} {
+		if len(got[i]) < 3 || !slices.Equal(got[i][:2], []string{"--limit-download", "6103"}) || !slices.Contains(got[i], sub) {
+			t.Errorf("args = %q, want --limit-download 6103 … %s", got[i], sub)
+		}
+	}
+	for _, c := range e.host.run.Calls() {
+		if c.Name == "restic" && commandKey(c) != "restic --limit-download" && slices.Contains(c.Args, "--limit-download") {
+			t.Errorf("%s is limited outside a drill", c)
 		}
 	}
 }

@@ -11,15 +11,15 @@ func TestRestoreDrillDaysDefaultAndUpdate(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
 	app := mustCreateApp(t, s, "blog")
-	if app.RestoreDrillDays != DefaultRestoreDrillDays {
-		t.Fatalf("default drill days = %d", app.RestoreDrillDays)
+	if app.RestoreDrillDays != 0 {
+		t.Fatalf("default drill days = %d, want 0: scheduled drills are chosen, not given", app.RestoreDrillDays)
 	}
-	app.RestoreDrillDays = 0
+	app.RestoreDrillDays = 7
 	if err := s.UpdateApp(ctx, app, testNow); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.GetApp(ctx, "blog"); got.RestoreDrillDays != 0 {
-		t.Errorf("drill days = %d, want 0", got.RestoreDrillDays)
+	if got, _ := s.GetApp(ctx, "blog"); got.RestoreDrillDays != 7 {
+		t.Errorf("drill days = %d, want 7", got.RestoreDrillDays)
 	}
 	app.RestoreDrillDays = 3
 	if err := s.UpdateApp(ctx, app, testNow); err == nil {

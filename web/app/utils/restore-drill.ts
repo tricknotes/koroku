@@ -19,8 +19,11 @@ export const DRILL_INTERVALS: { days: number; label: string }[] = [
   { days: 30, label: '30 日ごと' },
 ];
 
-/** What the backend uses when the app does not say (ARCHITECTURE 10.12). */
-export const DEFAULT_DRILL_DAYS = 7;
+/**
+ * What the backend uses when the app does not say: no scheduled drills
+ * (ARCHITECTURE 10.12).
+ */
+export const DEFAULT_DRILL_DAYS = 0;
 
 /** `7 日ごと`, `しない`; an interval not offered is spelled out. */
 export function drillIntervalLabel(days: number): string {

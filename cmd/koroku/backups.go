@@ -36,11 +36,16 @@ func backupRepository(cfg config.Config) backup.Repository {
 		// 10.12).
 		DrillAccessKeyID:     cfg.Backup.DrillAccessKeyID,
 		DrillSecretAccessKey: cfg.Backup.DrillSecretAccessKey,
+		DrillDownloadKiB:     mbpsToKiB(cfg.Backup.DrillDownloadLimitMbps),
 		PasswordFile:         cfg.Backup.ResticPasswordFile,
 		// systemd gives the service no cache directory of its own.
 		CacheDir: filepath.Join(cfg.DataDir, "restic-cache"),
 	}
 }
+
+// mbpsToKiB turns Mbit/s, the unit lines are sold in, into the KiB/s restic
+// counts in.
+func mbpsToKiB(mbps int) int { return mbps * 1000 * 1000 / 8 / 1024 }
 
 // backupsConfigured reports whether backups can run, and why not otherwise.
 func backupsConfigured(cfg config.Config) (bool, string) {

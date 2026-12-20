@@ -9,6 +9,7 @@ import (
 
 	"github.com/tricknotes/koroku/internal/api"
 	"github.com/tricknotes/koroku/internal/backup"
+	"github.com/tricknotes/koroku/internal/config"
 	"github.com/tricknotes/koroku/internal/drill"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/store"
@@ -53,5 +54,16 @@ func TestDrillAPIRefusals(t *testing.T) {
 		if _, err := (drillAPI{service: service}).Start(context.Background(), app, ""); !errors.Is(err, c.want) {
 			t.Errorf("Start with %v = %v, want %v", c.begin, err, c.want)
 		}
+	}
+}
+
+func TestMbpsToKiB(t *testing.T) {
+	for mbps, want := range map[int]int{0: 0, 50: 6103, 100: 12207} {
+		if got := mbpsToKiB(mbps); got != want {
+			t.Errorf("mbpsToKiB(%d) = %d, want %d", mbps, got, want)
+		}
+	}
+	if got := backupRepository(config.Default()).DrillDownloadKiB; got != 6103 {
+		t.Errorf("the default download limit of drills = %d KiB/s, want 6103 (50 Mbit/s)", got)
 	}
 }

@@ -102,6 +102,9 @@ type Backup struct {
 	// a dump into.
 	DrillCPUs   float64 `toml:"drill_cpus"`
 	DrillMemory string  `toml:"drill_memory"`
+	// DrillDownloadLimitMbps bounds, in Mbit/s, how fast a restore drill
+	// downloads from the repository; 0 is no limit.
+	DrillDownloadLimitMbps int `toml:"drill_download_limit_mbps"`
 	// DrillAccessKeyID and DrillSecretAccessKey are an optional key that
 	// can only read the bucket. Restore drills read the repository with it,
 	// without locks.
@@ -246,7 +249,7 @@ func Default() Config {
 		Timezone:      "Asia/Tokyo",
 		Storage:       Storage{Region: "auto"},
 		Logs:          Logs{RetentionDays: 14, ArchiveIntervalHours: 4, DailyLimitMB: 100},
-		Backup:        Backup{ResticPasswordFile: "/etc/koroku/restic.key", Hour: 3, DrillHour: 4, DrillCPUs: 1, DrillMemory: "1g"},
+		Backup:        Backup{ResticPasswordFile: "/etc/koroku/restic.key", Hour: 3, DrillHour: 4, DrillCPUs: 1, DrillMemory: "1g", DrillDownloadLimitMbps: 50},
 		Tasks:         Tasks{TimeoutMinutes: 30},
 		Caddy: Caddy{
 			Enabled:      true,
@@ -402,6 +405,9 @@ func (c Config) Validate() error {
 	}
 	if !memoryLimitPattern.MatchString(c.Backup.DrillMemory) {
 		errs = append(errs, fmt.Errorf("backup.drill_memory %q must be a number with an optional unit (b, k, m, g), for example 1g", c.Backup.DrillMemory))
+	}
+	if m := c.Backup.DrillDownloadLimitMbps; m < 0 || m > 100000 {
+		errs = append(errs, fmt.Errorf("backup.drill_download_limit_mbps %d must be between 0 (no limit) and 100000", m))
 	}
 	if (c.Backup.DrillAccessKeyID == "") != (c.Backup.DrillSecretAccessKey == "") {
 		errs = append(errs, errors.New("backup.drill_access_key_id and backup.drill_secret_access_key go together"))

@@ -265,7 +265,7 @@ function app(slug, overrides = {}) {
     dump_hook_command: 'pg_dump -U postgres app',
     backup_before_deploy: production,
     dump_interval_hours: 24,
-    restore_drill_days: 7,
+    restore_drill_days: 0,
     pitr_service: '',
     // Staging apps take copies of the production database (10.5).
     load_hook_service: production ? '' : 'db',
@@ -1321,6 +1321,9 @@ function seedScenario(name) {
           });
         }
       }
+      // The owner chose weekly restore drills for shop; the member reads
+      // their results.
+      state.apps.get('shop').restore_drill_days = 7;
       state.apps.get('blog-staging').pending_domains = 1;
       state.domains.get('blog-staging').push(
         domain(5, 'staging.example.org', 'blog-staging', {
@@ -1662,6 +1665,7 @@ function seedScenario(name) {
         state.apps.set(slug, { ...state.apps.get(slug), ...fields });
       // blog loads its dump in the drill, so it has a load hook.
       set('blog', {
+        restore_drill_days: 7,
         load_hook_service: 'db',
         load_hook_command:
           'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"',

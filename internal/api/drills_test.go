@@ -78,8 +78,16 @@ func TestRestoreDrillsAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Scheduled drills are off until the app's interval is chosen.
 	list := decode[drillListResponse](t, f.as[viewerID].do(http.MethodGet, "/api/apps/blog/restore-drills", "", nil))
-	if !list.Configured || list.Days != store.DefaultRestoreDrillDays || list.NextAt == nil || len(list.Drills) != 1 {
+	if !list.Configured || list.Days != 0 || list.NextAt != nil || len(list.Drills) != 1 {
+		t.Fatalf("list of an app that chose no interval = %+v", list)
+	}
+	if rec := f.owner.do(http.MethodPatch, "/api/apps/blog", `{"restore_drill_days":7}`, originHeader); rec.Code != http.StatusOK {
+		t.Fatalf("choosing an interval = %d %s", rec.Code, rec.Body)
+	}
+	list = decode[drillListResponse](t, f.as[viewerID].do(http.MethodGet, "/api/apps/blog/restore-drills", "", nil))
+	if list.Days != 7 || list.NextAt == nil || len(list.Drills) != 1 {
 		t.Fatalf("list = %+v", list)
 	}
 	got := list.Drills[0]
