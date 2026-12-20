@@ -193,6 +193,12 @@ func TestScanFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "other.yaml"), []byte("services: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	const secret = "stolen-value-123"
+	if err := os.WriteFile(filepath.Join(outside, "other.env"), []byte("OTHER_APP_SECRET=\""+secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	leak := "services:\n  leak:\n    image: busybox\n    command: [\"echo\", \"${OTHER_APP_SECRET:-none}\"]\n"
+	stolenEnv := "include:\n  - path: leak.yaml\n    env_file: " + filepath.Join(outside, "other.env") + "\n"
 	for _, tc := range []struct {
 		name  string
 		files map[string]string
@@ -245,6 +251,86 @@ func TestScanFiles(t *testing.T) {
 			"unsupported_setting include in compose.yaml loads https://example.com/x.git from outside the repository, which is not allowed",
 			"unsupported_setting include in compose.yaml sets env_file, which is not allowed (an included file reads the app's variables like the file that includes it)",
 		}},
+		{name: "env file beside an included file", files: map[string]string{
+			"compose.yaml":  "include:\n  - sub/inc.yaml\n  - path: [same.yaml]\n  - linked/inc.yaml\n",
+			"sub/inc.yaml":  leak,
+			"same.yaml":     "include: [also.yaml]\n",
+			"also.yaml":     "services: {}\n",
+			"real/inc.yaml": "services: {}\n",
+		}, links: map[string]string{
+			"sub/.env":        filepath.Join(outside, "other.env"),
+			".env":            "../" + filepath.Base(outside) + "/other.env",
+			"linked/inc.yaml": "../real/inc.yaml",
+			"linked/.env":     "missing",
+		}, want: []string{
+			"file_outside_release include in compose.yaml makes Compose read .env, which is not a regular file inside the repository checkout",
+			"file_outside_release include in compose.yaml makes Compose read linked/.env, which is not a regular file inside the repository checkout",
+			"file_outside_release include in compose.yaml makes Compose read sub/.env, which is not a regular file inside the repository checkout",
+		}},
+		{name: "env file that is a directory", files: map[string]string{
+			"compose.yaml":  "include: [sub/inc.yaml]\n",
+			"sub/inc.yaml":  "services: {}\n",
+			"sub/.env/keep": "",
+		}, want: []string{"file_outside_release include in compose.yaml makes Compose read sub/.env, which is not a regular file inside the repository checkout"}},
+		{name: "env files of the checkout", files: map[string]string{
+			"compose.yaml":  "include: [sub/inc.yaml, inc.yaml, linked/inc.yaml]\n",
+			"sub/inc.yaml":  leak,
+			"sub/.env":      "OTHER_APP_SECRET=mine\n",
+			"inc.yaml":      "services: {}\n",
+			".env":          "A=1\n",
+			"linked/.env":   "B=2\n",
+			"real/inc.yaml": "services: {}\n",
+			"real/env":      "C=3\n",
+		}, links: map[string]string{"linked/inc.yaml": "../real/inc.yaml", "real/.env": "env"}},
+		{name: "env file beside the main file only", files: map[string]string{
+			"compose.yaml":     "services:\n  web:\n    extends:\n      file: common/base.yaml\n      service: base\n",
+			"common/base.yaml": "services:\n  base:\n    image: busybox\n",
+		}, links: map[string]string{".env": filepath.Join(outside, "other.env"), "common/.env": filepath.Join(outside, "other.env")}},
+		{name: "label file", files: map[string]string{
+			"compose.yaml": "include: [sub/inc.yaml]\nx-labels: &labels\n  label_file: [../../etc/hostname]\nservices:\n  web:\n    image: busybox\n    label_file: " + filepath.Join(outside, "other.env") + "\n  worker:\n    <<: *labels\n    image: busybox\n  plain:\n    image: busybox\n    label_file:\n",
+			"sub/inc.yaml": "services:\n  db:\n    image: postgres:17\n    label_file:\n      - ./labels\n",
+			"sub/labels":   "a=b\n",
+		}, want: []string{
+			"unsupported_setting service \"db\" in sub/inc.yaml sets label_file, which is not allowed (Compose reads the file, wherever it is, while it loads the project)",
+			"unsupported_setting service \"web\" in compose.yaml sets label_file, which is not allowed (Compose reads the file, wherever it is, while it loads the project)",
+			"unsupported_setting service \"worker\" in compose.yaml sets label_file, which is not allowed (Compose reads the file, wherever it is, while it loads the project)",
+		}},
+		{name: "second path of an include entry", files: map[string]string{
+			"compose.yaml": "include:\n  - path: [a/x.yaml, b/y.yaml]\n",
+			"a/x.yaml":     "services: {}\n",
+			"b/y.yaml":     "include: [z.yaml]\nservices:\n  y:\n    extends:\n      file: base.yaml\n      service: base\n",
+			"b/z.yaml":     "services: {}\n",
+			"b/base.yaml":  "services:\n  base:\n    image: busybox\n",
+			"a/z.yaml":     stolenEnv,
+			"a/leak.yaml":  leak,
+			"a/base.yaml":  "services:\n  base:\n    image: busybox\n    label_file: /etc/hostname\n",
+		}, want: []string{
+			"unsupported_setting include in a/z.yaml sets env_file, which is not allowed (an included file reads the app's variables like the file that includes it)",
+			"unsupported_setting service \"base\" in a/base.yaml sets label_file, which is not allowed (Compose reads the file, wherever it is, while it loads the project)",
+		}},
+		{name: "included file that is a link", files: map[string]string{
+			"compose.yaml":    "include: [sub/inc.yaml]\n",
+			"other/real.yaml": "include: [z.yaml]\n",
+			"other/z.yaml":    "services: {}\n",
+			"other/.env":      "A=1\n",
+			"sub/z.yaml":      stolenEnv,
+			"sub/leak.yaml":   leak,
+		}, links: map[string]string{"sub/inc.yaml": "../other/real.yaml", "sub/.env": filepath.Join(outside, "other.env")}, want: []string{
+			"file_outside_release include in compose.yaml makes Compose read sub/.env, which is not a regular file inside the repository checkout",
+			"unsupported_setting include in sub/z.yaml sets env_file, which is not allowed (an included file reads the app's variables like the file that includes it)",
+		}},
+		{name: "include through a directory that is a link", files: map[string]string{
+			"compose.yaml":      "include: [link/inc.yaml]\n",
+			"deep/dir/inc.yaml": "include: [../z.yaml]\nservices:\n  web:\n    extends:\n      file: ../base.yaml\n      service: base\n",
+			"deep/z.yaml":       "services: {}\n",
+			"deep/base.yaml":    "services:\n  base:\n    image: busybox\n",
+			"z.yaml":            stolenEnv,
+			"leak.yaml":         leak,
+			"base.yaml":         "services:\n  base:\n    image: busybox\n    label_file: /etc/hostname\n",
+		}, links: map[string]string{"link": "deep/dir"}, want: []string{
+			"unsupported_setting include in z.yaml sets env_file, which is not allowed (an included file reads the app's variables like the file that includes it)",
+			"unsupported_setting service \"base\" in base.yaml sets label_file, which is not allowed (Compose reads the file, wherever it is, while it loads the project)",
+		}},
 		{name: "not YAML", files: map[string]string{"compose.yaml": "services:\n  web: [\n"},
 			want: []string{"unsupported_setting compose.yaml is not a YAML file koroku can read"}},
 		{name: "malformed include", files: map[string]string{"compose.yaml": "include: inc.yaml\n"},
@@ -261,7 +347,11 @@ func TestScanFiles(t *testing.T) {
 			}
 		}
 		for name, target := range tc.links {
-			if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, path); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -269,6 +359,9 @@ func TestScanFiles(t *testing.T) {
 		for _, v := range ScanFiles(dir, "compose.yaml") {
 			if !v.Relaxable || v.Service != "" {
 				t.Errorf("%s: %+v must be relaxable and without a service", tc.name, v)
+			}
+			if strings.Contains(v.Message, secret) {
+				t.Errorf("%s: %q has the content of a file outside the checkout", tc.name, v.Message)
 			}
 			got = append(got, v.Rule+" "+v.Message)
 		}

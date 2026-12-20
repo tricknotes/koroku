@@ -335,7 +335,7 @@ services:
 - ホストポートは 20000 番台からアプリ作成時に 1 つ割り当て、DB で一意に保つ。公開サービスを blue/green で入れ替えるアプリ（7.2）は、2 つ目のポートを持ち、override は公開サービスを色の付いた 2 つのサービスに写す。
 - アプリの環境変数は全サービスに `env_file` で注入する（Heroku の config vars と同じ感覚）。koroku が足すコミットの変数（下記）だけは別のファイル `env.release` に書き、デプロイのたびに作り直すサービスにだけ渡す（下の「コミットの変数を渡すサービス」）。例では公開サービスの `web` が受け取り、`db` は受け取らない。`${VAR}` 補間用に、`--env-file` で両方のファイルを渡す。
 - koroku 自身が `KOROKU_COMMIT_SHA`（デプロイしたコミットの 40 桁）と `KOROKU_COMMIT_SHORT`（先頭 7 桁）を `env.release` に書く。チェックアウトから `.git` は消えるので、アプリはほかの方法でコミットを知れない。CI がコミットごとにビルドしたイメージを `image: ...:sha-${KOROKU_COMMIT_SHORT}` で指せば、小さい VPS でビルドせずに pull だけで済む。エラー報告のリリース名などにも使える。あわせて env ファイルに `KOROKU_APP_URL`（デプロイした時点のプライマリ URL。9.1 の `primary_url` と同じ規則）と `KOROKU_APP_HOST`（そのホスト名）を足し、レビューアプリ（9.9）には `KOROKU_PR_NUMBER`（pull request の番号）も足す。ホスト名がリポジトリに書けないレビューアプリでも、アプリが自分の URL を組み立てられるようにするため（独自ドメインやプライマリを変えたら、次のデプロイで反映される）。名前が `KOROKU_` で始まる変数は koroku が書くものとして予約し、画面からは保存できない。環境変数の照合（9.4）は、これらを設定済みとして扱う。指紋（9.2）は取らない（アプリの変数ではないため）。ロールバックはスナップショットごと戻すので、戻した版のコミットと、その時点の URL を指す。
-- `--env-file` を指定するので、リポジトリ直下の `.env` は `${VAR}` の補間に使われない（`.env` にしかない変数は未定義になり、`${VAR:-default}` は default になる）。サービスが自分で `env_file: .env` と書いていれば、その内容はコンテナに入る。override が足す koroku の env ファイルはリストの後ろに付くので、同じ名前の変数は koroku 側の値が勝つ。つまり補間は koroku の環境変数だけで決まり、リポジトリの `.env` は「サービスが明示的に読む」ときだけ効く（`testdata/apps/build-app` と結合テストで固定）。
+- `--env-file` を指定するので、リポジトリ直下の `.env` は `${VAR}` の補間に使われない（`.env` にしかない変数は未定義になり、`${VAR:-default}` は default になる）。サービスが自分で `env_file: .env` と書いていれば、その内容はコンテナに入る。override が足す koroku の env ファイルはリストの後ろに付くので、同じ名前の変数は koroku 側の値が勝つ。つまり `-f` で渡す Compose ファイルの補間は koroku の環境変数だけで決まり、リポジトリ直下の `.env` は「サービスが明示的に読む」ときだけ効く（`testdata/apps/build-app` と結合テストで固定）。`include` で読み込まれるファイルは別で、そのファイルの隣の `.env` でも補間される（下の「Compose が読み込むファイル」）。
 - named volume はプロジェクト名 `koroku-<slug>` が接頭辞になるため、リリースディレクトリが変わっても引き継がれる。
 
 **コミットの変数を渡すサービス**
@@ -396,7 +396,7 @@ Compose には上と同じ結果になる書き方がほかにもあるので、
 | `capability` | Docker の既定の権限と `IPC_LOCK`・`SYS_NICE` 以外の `cap_add` | `SYS_ADMIN` などは `privileged` に近い |
 | `device` | `devices`、`device_cgroup_rules` | ホストのデバイスに触れる |
 | `security_opt` | `no-new-privileges` 以外の `security_opt` | `seccomp` / `apparmor` の `unconfined` やラベルの無効化はコンテナの隔離を弱める。プロファイルをリポジトリ内のファイルで指定する形（`seccomp=./profile.json`）も、中身しだいで何でも許可できる |
-| `file_outside_release` | リリースディレクトリ外の `env_file`、`secrets` / `configs` の `file`、ビルドコンテキスト、Dockerfile（コンテキストからの相対パスで `..` をたどるものを含む）、`include` と `extends.file` が読むファイル | ホストのファイル（他アプリの env ファイルなど）をコンテナやイメージに取り込める。基盤が注入する env ファイルだけは例外。Dockerfile は、ビルドが読めなかった行をそのままエラーに出すので、ホストのファイルを指すとその中身がデプロイログに出る |
+| `file_outside_release` | リリースディレクトリ外の `env_file`、`secrets` / `configs` の `file`、ビルドコンテキスト、Dockerfile（コンテキストからの相対パスで `..` をたどるものを含む）、`include` と `extends.file` が読むファイル、`include` が読むファイルの隣の `.env`（チェックアウトの中の通常のファイルでないもの） | ホストのファイル（他アプリの env ファイルなど）をコンテナやイメージに取り込める。基盤が注入する env ファイルだけは例外。Dockerfile は、ビルドが読めなかった行をそのままエラーに出すので、ホストのファイルを指すとその中身がデプロイログに出る |
 | `foreign_image` | `build` のないサービスの `image` が、koroku がビルドしたイメージの名前（`koroku-` で始まる）で、同じアプリのサービスのものでない | ホストの Docker のイメージは全アプリで共通なので、名前を書くだけで、ほかのアプリのビルド結果（private リポジトリのコードを含む）を動かせる |
 | `unsupported_setting` | 許可する設定の一覧にない設定と、一覧にある設定の、ほかのルールが扱わない値（下の「許可する設定の一覧」） | Compose の設定は多く、版ごとに増える。知らない設定を通すと、ホストやほかのアプリに届く設定が増えるたびに穴になる |
 | `bind_writable` | 読み取り専用（`:ro`）でない bind mount | 下記 |
@@ -421,20 +421,23 @@ Compose には上と同じ結果になる書き方がほかにもあるので、
 
 - 一覧は `internal/compose/schema.go` にあり、設定の名前は `docker compose config --format json` が出力するとおりに書く。対象は、トップレベル（`services`、`networks`、`volumes`、`secrets`、`configs`）、サービス、`build`、`deploy`、`logging`、フック、`volumes` の各項目、ネットワーク・volume・secret・config の定義。その先（`healthcheck` や `environment` の中身など）は見ない。
 - 一覧に入れるのは、何をする設定かを確かめて、ホストにもほかのアプリにも届かないと分かったもの。値によっては届くもの（`network_mode`、`security_opt`、`driver_opts` など）は一覧に入れ、上の表のルールが値を判定する。
-- 一覧に入れていない主な設定: サービスの `provider`、`use_api_socket`、`gpus`、`models`、`cgroup_parent`、`external_links`、`label_file`、`credential_spec`、`blkio_config`、`isolation`。`build` の `tags`、`ssh`、`entitlements`。フックの `privileged`。`deploy.resources.reservations` の `devices`。bind mount の `propagation`。ネットワークの `driver_opts`。secret / config の `driver`。トップレベルの `models`。
+- 一覧に入れていない主な設定: サービスの `provider`、`use_api_socket`、`gpus`、`models`、`cgroup_parent`、`external_links`、`label_file`、`credential_spec`、`blkio_config`、`isolation`。`build` の `tags`、`ssh`、`entitlements`。フックの `privileged`。`deploy.resources.reservations` の `devices`。bind mount の `propagation`。ネットワークの `driver_opts`。secret / config の `driver`。トップレベルの `models`。このうち `label_file` は、Compose が正規化の途中でファイルを読むので、`config` の前にも拒否する（下の「Compose が読み込むファイル」）。
 - 同じルールで拒否する値: `volumes` の `type` が `bind`・`volume`・`tmpfs` 以外（`image` はホストにある任意のイメージを読める）、volume の `driver` が `local` 以外、ネットワークの `driver` が `bridge` 以外（`macvlan` などはコンテナをホストのネットワークに直接つなぐ）、`logging.driver` が `json-file`・`local`・`none` 以外（出力をホストの journal や外部へ送る。`koroku` のログ収集は Docker から読む）、`build.cache_from` / `build.cache_to` の `type=local`（ホストのディレクトリを root で読み書きする）、`build.network` の `default`・`none` 以外。
 - 値が空（`null`、`false`、`0`、空文字列、空の配列やマップ）の設定は、一覧になくても拒否しない。Compose は書いていない設定を空の値で出力することがあり、空の値は何もしない。`x-` で始まる拡張の項目は、Compose が無視するので拒否しない。
 - ほかのルールと同じく、「検査を緩める」フラグで許可できる。
 - 一覧にない設定を使うリポジトリは、害のない設定であっても、一覧に足すまでデプロイできない。この不便より、知らない設定を通さないことを取る。エラーには設定の名前を出す（`service "web": build.tags is not a setting koroku allows`）。
 - Compose の新しい版が、普通の設定を別の名前で出力したり、全サービスに新しい項目を足したりすると、どのアプリも検査を通らなくなる。普通の設定を集めた Compose ファイル（`testdata/compose/allowed.compose.yaml`）を、結合テストで手元の Compose に正規化させ、拒否される設定がないことを確かめる。
 
-**Compose が読み込むファイル（`include`、`extends.file`）**
+**Compose が読み込むファイル（`include`、`extends.file`、`include` の `.env`、`label_file`）**
 
-`include` はほかの Compose ファイルを読み込み、`extends.file` は別のファイルのサービスを写す。どちらも Compose がファイルを読む時点で済んでしまい、正規化した結果には残らない。そのため、`docker compose config` を実行する前に、`koroku` がファイルそのものを読んで調べる。
+`include` はほかの Compose ファイルを読み込み、`extends.file` は別のファイルのサービスを写す。`include` は読み込むファイルの隣の `.env` も読み、サービスの `label_file` はファイルの中身をラベルにする。どれも Compose がプロジェクトを読み込む途中で済んでしまい、正規化した結果には残らないか、結果を見るときにはもう読まれている。そのため、`docker compose config` を実行する前に、`koroku` がファイルそのものを読んで調べる。下に書く Compose の振る舞いは、どれも実際の Compose（5.8.1）で確かめたものである。
 
-- `include` の `env_file` は、読み込むファイルの `${VAR}` の補間に使う env ファイルを指す。ほかのアプリの env ファイルを指せば、その値がこのアプリのコンテナのコマンドや環境変数に入る（実際の Compose で確かめている）。`project_directory` と合わせて拒否する（`unsupported_setting`）。読み込まれるファイルは、読み込む側と同じくアプリの環境変数で補間される。
+- `include` の `env_file` は、読み込むファイルの `${VAR}` の補間に使う env ファイルを指す。ほかのアプリの env ファイルを指せば、その値がこのアプリのコンテナのコマンドや環境変数に入る。`project_directory` と合わせて拒否する（`unsupported_setting`）。
+- `include` で読み込まれるファイルは、アプリの環境変数（`--env-file` で渡す koroku の env ファイル）に加えて、隣の `.env` でも補間される。隣とは、`include` の 1 つの項目のプロジェクトディレクトリ（最初のパスのファイルがあるディレクトリ）のこと。`--env-file` が止めるのは、`-f` で渡した Compose ファイルの `.env` だけである。同じ名前の変数が両方にあれば koroku の env ファイルの値になり、`.env` にしかない変数は `.env` の値になる。読み込む側のファイルの `${VAR}` には、この `.env` は効かない。`extends.file` は `.env` を読まない。
+- この `.env` は、チェックアウトの中の通常のファイルだけを許可する（それ以外は `file_outside_release`）。リポジトリが書いた `.env` は Compose ファイルと同じリポジトリの内容で、Compose ファイルに直に書けることしか書けない。チェックアウトの外へ解決されるシンボリックリンクは、ほかのアプリの env ファイルを指せば、その値がこのアプリのコンテナのコマンドや環境変数に入る。dotenv として読めないファイルを指せば、Compose のエラーが読めなかった値を引用し、それがデプロイログに出る。行き先のないリンク（`config` のあとで行き先ができうる）、ディレクトリ、FIFO（Compose が書き手を待って止まる）も拒否する。`koroku` はファイルの種類だけを見て、中身は読まない。
+- サービスの `label_file` は、ファイルの場所によらず拒否する（`unsupported_setting`）。Compose は `config` の途中でこのファイルを読み（絶対パスでも `..` をたどるパスでも）、dotenv として読めないと、読めなかった値を引用したエラーを出す。許可する設定の一覧との突き合わせは正規化のあとなので、それだけでは Compose が読むのを止められない。サービスの `env_file`、`secrets` / `configs` の `file`、Dockerfile は、`--no-env-resolution` を付けた `config` では読まれない（存在しないパスでもエラーにならない）ので、正規化した結果で検査すれば足りる。
 - `include` と `extends.file` のパスは、チェックアウトの中のファイルだけを許可する（外は `file_outside_release`）。シンボリックリンクは解決してから判定する。ディレクトリ、`${VAR}` を含むパス（補間されるので、文字列からは読むファイルが分からない）、Git や OCI のアドレス（`https://`、`ssh://`、`git@host:`、`oci://` など）は拒否する（`unsupported_setting`）。外から取得するファイルは、検査の `config` とそのあとの `build`・`up` で別々に取得されるので、検査した内容と起動する内容が同じとは限らない。
-- 読み込まれるファイルも、同じ規則で順にたどる。
+- 読み込まれるファイルも、同じ規則で順にたどる。相対パスは Compose と同じディレクトリから解決する。Compose が基準にするのは、ファイルのあるディレクトリではなく、そのファイルを読み込むときのプロジェクトディレクトリである。`-f` で渡したファイルは自分のディレクトリ、`include` の 1 つの項目に並べたファイルはどれも最初のパスのディレクトリ、`extends.file` のファイルは自分のディレクトリが基準になる。パスは書かれたとおりにつなぐので、`..` はリンクをたどる前に消え、シンボリックリンクのファイルはリンクのあるディレクトリが基準になる。基準が食い違うと、`koroku` が調べたファイルと Compose が読むファイルが別のものになる。`extends.file` でだけ読まれるファイルの `include` を Compose は読み込まないが、`koroku` は同じ規則で調べる。
 - YAML として読めないファイル、4 MiB を超えるファイル、100 個を超える読み込みは拒否する。`koroku` が読めないものは、中に何があるか確かめられないため。
 - 検査は、デプロイの手順 3（`config` の前）と、リリースのファイルを再利用する前の再検査で行う。違反は「検査を緩める」フラグで許可できる。
 
