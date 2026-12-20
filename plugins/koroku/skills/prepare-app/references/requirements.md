@@ -174,7 +174,7 @@ staging と本番は同じリポジトリを別々の koroku アプリとして�
 | `docker_socket` | `/var/run/docker.sock` のマウント | 外す。Docker を操作するアプリは koroku に載せない | 可 |
 | `bind_outside_release` | リポジトリの外への bind mount（`../`、絶対パス、外を指すシンボリックリンク） | named volume にするか、リポジトリ内のファイルにする | 可 |
 | `bind_writable` | `:ro` のない bind mount | 設定ファイルを渡す bind には `:ro` を付ける。書き込むデータは named volume に置く | 可 |
-| `volume_host_path` | `driver_opts.device` にホストのパスを指定した named volume。`driver_opts.type` が `nfs`・`nfs4`・`tmpfs` 以外（`none` + `o: bind`、`overlay` など） | 普通の named volume にする | 可 |
+| `volume_host_path` | `driver_opts.device` にホストのパスを指定した named volume。`driver_opts.type` が `nfs`・`nfs4`・`tmpfs` 以外（`none` + `o: bind`、`overlay` など）。`driver_opts.o` の項目（カンマ区切り）に、`=` を含むもの（`size=100m`、`addr=203.0.113.20`、`nfsvers=4`）でも、`ro`・`rw`・`noexec`・`nosuid`・`nodev`・`noatime`・`soft`・`nolock` などマウントの元を変えない語でもないものがある（`bind`・`rbind`・`remount`・`shared` など。`type: nfs` + `o: bind` でもホストのディレクトリを bind できるため）。`o` の語は小文字で、空白を入れずに書く（`rw, soft` は拒否） | 普通の named volume にする。NFS・tmpfs の volume は `o` から左の語を外す | 可 |
 | `foreign_volume` / `foreign_network` | `external: true`、`name:` で名前を固定した volume / ネットワーク。`network_mode` に書いたネットワーク名や `bridge`（使えるのは `none` と `service:<名前>`） | `external` と `name:` を外す（プロジェクト名が接頭辞に付く）。ネットワークは `networks:` に書く | 可 |
 | `capability` | Docker の既定と `IPC_LOCK`・`SYS_NICE` 以外の `cap_add`（`SYS_ADMIN`、`NET_ADMIN` など） | 外す | 可 |
 | `device` | `devices`、`device_cgroup_rules` | 外す | 可 |

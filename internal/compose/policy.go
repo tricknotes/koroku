@@ -385,16 +385,8 @@ func CheckPolicy(p Project, params PolicyParams) PolicyResult {
 	}
 
 	for name, volume := range p.Volumes {
-		// The local driver hands its options to mount(2): a bind or an
-		// overlay names host directories in "o" as well as in "device", and
-		// a block device is the host's. Only the network and memory file
-		// systems keep the volume off the host's files.
-		kind := strings.ToLower(volume.DriverOpts["type"])
-		switch device := volume.DriverOpts["device"]; {
-		case strings.HasPrefix(device, "/"):
-			add("", RuleVolumeHostPath, fmt.Sprintf("volume %q mounts the host path %s through driver options", name, device), true)
-		case len(volume.DriverOpts) > 0 && kind != "nfs" && kind != "nfs4" && kind != "tmpfs":
-			add("", RuleVolumeHostPath, fmt.Sprintf("volume %q uses driver options of type %q, which can mount host paths (only nfs, nfs4 and tmpfs are allowed)", name, volume.DriverOpts["type"]), true)
+		if problem := volumeDriverOptsProblem(volume.DriverOpts); problem != "" {
+			add("", RuleVolumeHostPath, fmt.Sprintf("volume %q %s", name, problem), true)
 		}
 		if volume.Driver != "" && volume.Driver != "local" {
 			add("", RuleUnsupported, fmt.Sprintf("volume %q uses the driver %q (only the local driver is allowed)", name, volume.Driver), true)
@@ -464,6 +456,78 @@ func describePort(port Port) string {
 		published = "(random)"
 	}
 	return fmt.Sprintf("%s:%s->%d", host, published, port.Target)
+}
+
+func wordSet(words string) map[string]bool {
+	set := map[string]bool{}
+	for _, word := range strings.Fields(words) {
+		set[word] = true
+	}
+	return set
+}
+
+// harmlessMountFlags are the entries of Docker's table of mount flags that
+// change how a file system is mounted and not what is mounted. The rest of
+// the table (bind, rbind, remount and the propagation flags) is left out.
+//
+// https://github.com/moby/sys/blob/mount/v0.3.5/mount/flags_unix.go
+var harmlessMountFlags = wordSet(`defaults ro rw suid nosuid dev nodev exec noexec sync async dirsync
+	mand nomand atime noatime diratime nodiratime relatime norelatime strictatime nostrictatime`)
+
+// fileSystemWords are the options without a value that the kernel's own
+// tables list for the file systems a volume may use.
+//
+// https://github.com/torvalds/linux/blob/v7.3/fs/nfs/fs_context.c (nfs_fs_parameters)
+// https://github.com/torvalds/linux/blob/v7.3/mm/shmem.c (shmem_fs_parameters)
+var fileSystemWords = func() map[string]map[string]bool {
+	nfs := wordSet(`ac noac acl noacl alignwrite noalignwrite cto nocto fsc nofsc intr nointr lock nolock
+		migration nomigration posix noposix rdirplus nordirplus resvport noresvport sharecache nosharecache
+		trunkdiscovery notrunkdiscovery bg fg hard rdma sloppy soft softerr softreval tcp udp
+		v2 v3 v4 v4.0 v4.1 v4.2`)
+	return map[string]map[string]bool{
+		"nfs":   nfs,
+		"nfs4":  nfs,
+		"tmpfs": wordSet(`inode32 inode64 noswap quota usrquota grpquota casefold strict_encoding`),
+	}
+}()
+
+// volumeDriverOptsProblem tells why the driver options of a named volume
+// could mount a host path, or returns "" when they cannot.
+//
+// Docker's local driver hands "type", "o" and "device" to mount(2) as they
+// are (it only resolves a host name in addr=): it checks neither that "o"
+// fits the type nor that the device is absolute. A comma-separated item of
+// "o" that is in Docker's table of mount flags becomes a flag, and every
+// other item goes to the file system as data. With MS_BIND, mount(2)
+// ignores the type and the data and binds the device, a relative one being
+// a path under the daemon's working directory; an overlay names host
+// directories in its data; a block device is the host's. So only the
+// network and memory file systems pass, and each item of "o" must be one
+// that cannot be a flag (it has a "=") or a word known to keep the source
+// of the mount. Without such a flag, the device of these file systems is
+// a remote export or a label, never a path of the host.
+//
+// https://github.com/moby/moby/blob/docker-v29.9.3/daemon/volume/local/local_unix.go (validateOpts, mount)
+// https://github.com/moby/sys/blob/mount/v0.3.5/mount/flags_unix.go (parseOptions)
+// https://man7.org/linux/man-pages/man2/mount.2.html ("Creating a bind mount")
+func volumeDriverOptsProblem(opts map[string]string) string {
+	if len(opts) == 0 {
+		return ""
+	}
+	if device := opts["device"]; strings.HasPrefix(device, "/") {
+		return fmt.Sprintf("mounts the host path %s through driver options", device)
+	}
+	words, ok := fileSystemWords[strings.ToLower(opts["type"])]
+	if !ok {
+		return fmt.Sprintf("uses driver options of type %q, which can mount host paths (only nfs, nfs4 and tmpfs are allowed)", opts["type"])
+	}
+	for _, item := range strings.Split(opts["o"], ",") {
+		if item == "" || strings.Contains(item, "=") || harmlessMountFlags[item] || words[item] {
+			continue
+		}
+		return fmt.Sprintf("has the mount option %q in driver_opts.o, which is not allowed (an option such as bind mounts a host path whatever the type)", item)
+	}
+	return ""
 }
 
 // noNewPrivileges matches the security_opt forms of no-new-privileges.
