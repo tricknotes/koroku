@@ -11,7 +11,14 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+// defaultWaitDelay is how long Run goes on reading a command's output once
+// the command has ended or its context is done. Enough for the processes a
+// command started (the Compose plugin behind docker, a transport helper of
+// git) to notice that it is gone and to end by themselves.
+const defaultWaitDelay = 10 * time.Second
 
 // Cmd describes one external command invocation.
 type Cmd struct {
@@ -56,11 +63,25 @@ func (e *ExitError) Error() string {
 }
 
 // Exec runs commands on the host with os/exec.
-type Exec struct{}
+type Exec struct {
+	// waitDelay replaces defaultWaitDelay when set.
+	waitDelay time.Duration
+}
 
 // Run executes cmd and waits for it to finish.
-func (Exec) Run(ctx context.Context, cmd Cmd) error {
+//
+// A context that ends kills the command, but not the processes it started.
+// They inherit its output, and reading that output to its end would wait for
+// every one of them: a timeout would bound nothing. Run stops reading
+// defaultWaitDelay after the command has ended or the context is done. When
+// that cuts off the output of a command that exited with success, Run
+// returns exec.ErrWaitDelay: the output may be incomplete.
+func (e Exec) Run(ctx context.Context, cmd Cmd) error {
 	c := exec.CommandContext(ctx, cmd.Name, cmd.Args...)
+	c.WaitDelay = defaultWaitDelay
+	if e.waitDelay > 0 {
+		c.WaitDelay = e.waitDelay
+	}
 	c.Dir = cmd.Dir
 	switch {
 	case cmd.CleanEnv:
