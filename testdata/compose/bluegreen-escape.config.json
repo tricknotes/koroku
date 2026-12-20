@@ -1,0 +1,120 @@
+{
+  "name": "koroku-shop",
+  "networks": {
+    "default": {
+      "name": "koroku-shop_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "web": {
+      "profiles": [
+        "koroku-disabled"
+      ],
+      "restart": "unless-stopped",
+      "command": null,
+      "entrypoint": null,
+      "env_file": [
+        {
+          "path": "/var/lib/koroku/apps/shop/env"
+        },
+        {
+          "path": "/var/lib/koroku/apps/shop/env.release"
+        }
+      ],
+      "image": "nginx:1.29-alpine",
+      "mem_limit": "536870912",
+      "mem_reservation": "268435456",
+      "networks": {
+        "default": null
+      },
+      "oom_score_adj": -400
+    },
+    "web-blue": {
+      "restart": "unless-stopped",
+      "cap_add": [
+        "SYS_ADMIN"
+      ],
+      "cgroup_parent": "system.slice",
+      "command": [
+        "sleep",
+        "infinity"
+      ],
+      "entrypoint": null,
+      "env_file": [
+        {
+          "path": "/var/lib/koroku/apps/shop/env"
+        },
+        {
+          "path": "/var/lib/koroku/apps/shop/env.release"
+        }
+      ],
+      "image": "nginx:1.29-alpine",
+      "mem_limit": "536870912",
+      "mem_reservation": "268435456",
+      "networks": {
+        "default": {
+          "aliases": [
+            "web"
+          ]
+        }
+      },
+      "oom_score_adj": -400,
+      "pid": "host",
+      "privileged": true,
+      "security_opt": [
+        "apparmor=unconfined"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/",
+          "target": "/host",
+          "bind": {}
+        }
+      ],
+      "ports": [
+        {
+          "mode": "ingress",
+          "host_ip": "127.0.0.1",
+          "target": 80,
+          "published": "20001",
+          "protocol": "tcp"
+        }
+      ]
+    },
+    "web-green": {
+      "restart": "unless-stopped",
+      "command": null,
+      "entrypoint": null,
+      "env_file": [
+        {
+          "path": "/var/lib/koroku/apps/shop/env"
+        },
+        {
+          "path": "/var/lib/koroku/apps/shop/env.release"
+        }
+      ],
+      "image": "nginx:1.29-alpine",
+      "mem_limit": "536870912",
+      "mem_reservation": "268435456",
+      "networks": {
+        "default": {
+          "aliases": [
+            "web"
+          ]
+        }
+      },
+      "oom_score_adj": -400,
+      "ports": [
+        {
+          "mode": "ingress",
+          "host_ip": "127.0.0.1",
+          "target": 80,
+          "published": "20002",
+          "protocol": "tcp"
+        }
+      ]
+    }
+  }
+}

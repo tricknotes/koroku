@@ -1,0 +1,8 @@
+violations:
+  [bind_outside_release] service "web-blue": bind mount of / is outside the repository checkout
+  [capability] service "web-blue": cap_add: SYS_ADMIN is not allowed
+  [host_pid] service "web-blue": pid: host is not allowed
+  [privileged] service "web-blue": privileged: true is not allowed
+  [security_opt] service "web-blue": security_opt: apparmor=unconfined weakens the container sandbox
+  [unsupported_setting] service "web-blue": cgroup_parent is not a setting koroku allows
+waived:

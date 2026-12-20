@@ -104,7 +104,7 @@ func TestUnsupportedSettings(t *testing.T) {
 		"networks": {"lan": {"name": "koroku-x_lan", "driver_opts": {"parent": "eth0"}}},
 		"secrets": {"s": {"driver": "vault"}}
 	}`
-	got := unsupportedSettings(json.RawMessage(doc), func(service string) bool { return service == "web-blue" })
+	got := unsupportedSettings(json.RawMessage(doc))
 	want := []unsupported{
 		{"", "models"},
 		{"", "networks.lan.driver_opts"},
@@ -117,11 +117,12 @@ func TestUnsupportedSettings(t *testing.T) {
 		{"web", "post_start.privileged"},
 		{"web", "pre_stop.privileged"},
 		{"web", "volumes.bind.propagation"},
+		{"web-blue", "provider"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("unsupportedSettings:\n got %v\nwant %v", got, want)
 	}
-	if got := unsupportedSettings(nil, nil); got != nil {
+	if got := unsupportedSettings(nil); got != nil {
 		t.Errorf("without the raw project: %v", got)
 	}
 }

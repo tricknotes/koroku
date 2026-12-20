@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -803,6 +804,92 @@ func TestBlueGreenPolicyRejectsAContainerName(t *testing.T) {
 	}
 	if d := b.deploy("blog", shaB); d.Status != store.StatusFailed || !strings.Contains(d.Error, "[blue_green]") {
 		t.Errorf("relaxed: %+v", d)
+	}
+}
+
+// composeWithHiddenColor is a repository file that defines a coloured name
+// of the public service behind a profile. Compose leaves such a service out
+// of the normalized project, so the simulated Compose answers as it does
+// for any other repository.
+const composeWithHiddenColor = `services:
+  web:
+    build: .
+  web-blue:
+    profiles: ["never"]
+    image: busybox
+    privileged: true
+`
+
+func TestBlueGreenRefusesAColoredNameBehindAProfile(t *testing.T) {
+	b := newBGHarness(t, true)
+	b.mu.Lock()
+	b.onFetch = func(dir string) error {
+		return os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(composeWithHiddenColor), 0o644)
+	}
+	b.mu.Unlock()
+	refused := func(d store.Deployment) {
+		t.Helper()
+		if d.Status != store.StatusFailed || !strings.Contains(d.Error, `[blue_green] service "web-blue"`) {
+			t.Fatalf("deployment = %+v\n%s", d, b.log("blog", d.ID))
+		}
+		// Compose never merges the override over the repository's web-blue.
+		for _, c := range b.runner.Calls() {
+			if sub, merged := composeSubcommand(c.Args); merged {
+				t.Errorf("%s ran with the override: %v", sub, c.Args)
+			}
+		}
+		if running := b.running(); len(running) != 0 {
+			t.Errorf("running = %v", running)
+		}
+	}
+	refused(b.deploy("blog", shaA))
+
+	b.app = b.reload("blog")
+	b.app.RelaxPolicy = true
+	if err := b.store.UpdateApp(context.Background(), b.app, b.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	refused(b.deploy("blog", shaB))
+
+	// An app without blue/green deploys the file, and its settings warn.
+	b.app.RelaxPolicy = false
+	if err := b.store.UpdateApp(context.Background(), b.app, b.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b.setBlueGreen(false)
+	if d := b.deploy("blog", shaA); d.Status != store.StatusSucceeded {
+		t.Fatalf("without blue/green: %+v\n%s", d, b.log("blog", d.ID))
+	}
+	problems, known := b.engine.BlueGreenProblems(b.reload("blog"))
+	if !known || len(problems) != 1 || problems[0].Service != "web-blue" || problems[0].Rule != compose.RuleBlueGreen {
+		t.Errorf("problems = %v, known = %v", problems, known)
+	}
+}
+
+// TestBlueGreenStartRefusesAColoredNameAddedToTheRelease: the files of a
+// stored release are read again before they are reused.
+func TestBlueGreenStartRefusesAColoredNameAddedToTheRelease(t *testing.T) {
+	b := newBGHarness(t, true)
+	ctx := context.Background()
+	d := b.deploy("blog", shaA)
+	if d.Status != store.StatusSucceeded {
+		t.Fatalf("deployment = %+v\n%s", d, b.log("blog", d.ID))
+	}
+	if err := b.engine.Stop(ctx, b.reload("blog")); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(b.engine.ReleaseDir("blog", d.ID), "compose.yaml")
+	if err := os.WriteFile(file, []byte(composeWithHiddenColor), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.runner.Reset()
+	err := b.engine.Start(ctx, b.reload("blog"))
+	var policyErr *compose.PolicyError
+	if !errors.As(err, &policyErr) || policyErr.Violations[0].Rule != compose.RuleBlueGreen || policyErr.Violations[0].Service != "web-blue" {
+		t.Fatalf("Start: err = %v", err)
+	}
+	if calls := b.dockerCalls(); slices.Contains(calls, "config") || slices.Contains(calls, "up") {
+		t.Errorf("docker calls = %v", calls)
 	}
 }
 

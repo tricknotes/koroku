@@ -92,10 +92,12 @@ func (p *promotionBGHarness) running(project string) []string {
 	return out
 }
 
-// bgMergedFor is bgMergedServices with the app's own ports.
+// bgMergedFor is bgMergedServices with the app's own ports and release
+// image.
 func bgMergedFor(app store.App) string {
 	s := strings.ReplaceAll(bgMergedServices, `"published": "20000"`, fmt.Sprintf(`"published": "%d"`, app.HostPort))
-	return strings.ReplaceAll(s, `"published": "20001"`, fmt.Sprintf(`"published": "%d"`, app.AltHostPort))
+	s = strings.ReplaceAll(s, `"published": "20001"`, fmt.Sprintf(`"published": "%d"`, app.AltHostPort))
+	return strings.ReplaceAll(s, `"image": "koroku-blog-web:r1"`, fmt.Sprintf(`"image": "%s-web:r1"`, app.ProjectName()))
 }
 
 func (p *promotionBGHarness) promoteStaging() (source, promoted store.Deployment) {

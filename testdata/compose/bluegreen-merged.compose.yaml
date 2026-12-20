@@ -1,0 +1,38 @@
+# An app that koroku deploys blue/green. bluegreen-merged.config.json is what
+# a real `docker compose config --profile koroku-disabled` prints for this
+# file with koroku's blue/green override laid over it.
+services:
+  web:
+    build: .
+    command: ["bin/rails", "server", "-b", "0.0.0.0"]
+    ports:
+      - "3000:3000"
+    environment:
+      RAILS_ENV: production
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/up"]
+      interval: 5s
+    stop_grace_period: 30s
+    volumes:
+      - uploads:/app/storage
+      - ./config/app.conf:/etc/app.conf:ro
+  worker:
+    build: .
+    command: ["bin/jobs"]
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17
+    healthcheck:
+      test: ["CMD", "pg_isready"]
+      interval: 5s
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  uploads:
+  pgdata:

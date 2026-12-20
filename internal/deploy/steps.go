@@ -147,6 +147,12 @@ func (e *Engine) execute(ctx context.Context, d store.Deployment, app store.App,
 	if problems == nil {
 		problems = []compose.Violation{}
 	}
+	// A coloured name behind a profile is not in the normalized project.
+	for _, v := range compose.CheckColoredNames(releaseDir, composeFile, app.WebService) {
+		if !slices.Contains(problems, v) {
+			problems = append(problems, v)
+		}
+	}
 	meta.BlueGreenProblems = &problems
 	overrideParams := memoryParams(app, e.opts.DefaultMemory)
 	overrideParams.Project = repoProject
@@ -516,6 +522,13 @@ func (e *Engine) revalidatedProject(ctx context.Context, app store.App, id int64
 	if err := e.checkFiles(app, dir, composeFile, nil); err != nil {
 		return compose.Project{}, err
 	}
+	meta, _ := e.readMeta(app.Slug, id)
+	if meta.BlueGreen {
+		// Before Compose merges the override over the files.
+		if taken := compose.CheckColoredNames(dir, composeFile, app.WebService); len(taken) > 0 {
+			return compose.Project{}, &compose.PolicyError{Violations: taken}
+		}
+	}
 	inv := e.invocation(app, id, composeFile, true)
 	inv.DockerConfig = dockerConfig
 	if snapshot := filepath.Join(e.stateDir(app.Slug, id), "env"); fileExists(snapshot) {
@@ -528,7 +541,6 @@ func (e *Engine) revalidatedProject(ctx context.Context, app store.App, id int64
 	if err != nil {
 		return compose.Project{}, err
 	}
-	meta, _ := e.readMeta(app.Slug, id)
 	policy := compose.CheckPolicy(project, e.policyParams(app, dir, meta.BlueGreen, meta.WALService))
 	if !policy.OK() {
 		return compose.Project{}, &compose.PolicyError{Violations: policy.Violations}

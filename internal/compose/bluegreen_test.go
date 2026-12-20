@@ -1,6 +1,8 @@
 package compose
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -123,5 +125,112 @@ func TestBlueGreenPolicyPorts(t *testing.T) {
 	}
 	if !slices.Equal(services, []string{"web", "web-blue", "web-green"}) {
 		t.Errorf("port findings = %v", r.Violations)
+	}
+}
+
+// TestBlueGreenPolicyChecksColoredServices checks that the coloured copies
+// are judged like every other service. Both fixtures are what a real
+// `docker compose config` prints for a repository file with the blue/green
+// override laid over it: an ordinary app, and a repository that defines
+// web-blue itself behind a profile (bluegreen-escape.compose.yaml), which
+// Compose merges with the override's copy.
+func TestBlueGreenPolicyChecksColoredServices(t *testing.T) {
+	params := PolicyParams{
+		ReleaseDir:  "/var/lib/koroku/apps/shop/releases/43",
+		ProjectName: "koroku-shop",
+		EnvFile:     "/var/lib/koroku/apps/shop/env", ReleaseEnvFile: "/var/lib/koroku/apps/shop/env.release",
+		WebService: "web", WebPort: 3000, HostPort: 20001,
+		BlueGreen: true, AltHostPort: 20002,
+	}
+	ordinary := loadProject(t, "bluegreen-merged")
+	if !slices.Equal(ordinary.ServiceNames(), []string{"db", "web", "web-blue", "web-green", "worker"}) {
+		t.Fatalf("services = %v", ordinary.ServiceNames())
+	}
+	relaxed := params
+	relaxed.Relax = true
+	if r := CheckPolicy(ordinary, params); !r.OK() {
+		t.Errorf("an ordinary blue/green release is refused: %v", r.Violations)
+	} else if r := CheckPolicy(ordinary, relaxed); len(r.Waived) != 0 {
+		t.Errorf("an ordinary blue/green release has findings: %v", r.Waived)
+	}
+
+	params.WebPort = 80
+	strict := CheckPolicy(loadProject(t, "bluegreen-escape"), params)
+	checkGolden(t, "bluegreen-escape.policy.txt", renderPolicy(strict))
+	found := map[string]bool{}
+	for _, v := range strict.Violations {
+		if v.Service != "web-blue" {
+			t.Errorf("unexpected finding: %s", v)
+		}
+		found[v.Rule] = true
+	}
+	for _, rule := range []string{
+		RulePrivileged, RuleHostPID, RuleBindOutside, // judged with the ports
+		RuleCapability, RuleSecurityOpt, // judged with the other settings
+		RuleUnsupported, // the list of allowed settings
+	} {
+		if !found[rule] {
+			t.Errorf("web-blue passes the rule %s:\n%s", rule, renderPolicy(strict))
+		}
+	}
+}
+
+func TestCheckColoredNames(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		web   string
+		files map[string]string
+		want  []string
+	}{
+		{name: "no coloured name", web: "web", files: map[string]string{
+			"compose.yaml": "services:\n  web:\n    image: busybox\n  web-bluegreen:\n    image: busybox\n  blue:\n    image: busybox\n",
+		}},
+		{name: "the colours of another service", web: "app", files: map[string]string{
+			"compose.yaml": "services:\n  app:\n    image: busybox\n  web-blue:\n    image: busybox\n",
+		}},
+		{name: "behind a profile", web: "web", files: map[string]string{
+			"compose.yaml": "services:\n  web:\n    image: busybox\n  web-blue:\n    profiles: [never]\n    image: busybox\n    privileged: true\n",
+		}, want: []string{"web-blue"}},
+		{name: "in an included file", web: "web", files: map[string]string{
+			"compose.yaml":     "include: [infra/extra.yaml]\nservices:\n  web:\n    image: busybox\n",
+			"infra/extra.yaml": "services:\n  web-green:\n    profiles: [never]\n    image: busybox\n",
+		}, want: []string{"web-green"}},
+		{name: "in a file services are copied from", web: "web", files: map[string]string{
+			"compose.yaml": "services:\n  web:\n    extends:\n      file: common.yaml\n      service: base\n",
+			"common.yaml":  "services:\n  base:\n    image: busybox\n  web-blue:\n    image: busybox\n",
+		}, want: []string{"web-blue"}},
+		{name: "names hidden from a text search", web: "web", files: map[string]string{
+			"compose.yaml": "x-more: &more\n  \"web\\x2dgreen\":\n    profiles: [never]\n    image: busybox\nservices:\n  <<: *more\n  web:\n    image: busybox\n---\nservices:\n  'web-blue':\n    profiles: [never]\n    image: busybox\n",
+		}, want: []string{"web-blue", "web-green"}},
+	} {
+		dir := t.TempDir()
+		for name, content := range tc.files {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var got []string
+		for _, v := range CheckColoredNames(dir, "compose.yaml", tc.web) {
+			if v.Rule != RuleBlueGreen || v.Relaxable {
+				t.Errorf("%s: %+v must be a blue_green finding that the relax flag does not waive", tc.name, v)
+			}
+			got = append(got, v.Service)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// The same finding as for a name the normalized project shows.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  web-green:\n    image: busybox\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := CheckColoredNames(dir, "compose.yaml", "web"); len(got) != 1 || !slices.Contains(CheckBlueGreen(loadProject(t, "bluegreen-violations"), "web"), got[0]) {
+		t.Errorf("CheckColoredNames = %v", got)
 	}
 }
