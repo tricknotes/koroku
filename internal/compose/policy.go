@@ -37,6 +37,9 @@ const (
 	// RuleForeignImage is an image koroku built for an app, named by a
 	// service that does not build it.
 	RuleForeignImage = "foreign_image"
+	// RuleContainerName is a container_name in the names koroku and
+	// Compose give the containers of the apps.
+	RuleContainerName = "foreign_container_name"
 	// RuleUnsupported is a setting that is not on the list of the ones
 	// koroku allows (see schema.go), or a value of an allowed setting that
 	// no other rule names.
@@ -46,6 +49,15 @@ const (
 // releaseImagePrefix starts the name of every image koroku builds
 // (ReleaseImage): the prefix of the Compose project names.
 const releaseImagePrefix = "koroku-"
+
+// reservedContainerPrefixes start the names of the containers of every app:
+// Compose names a container after its project (koroku-<slug>-<service>-<n>),
+// koroku names the container of a task run koroku-<slug>-task-<id>, and a
+// restore drill runs in a project of its own (DrillProjectPrefix). Container
+// names are one namespace for the whole host, so a service that takes one of
+// these names with container_name keeps the app it belongs to from creating
+// its container.
+var reservedContainerPrefixes = []string{releaseImagePrefix, DrillProjectPrefix}
 
 // allowedCapabilities are Docker's default capabilities plus two that
 // ordinary services ask for (memory locking, scheduling priority). Anything
@@ -311,6 +323,12 @@ func CheckPolicy(p Project, params PolicyParams) PolicyResult {
 			// Other drivers send the output elsewhere (the host's
 			// journal, a remote address); koroku reads it from Docker.
 			add(name, RuleUnsupported, fmt.Sprintf("logging.driver: %s is not allowed (json-file, local or none)", svc.Logging.Driver), true)
+		}
+		for _, prefix := range reservedContainerPrefixes {
+			if strings.HasPrefix(svc.ContainerName, prefix) {
+				add(name, RuleContainerName, fmt.Sprintf("container_name %s starts with %s, which begins the names of the containers koroku runs for every app; remove container_name or pick another name", svc.ContainerName, prefix), true)
+				break
+			}
 		}
 		if !svc.HasBuild() && params.ProjectName != "" && isForeignReleaseImage(svc.Image, params.ProjectName, p) {
 			add(name, RuleForeignImage, fmt.Sprintf("image %s is one that koroku builds for an app; a service runs it only by building it (build:)", svc.Image), true)

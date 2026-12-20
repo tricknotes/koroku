@@ -398,6 +398,7 @@ Compose には上と同じ結果になる書き方がほかにもあるので、
 | `security_opt` | `no-new-privileges` 以外の `security_opt` | `seccomp` / `apparmor` の `unconfined` やラベルの無効化はコンテナの隔離を弱める。プロファイルをリポジトリ内のファイルで指定する形（`seccomp=./profile.json`）も、中身しだいで何でも許可できる |
 | `file_outside_release` | リリースディレクトリ外の `env_file`、`secrets` / `configs` の `file`、ビルドコンテキスト、Dockerfile（コンテキストからの相対パスで `..` をたどるものを含む）、`include` と `extends.file` が読むファイル、`include` が読むファイルの隣の `.env`（チェックアウトの中の通常のファイルでないもの） | ホストのファイル（他アプリの env ファイルなど）をコンテナやイメージに取り込める。基盤が注入する env ファイルだけは例外。Dockerfile は、ビルドが読めなかった行をそのままエラーに出すので、ホストのファイルを指すとその中身がデプロイログに出る |
 | `foreign_image` | `build` のないサービスの `image` が、koroku がビルドしたイメージの名前（`koroku-` で始まる）で、同じアプリのサービスのものでない | ホストの Docker のイメージは全アプリで共通なので、名前を書くだけで、ほかのアプリのビルド結果（private リポジトリのコードを含む）を動かせる |
+| `foreign_container_name` | `koroku-` か `korokudrill-` で始まる `container_name` | コンテナの名前はホスト全体で 1 つの名前空間で、この 2 つは koroku と Compose が全アプリのコンテナに付ける名前の頭（`koroku-<slug>-<サービス>-<番号>`、タスクの `koroku-<slug>-task-<id>`、リストアの訓練の `korokudrill-<slug>-<id>-...`）。名前を書くだけでほかのアプリのコンテナの名前を先に取れ、取られたアプリはデプロイや起動でコンテナを作れなくなる。それ以外の `container_name` は断らない（名前を固定したアプリどうしの衝突は、固定した側が選んだもの） |
 | `unsupported_setting` | 許可する設定の一覧にない設定と、一覧にある設定の、ほかのルールが扱わない値（下の「許可する設定の一覧」） | Compose の設定は多く、版ごとに増える。知らない設定を通すと、ホストやほかのアプリに届く設定が増えるたびに穴になる |
 | `bind_writable` | 読み取り専用（`:ro`）でない bind mount | 下記 |
 | `host_network`、`privileged`（ビルド） | `build.network: host`、`build.privileged: true` | ビルド中のコマンドが、ホストのループバックだけで待ち受けているもの（Caddy の admin API など）に届く |

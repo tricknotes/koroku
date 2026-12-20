@@ -184,6 +184,7 @@ staging と本番は同じリポジトリを別々の koroku アプリとして�
 | `stop_grace_period` | 全サービスの `stop_grace_period` の合計が 10 分を超える（Compose は依存の順に 1 サービスずつ止めるので、待ち時間が足し合わさる） | 長い猶予が要るサービスだけに付け、合計を 10 分以内にする。それより長いジョブは途中で止まっても続きからやり直せるようにする | **不可** |
 | `file_outside_release` | リポジトリ外の `env_file`、`secrets` / `configs` の `file`、ビルドコンテキスト、Dockerfile（`dockerfile: ../../...` のように相対パスで外へ出るものを含む）、`include` と `extends.file` のファイル。`include` したファイルの隣の `.env` が、リポジトリの中の通常のファイルでない（外を指すシンボリックリンクなど） | リポジトリ内に置く。秘密は koroku の環境変数で渡す | 可 |
 | `foreign_image` | `build:` のないサービスの `image:` が `koroku-` で始まる（koroku がビルドしたイメージの名前）。同じアプリのサービスのイメージは除く | レジストリのイメージを指すか、`build:` を書く | 可 |
+| `foreign_container_name` | `koroku-` か `korokudrill-` で始まる `container_name`（koroku がアプリのコンテナに付ける名前の頭） | `container_name` を外す | 可 |
 | `unsupported_setting` | koroku が許可する設定の一覧にない設定と、許可していない値（下の「許可していない設定」） | 外す。開発用にだけ要るなら、手元用の別の Compose ファイルに移す | 可 |
 | `blue_green` | 無停止デプロイを有効にしたアプリだけ: 公開サービスの `container_name`、`deploy.replicas`（か `scale`）が 2 以上、公開サービスがワンショット、ほかのサービスから公開サービスへの `depends_on` や `network_mode` / `ipc` / `pid` / `volumes_from` の `service:<公開サービス>`、`<公開サービス>-blue` / `<公開サービス>-green` という名前のサービス（`profiles` を付けたものも、`include:` / `extends.file` で読むファイルにあるものも）、公開サービスが `include:` した別ファイルにある | 下の「無停止デプロイ」 | **不可** |
 
@@ -232,7 +233,7 @@ koroku は、Compose に読ませる前に、Compose ファイルと、そこか
 
 | 点 | 理由と直し方 |
 | --- | --- |
-| `container_name` | 同じリポジトリを staging と本番の 2 アプリで動かすと名前が衝突する。外す |
+| `container_name` | 同じリポジトリを staging と本番の 2 アプリで動かすと名前が衝突する。外す（`koroku-` か `korokudrill-` で始まる名前は、デプロイの検証で断られる） |
 | ホスト名やドメインの直書き | 同じリポジトリが `<slug>-staging` と `<slug>` の両方で動き、独自ドメインも足せる。ホスト名は環境変数にする |
 | 開発モード | koroku にアプリの開発モードはない。本番の設定で起動する Compose にする。開発用の設定（ソースの bind mount、ホットリロード、デバッグ用のポート）は `compose.override.yaml` に分けると、手元の `docker compose up` では自動で重なり、koroku では使われない（koroku は `-f` を明示するため）。`compose.override.yaml` を `.gitignore` するかコミットするかは利用者の流儀に合わせる |
 | ログをファイルに書く | koroku は `docker compose logs` を集める。標準出力と標準エラーに出す（Rails なら `RAILS_LOG_TO_STDOUT=1`、Rails 7.1 以降は既定で標準出力） |
