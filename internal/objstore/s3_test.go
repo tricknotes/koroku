@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -820,6 +821,78 @@ func TestS3HonorsContext(t *testing.T) {
 	}
 }
 
+// The caller's deadline bounds a request, however long the client would
+// wait by default: an upload of a large object takes as long as its caller
+// allows.
+func TestS3RequestTakesAsLongAsTheCallerAllows(t *testing.T) {
+	store, _ := newFakeS3(t, func(w http.ResponseWriter, r wireRequest) {
+		time.Sleep(300 * time.Millisecond)
+	})
+	store.requestTimeout = 50 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := store.Put(ctx, "a", []byte("body"), ""); err != nil {
+		t.Errorf("Put with a deadline of its own = %v", err)
+	}
+}
+
+// A call without a deadline does not wait for a silent server forever.
+func TestS3RequestWithoutADeadlineIsBounded(t *testing.T) {
+	release := make(chan struct{})
+	store, _ := newFakeS3(t, func(w http.ResponseWriter, r wireRequest) { <-release })
+	defer close(release)
+	store.requestTimeout = 50 * time.Millisecond
+
+	start := time.Now()
+	if err := store.Put(context.Background(), "a", []byte("body"), ""); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Put = %v, want context.DeadlineExceeded", err)
+	}
+	if _, err := store.List(context.Background(), ""); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("List = %v, want context.DeadlineExceeded", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the calls took %s", took)
+	}
+}
+
+// The body Get returns is read after the call: the default deadline covers
+// the reading, and a body that arrives in time is whole.
+func TestS3GetBodyIsReadUnderTheDeadline(t *testing.T) {
+	var slow atomic.Bool
+	store, _ := newFakeS3(t, func(w http.ResponseWriter, r wireRequest) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("first "))
+		w.(http.Flusher).Flush()
+		if slow.Load() {
+			time.Sleep(2 * time.Second)
+		}
+		_, _ = w.Write([]byte("second"))
+	})
+	store.requestTimeout = 500 * time.Millisecond
+
+	body, err := store.Get(context.Background(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(body)
+	_ = body.Close()
+	if err != nil || string(got) != "first second" {
+		t.Errorf("body = %q, %v", got, err)
+	}
+
+	slow.Store(true)
+	body, err = store.Get(context.Background(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.ReadAll(body)
+	_ = body.Close()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("reading a body that stalls = %v, want context.DeadlineExceeded", err)
+	}
+}
+
 func TestS3TransportErrorDoesNotLeakCredentials(t *testing.T) {
 	store, fake := newFakeS3(t, func(w http.ResponseWriter, r wireRequest) {})
 	fake.server.Close()
@@ -848,8 +921,8 @@ func TestNewS3(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewS3: %v", err)
 		}
-		if store.http == nil || store.http.Timeout != defaultHTTPTimeout {
-			t.Errorf("default HTTP client has no timeout: %+v", store.http)
+		if store.http == nil || store.http.Timeout != 0 {
+			t.Errorf("the default HTTP client cuts every request after a time of its own: %+v", store.http)
 		}
 		if _, ok := store.clock.(clock.System); !ok {
 			t.Errorf("default clock = %T", store.clock)

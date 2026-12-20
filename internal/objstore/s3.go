@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	// defaultHTTPTimeout bounds one whole request, including reading the body
-	// returned by Get.
-	defaultHTTPTimeout = 60 * time.Second
+	// defaultRequestTimeout bounds one whole request, including reading the
+	// body returned by Get, when the caller's context has no deadline.
+	defaultRequestTimeout = 60 * time.Second
 	// maxErrorBodyBytes and maxListBodyBytes bound how much of a response is
 	// read into memory.
 	maxErrorBodyBytes = 64 << 10
@@ -48,8 +48,8 @@ type S3Config struct {
 	// AccessKeyID and SecretAccessKey authenticate every request.
 	AccessKeyID     string
 	SecretAccessKey string
-	// HTTP is the client used for requests. The default has a 60 second
-	// timeout that covers the whole exchange, including the body read by Get.
+	// HTTP is the client used for requests. The default has no timeout of
+	// its own: the context of each call bounds the request (see S3.do).
 	HTTP *http.Client
 	// Clock supplies the signing time. The default is clock.System{}.
 	Clock clock.Clock
@@ -75,6 +75,8 @@ type S3 struct {
 	// listPageSize is sent as max-keys when positive. Tests lower it to
 	// exercise pagination; production uses the server default of 1000.
 	listPageSize int
+	// requestTimeout replaces defaultRequestTimeout when positive.
+	requestTimeout time.Duration
 }
 
 var _ Store = (*S3)(nil)
@@ -107,7 +109,7 @@ func NewS3(cfg S3Config) (*S3, error) {
 		clock: cfg.Clock,
 	}
 	if s.http == nil {
-		s.http = &http.Client{Timeout: defaultHTTPTimeout}
+		s.http = &http.Client{}
 	}
 	if s.clock == nil {
 		s.clock = clock.System{}
@@ -309,7 +311,45 @@ func (s *S3) pathURL(path string) *url.URL {
 
 // do signs and sends one request. On a 2xx status the caller owns the response
 // body; any other status is turned into a *ResponseError.
+//
+// The deadline of ctx bounds the request, from the connection to the end of
+// the response body. How long a request may take depends on what it carries
+// (an archive of logs is hundreds of megabytes, a listing a few kilobytes),
+// which only the caller knows, so a deadline of the client itself would cut
+// the long ones short however long the caller is ready to wait. A context
+// without a deadline gets defaultRequestTimeout, so that no request waits
+// for a silent server without a bound.
 func (s *S3) do(ctx context.Context, method string, u *url.URL, header http.Header, body []byte) (*http.Response, error) {
+	cancel := func() {}
+	if _, bounded := ctx.Deadline(); !bounded {
+		timeout := defaultRequestTimeout
+		if s.requestTimeout > 0 {
+			timeout = s.requestTimeout
+		}
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+	}
+	resp, err := s.send(ctx, method, u, header, body)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose releases the deadline of a request when its body is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnClose) Close() error {
+	err := c.ReadCloser.Close()
+	c.cancel()
+	return err
+}
+
+func (s *S3) send(ctx context.Context, method string, u *url.URL, header http.Header, body []byte) (*http.Response, error) {
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
