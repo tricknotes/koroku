@@ -378,7 +378,7 @@ func (j *pitrJob) oneOffWithTrash(ctx context.Context, trash string, stdin io.Re
 		return errors.New("the files of the running release are gone; deploy the app again")
 	}
 	runArgs := inv.Args(append([]string{"run", "--rm", "--no-deps", "-T", "--user", "root",
-		"--volume", trash + ":" + trashMount, "--entrypoint", "sh", j.app.PITRService, "-c", script, "sh"}, args...)...)
+		"--volume", trash + ":" + trashMount, "--entrypoint", "sh", "--", j.app.PITRService, "-c", script, "sh"}, args...)...)
 	ctx, cancel := context.WithTimeout(ctx, j.e.opts.CopyTimeout)
 	defer cancel()
 	return j.e.opts.Runner.Run(ctx, runner.Cmd{Name: "docker", Args: runArgs, Env: inv.Env(), CleanEnv: true, Dir: dir,
@@ -408,7 +408,7 @@ func (j *pitrJob) exec(ctx context.Context, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	return j.e.opts.Runner.Run(ctx, runner.Cmd{Name: "docker",
-		Args:   append([]string{"compose", "-p", j.app.ProjectName(), "exec", "-T", j.app.PITRService}, args...),
+		Args:   append([]string{"compose", "-p", j.app.ProjectName(), "exec", "-T", "--", j.app.PITRService}, args...),
 		Stdout: io.Discard, Stderr: j.log.Writer()})
 }
 
@@ -420,7 +420,7 @@ func (j *pitrJob) query(ctx context.Context, query string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	out, err := runner.Output(ctx, j.e.opts.Runner, runner.Cmd{Name: "docker",
-		Args: append([]string{"compose", "-p", j.app.ProjectName(), "exec", "-T", j.app.PITRService}, pitr.PsqlCommand(query)...)})
+		Args: append([]string{"compose", "-p", j.app.ProjectName(), "exec", "-T", "--", j.app.PITRService}, pitr.PsqlCommand(query)...)})
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -433,7 +433,7 @@ func (j *pitrJob) recover(ctx context.Context) error {
 		return errors.New("the files of the running release are gone; deploy the app again")
 	}
 	upCtx, cancel := context.WithTimeout(ctx, e.upTimeout())
-	err := e.composeToLog(upCtx, j.log, dir, inv.Args("up", "-d", "--no-deps", app.PITRService)...)
+	err := e.composeToLog(upCtx, j.log, dir, inv.Args("up", "-d", "--no-deps", "--", app.PITRService)...)
 	cancel()
 	if err != nil {
 		return err
@@ -444,10 +444,10 @@ func (j *pitrJob) recover(ctx context.Context) error {
 			return nil
 		}
 		state, _ := runner.Output(ctx, e.opts.Runner, runner.Cmd{Name: "docker",
-			Args: e.projectOnly(app).Args("ps", "--all", "--format", "{{.State}}", app.PITRService)})
+			Args: e.projectOnly(app).Args("ps", "--all", "--format", "{{.State}}", "--", app.PITRService)})
 		if s := strings.TrimSpace(string(state)); s == "exited" || s == "dead" {
 			logs, _ := runner.Output(ctx, e.opts.Runner, runner.Cmd{Name: "docker",
-				Args: e.projectOnly(app).Args("logs", "--no-log-prefix", "--tail", "5", app.PITRService)})
+				Args: e.projectOnly(app).Args("logs", "--no-log-prefix", "--tail", "5", "--", app.PITRService)})
 			return fmt.Errorf("PostgreSQL stopped during the recovery: %s", lastOutputLine(string(logs)))
 		}
 		select {
@@ -464,7 +464,7 @@ func (j *pitrJob) putBack() error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(j.e.baseContext()), j.e.opts.CopyTimeout)
 	defer cancel()
 	stopCtx, cancelStop := context.WithTimeout(ctx, opTimeout)
-	_ = j.e.composeToLog(stopCtx, j.log, "", j.e.projectOnly(j.app).Args("stop", j.app.PITRService)...)
+	_ = j.e.composeToLog(stopCtx, j.log, "", j.e.projectOnly(j.app).Args("stop", "--", j.app.PITRService)...)
 	cancelStop()
 	return j.oneOff(ctx, nil, `set -e; find "$1" -mindepth 1 -delete; cp -a `+trashMount+`/. "$1"/`, j.dataDir)
 }

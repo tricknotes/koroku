@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tricknotes/koroku/internal/compose"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/store"
 )
@@ -185,7 +186,7 @@ func (e *Engine) wakeLocked(ctx context.Context, appID int64, say func(format st
 	// containers, no image or policy check (ARCHITECTURE 8.4).
 	// A blue/green app names its services: `start` would also try the
 	// colour without a container (ARCHITECTURE 7.2).
-	start := append([]string{"start", "--wait", "--wait-timeout", e.waitSeconds()}, e.liveServices(app)...)
+	start := append([]string{"start", "--wait", "--wait-timeout", e.waitSeconds()}, compose.Services(e.liveServices(app)...)...)
 	err = e.runCompose(ctx, e.projectOnly(app), "", start...)
 	if err != nil && ctx.Err() == nil && !e.hasContainers(ctx, app) {
 		// Someone removed the containers: start the release again.
@@ -284,7 +285,7 @@ func (e *Engine) withServicesRunning(ctx context.Context, appID int64, services 
 			say("Stopped %s again.", strings.Join(services, ", "))
 		}
 	}()
-	start := append([]string{"start", "--wait", "--wait-timeout", e.waitSeconds()}, services...)
+	start := append([]string{"start", "--wait", "--wait-timeout", e.waitSeconds()}, compose.Services(services...)...)
 	err = e.runCompose(ctx, e.projectOnly(app), "", start...)
 	if err != nil && ctx.Err() == nil && !e.hasContainers(ctx, app) {
 		// Someone removed the containers: create the services again from

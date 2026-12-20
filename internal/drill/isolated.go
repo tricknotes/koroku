@@ -52,7 +52,7 @@ func (j *job) load(ctx context.Context, p planned, spec compose.DrillSpec, work 
 		}
 	}
 	var ps bytes.Buffer
-	if err := s.docker(ctx, work, &ps, "compose", "-p", project, "-f", file, "ps", "-q", spec.Service); err != nil {
+	if err := s.docker(ctx, work, &ps, "compose", "-p", project, "-f", file, "ps", "-q", "--", spec.Service); err != nil {
 		return 0, fmt.Errorf("find the isolated container: %w", err)
 	}
 	container := strings.TrimSpace(ps.String())

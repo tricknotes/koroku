@@ -167,7 +167,7 @@ func (e *Engine) removeServices(ctx context.Context, app store.App, names []stri
 	if len(remove) == 0 {
 		return nil
 	}
-	return run(ctx, e.projectOnly(app), "", append([]string{"rm", "--stop", "--force"}, remove...)...)
+	return run(ctx, e.projectOnly(app), "", append([]string{"rm", "--stop", "--force"}, compose.Services(remove...)...)...)
 }
 
 // staleColors are the containers that do not receive requests: the
@@ -207,7 +207,7 @@ func (e *Engine) upRelease(ctx context.Context, app store.App, id int64, dockerC
 	inv := e.invocation(app, id, meta.ComposeFile, true)
 	inv.DockerConfig = dockerConfig
 	args := []string{"up", "-d", "--pull", "missing", "--remove-orphans", "--wait", "--wait-timeout", e.waitSeconds()}
-	args = append(args, e.releaseServices(app, id, color)...)
+	args = append(args, compose.Services(e.releaseServices(app, id, color)...)...)
 	if err := run(ctx, inv, e.ReleaseDir(app.Slug, id), args...); err != nil {
 		return err
 	}
@@ -330,7 +330,7 @@ func (e *Engine) deployBlueGreen(ctx context.Context, d store.Deployment, app st
 		}
 		return true, &blueGreenFailure{err: cause}
 	}
-	upArgs := append([]string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", e.waitSeconds()}, startNames...)
+	upArgs := append([]string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", e.waitSeconds()}, compose.Services(startNames...)...)
 	if err := run(ctx, inv, dir, upArgs...); err != nil {
 		line := e.logContainerOutput(ctx, app, log, startNames...)
 		return undoStart(withOutput(fmt.Errorf("start %s: %w", newService, err), line))
@@ -356,7 +356,7 @@ func (e *Engine) deployBlueGreen(ctx context.Context, d store.Deployment, app st
 		log.Printf("No other service.")
 	} else {
 		e.noteEnvChange(app, rel.env, otherNames, rel.releaseEnvServices, log)
-		args := append([]string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", e.waitSeconds()}, otherNames...)
+		args := append([]string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", e.waitSeconds()}, compose.Services(otherNames...)...)
 		if err := run(ctx, inv, dir, args...); err != nil {
 			line := e.logContainerOutput(ctx, app, log, otherNames...)
 			err = withOutput(fmt.Errorf("recreate the other services: %w", err), line)
@@ -537,7 +537,7 @@ func (e *Engine) restoreOldRelease(app store.App, id int64, oldColor, newService
 		}
 		inv := e.invocation(app, prev, meta.ComposeFile, true)
 		inv.DockerConfig = dockerConfig
-		args := append([]string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", e.waitSeconds()}, names...)
+		args := append([]string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", e.waitSeconds()}, compose.Services(names...)...)
 		if err := e.deployRun(log)(ctx, inv, e.ReleaseDir(app.Slug, prev), args...); err != nil {
 			log.Printf("Restoring the other services failed: %v", err)
 			return false
@@ -577,17 +577,17 @@ func (e *Engine) drain(ctx context.Context, app store.App, oldService, newServic
 	defer cancel()
 	run := e.deployRun(log)
 	project := e.projectOnly(app)
-	if err := run(ctx, project, "", "stop", oldService); err != nil {
+	if err := run(ctx, project, "", "stop", "--", oldService); err != nil {
 		log.Printf("Stopping %s failed (it no longer receives requests): %v", oldService, err)
 		return
 	}
-	if err := run(ctx, project, "", "rm", "--force", oldService); err != nil {
+	if err := run(ctx, project, "", "rm", "--force", "--", oldService); err != nil {
 		log.Printf("Removing %s failed (it no longer receives requests): %v", oldService, err)
 		return
 	}
 	// The equivalent of --remove-orphans: the containers of services the
 	// Compose file no longer has. The new colour is unchanged and stays.
-	args := []string{"up", "-d", "--pull", "missing", "--no-deps", "--remove-orphans", "--wait", "--wait-timeout", e.waitSeconds(), newService}
+	args := []string{"up", "-d", "--pull", "missing", "--no-deps", "--remove-orphans", "--wait", "--wait-timeout", e.waitSeconds(), "--", newService}
 	if err := run(ctx, inv, dir, args...); err != nil {
 		log.Printf("Removing the containers of removed services failed: %v", err)
 	}

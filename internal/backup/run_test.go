@@ -80,7 +80,7 @@ func TestRunAllBacksUpSystemVolumesAndDump(t *testing.T) {
 		"docker volume ls --filter label=com.docker.compose.project=koroku-blog --format {{.Name}}",
 		"docker volume inspect -- koroku-blog_pgdata koroku-blog_uploads",
 		"restic backup --json --quiet --host koroku --tag app:blog --tag kind:volume --tag target:uploads --retry-lock 1m0s .",
-		"docker compose -p koroku-blog exec -T db sh -c pg_dump -U postgres app",
+		"docker compose -p koroku-blog exec -T -- db sh -c pg_dump -U postgres app",
 		"restic backup --json --quiet --host koroku --tag app:blog --tag kind:dump --tag target:db --retry-lock 1m0s --stdin --stdin-filename blog-db.dump",
 		"docker volume ls --filter label=com.docker.compose.project=koroku-shop --format {{.Name}}",
 	})
@@ -88,7 +88,7 @@ func TestRunAllBacksUpSystemVolumesAndDump(t *testing.T) {
 
 	// The hook's command line is a single argument of `sh -c`.
 	for _, c := range e.host.run.Calls() {
-		if commandKey(c) == "docker compose" && !slices.Equal(c.Args, []string{"compose", "-p", "koroku-blog", "exec", "-T", "db", "sh", "-c", "pg_dump -U postgres app"}) {
+		if commandKey(c) == "docker compose" && !slices.Equal(c.Args, []string{"compose", "-p", "koroku-blog", "exec", "-T", "--", "db", "sh", "-c", "pg_dump -U postgres app"}) {
 			t.Errorf("dump hook argv = %q", c.Args)
 		}
 	}

@@ -440,6 +440,19 @@ func (i Invocation) Env() []string {
 	return []string{"DOCKER_CONFIG=" + i.DockerConfig}
 }
 
+// Services returns names as the operands of a Compose command: behind "--",
+// which ends the options of the command. A repository picks the names of
+// its services and Compose accepts one that starts with "-" (any of
+// [a-zA-Z0-9._-]+): without the separator such a name is read as an option
+// of the command koroku runs. The words that follow the name of a service
+// (the command of exec and run) are appended by the caller.
+func Services(names ...string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	return append([]string{"--"}, names...)
+}
+
 // Args returns the full argument list for `docker`, ending with sub.
 func (i Invocation) Args(sub ...string) []string {
 	args := []string{"compose", "-p", i.ProjectName}

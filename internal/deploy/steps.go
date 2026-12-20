@@ -282,7 +282,7 @@ func (e *Engine) execute(ctx context.Context, d store.Deployment, app store.App,
 		if d.PromotedFromID != nil {
 			// A promotion tags the promoted release's images where that is
 			// safe and builds only the rest (ARCHITECTURE 9.7).
-			build = append(build, e.reuseImages(ctx, d, app, repoProject, releaseDir, log)...)
+			build = append(build, compose.Services(e.reuseImages(ctx, d, app, repoProject, releaseDir, log)...)...)
 		}
 		if d.PromotedFromID == nil || len(build) > 1 {
 			log.Step(StepBuild, "Building images")
@@ -621,7 +621,7 @@ func (e *Engine) upArgs(services ...string) []string {
 		args = append(args, "--remove-orphans")
 	}
 	args = append(args, "--wait", "--wait-timeout", e.waitSeconds())
-	return append(args, services...)
+	return append(args, compose.Services(services...)...)
 }
 
 // containerOutputLines is how many lines of each container are copied into
@@ -648,7 +648,7 @@ func (e *Engine) logContainerOutput(ctx context.Context, app store.App, log *dep
 	inv := compose.Invocation{ProjectName: app.ProjectName()}
 	tail := strconv.Itoa(containerOutputLines)
 	var output bytes.Buffer
-	args := append([]string{"logs", "--no-color", "--tail", tail}, services...)
+	args := append([]string{"logs", "--no-color", "--tail", tail}, compose.Services(services...)...)
 	if err := e.composeTo(ctx, inv, "", io.MultiWriter(log.Writer(), &output), args...); err != nil {
 		log.Printf("Reading the container output failed: %v", err)
 		return ""

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tricknotes/koroku/internal/compose"
 	"github.com/tricknotes/koroku/internal/secrets"
 	"github.com/tricknotes/koroku/internal/store"
 )
@@ -190,7 +191,7 @@ func (j *copyJob) stopOthers(ctx context.Context, running []string) error {
 		return nil
 	}
 	stopCtx, cancel := context.WithTimeout(ctx, opTimeout)
-	err := j.e.composeToLog(stopCtx, j.log, "", append([]string{"compose", "-p", dst.ProjectName(), "stop"}, others...)...)
+	err := j.e.composeToLog(stopCtx, j.log, "", append([]string{"compose", "-p", dst.ProjectName(), "stop"}, compose.Services(others...)...)...)
 	cancel()
 	// Some may have stopped before the command failed: start all of them
 	// again in any case.

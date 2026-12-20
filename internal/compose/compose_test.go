@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -551,6 +552,17 @@ func TestDetectFile(t *testing.T) {
 	}
 	if _, err := DetectFile(dir, "link.yaml"); err == nil {
 		t.Error("a symlinked Compose file must be rejected")
+	}
+}
+
+func TestServicesEndTheOptions(t *testing.T) {
+	got := Invocation{ProjectName: "koroku-blog"}.Args(append([]string{"restart"}, Services("-x", "web")...)...)
+	if want := []string{"compose", "-p", "koroku-blog", "restart", "--", "-x", "web"}; !slices.Equal(got, want) {
+		t.Errorf("args = %v, want %v", got, want)
+	}
+	// No name: the command is about every service.
+	if got := Services(); got != nil {
+		t.Errorf("Services() = %v, want none", got)
 	}
 }
 
