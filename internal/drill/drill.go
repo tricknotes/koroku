@@ -208,7 +208,7 @@ func (s *Service) LogPath(slug string, id int64) string {
 
 // projectPrefix starts the name of every drill project. It is not
 // "koroku-", the prefix of every app's project.
-const projectPrefix = "korokudrill-"
+const projectPrefix = compose.DrillProjectPrefix
 
 // Name names drill id of the app slug: it is the value of the drill label
 // on the drill project's containers and volumes.

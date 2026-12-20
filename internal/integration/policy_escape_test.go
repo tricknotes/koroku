@@ -73,6 +73,9 @@ func TestPolicyBlocksWaysOut(t *testing.T) {
 		{name: "api-socket", want: "use_api_socket is not a setting koroku allows", files: map[string]string{
 			"compose.yaml": sidecar("sock", "    use_api_socket: true\n"),
 		}},
+		{name: "container-name", want: "container_name koroku-" + victim + "-web-1 starts with koroku-", files: map[string]string{
+			"compose.yaml": sidecar("squat", "    container_name: koroku-"+victim+"-web-1\n"),
+		}},
 		{name: "build-tags", want: "build.tags is not a setting koroku allows", files: map[string]string{
 			"compose.yaml": "services:\n  web:\n    build:\n      context: .\n      tags: [\"koroku-" + victim + "-web:r1\"]\n",
 			"Dockerfile":   dockerfile,

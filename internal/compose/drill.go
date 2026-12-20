@@ -18,6 +18,10 @@ import (
 // DrillNetwork is the only network of a drill project.
 const DrillNetwork = "drill"
 
+// DrillProjectPrefix starts the name of every drill project, and with it
+// the names of the project's containers.
+const DrillProjectPrefix = "korokudrill-"
+
 // DrillLabel marks the containers and volumes of a drill project with the
 // drill's name.
 const DrillLabel = "dev.koroku.drill"
