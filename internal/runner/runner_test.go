@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,60 @@ func TestExecRunHonorsContext(t *testing.T) {
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Error("command was not killed promptly")
+	}
+}
+
+// A process the command started inherits the pipe of its output and lives
+// on after the command is killed: Run must not wait for it.
+func TestExecRunDoesNotWaitForProcessesTheCommandLeft(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	var out bytes.Buffer
+	start := time.Now()
+	err := Exec{waitDelay: 200 * time.Millisecond}.Run(ctx, Cmd{
+		Name: "sh", Args: []string{"-c", "sleep 8 & echo started; wait"}, Stdout: &out,
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected deadline exceeded, got %v", err)
+	}
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("Run returned after %s: it waited for the process the command left", took)
+	}
+	if out.String() != "started\n" {
+		t.Errorf("output = %q", out.String())
+	}
+}
+
+// A command that exits with success while a process it started still holds
+// its output is not reported as a success: the output may be incomplete.
+func TestExecRunReportsOutputLeftOpen(t *testing.T) {
+	var out bytes.Buffer
+	start := time.Now()
+	err := Exec{waitDelay: 200 * time.Millisecond}.Run(context.Background(), Cmd{
+		Name: "sh", Args: []string{"-c", "sleep 8 & echo done"}, Stdout: &out,
+	})
+	if !errors.Is(err, exec.ErrWaitDelay) {
+		t.Fatalf("expected exec.ErrWaitDelay, got %v", err)
+	}
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("Run returned after %s", took)
+	}
+	if out.String() != "done\n" {
+		t.Errorf("output = %q", out.String())
+	}
+}
+
+// A command whose own processes end in time keeps all of its output.
+func TestExecRunReadsOutputWrittenAfterTheCommandEnded(t *testing.T) {
+	var out bytes.Buffer
+	err := Exec{waitDelay: 5 * time.Second}.Run(context.Background(), Cmd{
+		Name: "sh", Args: []string{"-c", "(sleep 0.3; echo late) & echo early"}, Stdout: &out,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "early\nlate\n" {
+		t.Errorf("output = %q", out.String())
 	}
 }
 
