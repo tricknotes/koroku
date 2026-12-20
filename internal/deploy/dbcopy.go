@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tricknotes/koroku/internal/compose"
 	"github.com/tricknotes/koroku/internal/runner"
 	"github.com/tricknotes/koroku/internal/secrets"
 	"github.com/tricknotes/koroku/internal/store"
@@ -392,7 +393,7 @@ func (j *copyJob) startStopped(ctx context.Context) error {
 	j.stopped = nil
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opTimeout)
 	defer cancel()
-	err := j.e.composeToLog(ctx, j.log, "", append([]string{"compose", "-p", j.req.Target.ProjectName(), "start"}, services...)...)
+	err := j.e.composeToLog(ctx, j.log, "", append([]string{"compose", "-p", j.req.Target.ProjectName(), "start"}, compose.Services(services...)...)...)
 	if err != nil {
 		j.log.Printf("Starting %s failed; start the app from the console.", strings.Join(services, ", "))
 		return fmt.Errorf("start the stopped services: %w", err)
@@ -529,7 +530,7 @@ func (j *copyJob) afterLoad(ctx context.Context) error {
 			return errors.New("the files of the running release are gone; deploy the app again")
 		}
 		dir = releaseDir
-		args = inv.Args("run", "--rm", "--no-deps", "-T", dst.PostLoadService, "sh", "-c", dst.PostLoadCommand)
+		args = inv.Args("run", "--rm", "--no-deps", "-T", "--", dst.PostLoadService, "sh", "-c", dst.PostLoadCommand)
 	}
 	err := e.opts.Runner.Run(ctx, runner.Cmd{Name: "docker", Args: args, CleanEnv: true, Dir: dir, Stdout: out, Stderr: out})
 	if err != nil {
@@ -592,7 +593,7 @@ func (w *limitWriter) Write(p []byte) (int, error) {
 // container; no shell runs on the host. The public service of a blue/green
 // app runs in its colour (ARCHITECTURE 7.2).
 func hookArgs(app store.App, service, command string) []string {
-	return []string{"compose", "-p", app.ProjectName(), "exec", "-T", app.LiveService(service), "sh", "-c", command}
+	return []string{"compose", "-p", app.ProjectName(), "exec", "-T", "--", app.LiveService(service), "sh", "-c", command}
 }
 
 // runningServices lists the services of the app that have a running

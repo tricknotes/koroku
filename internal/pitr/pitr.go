@@ -153,7 +153,7 @@ func (s *Service) Available() bool { return s.opts.Repo != nil }
 // --- docker -------------------------------------------------------------
 
 func execArgs(app store.App, service string, args ...string) []string {
-	return append([]string{"compose", "-p", app.ProjectName(), "exec", "-T", service}, args...)
+	return append([]string{"compose", "-p", app.ProjectName(), "exec", "-T", "--", service}, args...)
 }
 
 // run runs a docker command and returns its standard output. The error
@@ -346,7 +346,7 @@ func (s *Service) setUp(ctx context.Context, app store.App, st *store.PITRState,
 	} else if !mounted {
 		return false, ErrNotMounted
 	}
-	if _, err := s.run(ctx, append([]string{"compose", "-p", app.ProjectName(), "exec", "-T", "-u", "root", service},
+	if _, err := s.run(ctx, append([]string{"compose", "-p", app.ProjectName(), "exec", "-T", "-u", "root", "--", service},
 		"sh", "-c", `chown postgres:postgres "$1" && chmod 700 "$1"`, "sh", compose.WALMountTarget)); err != nil {
 		return false, fmt.Errorf("give the archive directory to the postgres user: %w", err)
 	}
@@ -432,7 +432,7 @@ func (s *Service) versionChanged(ctx context.Context, app store.App, from, to in
 // checkVolume makes sure the data directory lies in a named volume of the
 // container, which is what a recovery replaces.
 func (s *Service) checkVolume(ctx context.Context, app store.App, service, dataDir string) error {
-	id, err := s.run(ctx, []string{"compose", "-p", app.ProjectName(), "ps", "-q", service})
+	id, err := s.run(ctx, []string{"compose", "-p", app.ProjectName(), "ps", "-q", "--", service})
 	if err != nil || id == "" {
 		return fmt.Errorf("find the container of %s: %w", service, err)
 	}
@@ -460,7 +460,7 @@ func (s *Service) checkVolume(ctx context.Context, app store.App, service, dataD
 func (s *Service) restart(ctx context.Context, app store.App, service string) error {
 	ctx, cancel := context.WithTimeout(ctx, s.opts.RestartTimeout)
 	defer cancel()
-	if _, err := s.run(ctx, []string{"compose", "-p", app.ProjectName(), "restart", service}); err != nil {
+	if _, err := s.run(ctx, []string{"compose", "-p", app.ProjectName(), "restart", "--", service}); err != nil {
 		return fmt.Errorf("restart %s: %w", service, err)
 	}
 	for {
@@ -496,7 +496,7 @@ func (s *Service) Disable(ctx context.Context, app store.App, service string) er
 		if err := s.restart(ctx, app, service); err != nil {
 			return err
 		}
-		_, _ = s.run(ctx, append([]string{"compose", "-p", app.ProjectName(), "exec", "-T", "-u", "root", service},
+		_, _ = s.run(ctx, append([]string{"compose", "-p", app.ProjectName(), "exec", "-T", "-u", "root", "--", service},
 			"sh", "-c", `rm -rf "$1"/* "$1"/.[!.]* 2>/dev/null; true`, "sh", compose.WALMountTarget))
 		return nil
 	})

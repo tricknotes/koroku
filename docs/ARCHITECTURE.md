@@ -365,6 +365,7 @@ services:
 - メモリ上限は RAM の量を抑えるもので、swap は含まない。override は `memswap_limit` を付けないので、swap のあるホスト（10 章）では、コンテナは上限と同じ量までの swap をさらに使える（[Docker: `--memory-swap` details](https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details)。上限 300m のコンテナが 400 MB を確保できることを手元で確かめた）。上限を超えた分はすぐ OOM にならず、swap に出て遅くなる。アクセスの少ないアプリのページを zswap と swap に出して RAM を空ける（10 章）ために、koroku からは swap を禁じない。上限ちょうどで止めたいサービスは、リポジトリの Compose に `memswap_limit` を上限と同じ値で書く（上の扱いで、アプリ設定の上限に追従する）。
 - `oom_score_adj` と、メモリの予約（`mem_reservation`、または `deploy.resources.reservations.memory`）は koroku が決めて全サービスに書く。アプリの `environment` で値が変わる（6.2）。
 - override に書くサービスは、リポジトリの Compose を正規化した結果（`config --format json`）に存在するものだけにする。存在しないサービス名を書くと Compose がエラーにするため、正規化 → override 生成 → もう一度正規化してポリシー検査、の 2 回 `config` を実行する。
+- サービス名を Compose のコマンドに渡すときは、`--` の後ろに置く（`up -d --no-deps -- web worker`、`exec -T -- db sh -c ...`）。サービス名はリポジトリが決め、Compose は `-` で始まる名前も受け付ける（`-x` や `--privileged` という名前のサービスが `config` を通ることを確かめた）。`--` がないと、その名前は koroku が実行するコマンドのオプションとして読まれる。設定で選ぶサービス（公開サービス、フックやタスクのサービス）は英数字で始まる名前だけを受け付けるが、リポジトリの Compose にあるほかのサービスの名前は、起動・再起動・blue/green の手順にそのまま渡る。
 - 正規化した JSON には `env_file` の中身が展開されて入るので、ログには出さない。
 - env ファイルの値は Compose に補間されない形で書く。英数字と一部の記号だけの値はそのまま、それ以外はシングルクォート、シングルクォートか改行を含む値はダブルクォートで `\ \" \$ \n` をエスケープする。`$`・空白・`#`・引用符を含む値がコンテナにそのまま届くことを結合テストで確認している。
 

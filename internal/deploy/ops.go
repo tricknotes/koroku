@@ -286,7 +286,7 @@ func (e *Engine) Restart(ctx context.Context, app store.App) error {
 	ctx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
 	// Named, so that only the colour that serves restarts.
-	return e.runCompose(ctx, e.projectOnly(app), "", append([]string{"restart"}, e.liveServices(current)...)...)
+	return e.runCompose(ctx, e.projectOnly(app), "", append([]string{"restart"}, compose.Services(e.liveServices(current)...)...)...)
 }
 
 // Delete removes the app: containers, networks, optionally named volumes,

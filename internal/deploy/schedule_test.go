@@ -148,7 +148,7 @@ func TestScheduledRunOfASleepingAppStartsOnlyTheDependencies(t *testing.T) {
 		t.Errorf("calls before the command = %v", during)
 	}
 	start := h.lastCall("start")
-	if !slices.Equal(start.Args, []string{"compose", "-p", "koroku-blog", "start", "--wait", "--wait-timeout", "300", "db"}) {
+	if !slices.Equal(start.Args, []string{"compose", "-p", "koroku-blog", "start", "--wait", "--wait-timeout", "300", "--", "db"}) {
 		t.Errorf("start args = %v", start.Args)
 	}
 	if calls := h.dockerCalls(); !slices.Equal(calls, []string{"config", "start", "run", "stop"}) {

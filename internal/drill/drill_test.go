@@ -188,7 +188,7 @@ func (e *env) handle(ctx context.Context, cmd runner.Cmd) (string, error) {
 	switch {
 	case strings.Contains(args, " up -d --wait"):
 		return "", nil
-	case strings.Contains(args, " ps -q db"):
+	case strings.Contains(args, " ps -q -- db"):
 		return "c0ffee\n", nil
 	case strings.HasPrefix(args, "exec -i c0ffee sh -c"):
 		data, err := readStdin(ctx, cmd.Stdin)

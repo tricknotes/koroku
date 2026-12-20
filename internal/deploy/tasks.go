@@ -229,7 +229,7 @@ func (e *Engine) startTask(ctx context.Context, app store.App, spec TaskSpec, re
 		defer log.Close()
 		record = e.executeTask(lifetime, jobCtx, app, run, spec, deps, inv.Args(
 			"run", "--rm", "--no-deps", "-T", "--name", taskContainerName(app, run.ID),
-			spec.Service, "sh", "-c", spec.Command,
+			"--", spec.Service, "sh", "-c", spec.Command,
 		), dir, log, masker)
 	}()
 	return run, nil
@@ -462,7 +462,7 @@ func (e *Engine) ConsoleCmd(ctx context.Context, app store.App, service string, 
 	if !tty {
 		sub = append(sub, "-T")
 	}
-	sub = append(sub, service)
+	sub = append(sub, compose.Services(service)...)
 	sub = append(sub, command...)
 	return runner.Cmd{Name: "docker", Args: inv.Args(sub...), Env: inv.Env(), CleanEnv: true, Dir: dir}, nil
 }

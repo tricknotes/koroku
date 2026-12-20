@@ -145,5 +145,5 @@ func dumpArgs(app App) []string {
 	if app.DumpExecService != "" {
 		service = app.DumpExecService
 	}
-	return []string{"compose", "-p", app.Project, "exec", "-T", service, "sh", "-c", app.DumpCommand}
+	return []string{"compose", "-p", app.Project, "exec", "-T", "--", service, "sh", "-c", app.DumpCommand}
 }

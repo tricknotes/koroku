@@ -72,7 +72,7 @@ func TestRestoreLoadsTheChosenDump(t *testing.T) {
 		t.Errorf("backed up %v", c.backups.backedUp)
 	}
 	calls := c.composeCalls()
-	wantStop, wantStart := "koroku-blog-staging stop web worker", "koroku-blog-staging start web worker"
+	wantStop, wantStart := "koroku-blog-staging stop -- web worker", "koroku-blog-staging start -- web worker"
 	if i, j := slices.Index(calls, wantStop), slices.Index(calls, wantStart); i < 0 || j < i {
 		t.Errorf("calls = %v", calls)
 	}
@@ -122,7 +122,7 @@ func TestRestoreLoadsTheDataBackWhenTheLoadFails(t *testing.T) {
 	if want := []string{"the dump of 09:00\n", "the data before the restore\n"}; !slices.Equal(c.loads, want) {
 		t.Errorf("loads = %q, want %q", c.loads, want)
 	}
-	if !slices.Contains(c.composeCalls(), "koroku-blog-staging start web worker") {
+	if !slices.Contains(c.composeCalls(), "koroku-blog-staging start -- web worker") {
 		t.Errorf("the services were not started again: %v", c.composeCalls())
 	}
 	log := c.copyLog(started.ID)

@@ -94,7 +94,7 @@ func TestRunTaskUsesTheCurrentRelease(t *testing.T) {
 		"-f", filepath.Join(release, "compose.yaml"), "-f", filepath.Join(release, compose.OverrideFileName),
 		"--env-file", h.engine.EnvFile("blog"), "--env-file", h.engine.ReleaseEnvFile("blog"),
 		"run", "--rm", "--no-deps", "-T", "--name", "koroku-blog-task-" + itoa(run.ID),
-		"web", "sh", "-c", "bin/rails db:migrate"}
+		"--", "web", "sh", "-c", "bin/rails db:migrate"}
 	if !slices.Equal(call.Args, want) {
 		t.Errorf("run args =\n%v\nwant\n%v", call.Args, want)
 	}
@@ -392,7 +392,7 @@ func TestConsoleCmd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConsoleCmd: %v", err)
 	}
-	want := append(slices.Clone(base), "run", "--rm", "--no-deps", "web", "bin/rails", "console")
+	want := append(slices.Clone(base), "run", "--rm", "--no-deps", "--", "web", "bin/rails", "console")
 	if cmd.Name != "docker" || !slices.Equal(cmd.Args, want) || cmd.Dir != release {
 		t.Errorf("cmd = %+v\nwant args %v", cmd, want)
 	}
@@ -406,7 +406,7 @@ func TestConsoleCmd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConsoleCmd: %v", err)
 	}
-	want = append(slices.Clone(base), "run", "--rm", "--no-deps", "-T", "web", "sh")
+	want = append(slices.Clone(base), "run", "--rm", "--no-deps", "-T", "--", "web", "sh")
 	if !slices.Equal(cmd.Args, want) {
 		t.Errorf("args = %v\nwant %v", cmd.Args, want)
 	}

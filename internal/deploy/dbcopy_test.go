@@ -261,7 +261,7 @@ func (c *copyHarness) copyLog(id int64) string {
 }
 
 // composeCalls renders the docker calls after the setup, without the
-// project's files: "koroku-blog-staging stop web worker".
+// project's files: "koroku-blog-staging stop -- web worker".
 func (c *copyHarness) composeCalls() []string {
 	var out []string
 	for _, call := range c.runner.Calls() {
@@ -297,10 +297,10 @@ func TestCopyStreamsTheDumpIntoTheLoadHook(t *testing.T) {
 	}
 	want := []string{
 		"koroku-blog-staging ps --format json",
-		"koroku-blog-staging stop web worker",
-		"koroku-blog exec -T db sh -c " + c.source.DumpHookCommand,
-		"koroku-blog-staging exec -T db sh -c " + c.target.LoadHookCommand,
-		"koroku-blog-staging start web worker",
+		"koroku-blog-staging stop -- web worker",
+		"koroku-blog exec -T -- db sh -c " + c.source.DumpHookCommand,
+		"koroku-blog-staging exec -T -- db sh -c " + c.target.LoadHookCommand,
+		"koroku-blog-staging start -- web worker",
 	}
 	calls := c.composeCalls()
 	// The two hooks run at the same time; compare them as a set.
@@ -389,7 +389,7 @@ func TestFailedDumpNeverReachesTheEndOfTheLoadInput(t *testing.T) {
 		t.Error("the load hook saw the end of a failed dump")
 	}
 	// The stopped services come back.
-	if calls := c.composeCalls(); calls[len(calls)-1] != "koroku-blog-staging start web worker" {
+	if calls := c.composeCalls(); calls[len(calls)-1] != "koroku-blog-staging start -- web worker" {
 		t.Errorf("last call = %q", calls[len(calls)-1])
 	}
 	if log := c.copyLog(got.ID); !strings.Contains(log, " failed Copy failed: the dump command failed") {
@@ -432,7 +432,7 @@ func TestLoadHookMayLeaveBeforeTheDumpCommandReturns(t *testing.T) {
 	if c.loaded != c.dump || c.loadSawEOF {
 		t.Errorf("load read %q (eof %v), the dump printed %q", c.loaded, c.loadSawEOF, c.dump)
 	}
-	if calls := c.composeCalls(); calls[len(calls)-1] != "koroku-blog-staging start web worker" {
+	if calls := c.composeCalls(); calls[len(calls)-1] != "koroku-blog-staging start -- web worker" {
 		t.Errorf("last call = %q", calls[len(calls)-1])
 	}
 }
@@ -485,13 +485,13 @@ func TestPostLoadCommandRunsBeforeTheAppIsServed(t *testing.T) {
 	}
 	run := c.lastCall("run")
 	release := c.engine.ReleaseDir("blog-staging", *target.CurrentDeploymentID)
-	if run.Dir != release || !slices.Equal(run.Args[len(run.Args)-8:],
-		[]string{"run", "--rm", "--no-deps", "-T", "web", "sh", "-c", "bin/rails db:anonymize"}) ||
+	if run.Dir != release || !slices.Equal(run.Args[len(run.Args)-9:],
+		[]string{"run", "--rm", "--no-deps", "-T", "--", "web", "sh", "-c", "bin/rails db:anonymize"}) ||
 		!slices.Contains(run.Args, filepath.Join(release, "compose.yaml")) {
 		t.Errorf("run = %+v", run)
 	}
 	calls := c.composeCalls()
-	if !strings.HasPrefix(calls[len(calls)-2], "koroku-blog-staging run") || calls[len(calls)-1] != "koroku-blog-staging start web worker" {
+	if !strings.HasPrefix(calls[len(calls)-2], "koroku-blog-staging run") || calls[len(calls)-1] != "koroku-blog-staging start -- web worker" {
 		t.Errorf("the command must run before the services start: %v", calls)
 	}
 
@@ -524,7 +524,7 @@ func TestPostLoadCommandInTheLoadServiceUsesExec(t *testing.T) {
 	if got := c.waitCopy(started.ID); got.Status != store.CopySucceeded {
 		t.Fatalf("copy = %+v", got)
 	}
-	want := "koroku-blog-staging exec -T db sh -c psql -c 'UPDATE users SET email = id'"
+	want := "koroku-blog-staging exec -T -- db sh -c psql -c 'UPDATE users SET email = id'"
 	if !slices.Contains(c.composeCalls(), want) {
 		t.Errorf("calls = %v", c.composeCalls())
 	}

@@ -240,6 +240,10 @@ func (h *harness) handle(ctx context.Context, cmd runner.Cmd) (string, error) {
 		}
 		return "", nil
 	case "docker":
+		if word := unguardedOperand(cmd.Args); word != "" {
+			h.t.Errorf("docker %s: %q is not behind \"--\"; a service name in its place that starts with \"-\" would be read as an option",
+				strings.Join(cmd.Args, " "), word)
+		}
 		sub, merged := composeSubcommand(cmd.Args)
 		h.mu.Lock()
 		hook, services, buildOutput, servicesFor, psOutput := h.onCompose, h.repoServices, h.buildOutput, h.servicesFor, h.psOutput
@@ -318,6 +322,59 @@ func composeSubcommand(args []string) (sub string, merged bool) {
 		}
 	}
 	return "", merged
+}
+
+// composeValueOptions are the options that take a value, of the Compose
+// commands koroku runs.
+var composeValueOptions = []string{
+	"--pull", "--wait-timeout", "--tail", "--name", "--user", "-u", "--volume", "--entrypoint",
+	"--format", "--timeout", "--since", "--filter", "--until", "--index",
+}
+
+// unguardedOperand returns the first operand of a Compose command that is
+// not behind "--", or "" when there is none. Operands are where the names of
+// services go, and Compose reads one that starts with "-" as an option
+// unless "--" comes first.
+func unguardedOperand(args []string) string {
+	if len(args) == 0 || args[0] != "compose" {
+		return ""
+	}
+	i := 1
+	for ; i < len(args); i++ {
+		if !slices.Contains([]string{"-p", "-f", "--env-file", "--profile", "--project-directory"}, args[i]) {
+			break
+		}
+		i++
+	}
+	// args[i] is the subcommand.
+	for i++; i < len(args); i++ {
+		switch {
+		case args[i] == "--":
+			return ""
+		case slices.Contains(composeValueOptions, args[i]):
+			i++
+		case !strings.HasPrefix(args[i], "-"):
+			return args[i]
+		}
+	}
+	return ""
+}
+
+func TestUnguardedOperand(t *testing.T) {
+	for _, tc := range []struct{ args, want string }{
+		{"compose -p koroku-blog -f compose.yaml up -d --pull missing --wait --wait-timeout 300", ""},
+		{"compose -p koroku-blog up -d --no-deps --wait --wait-timeout 300 -- web -x", ""},
+		{"compose -p koroku-blog up -d --no-deps --wait --wait-timeout 300 web", "web"},
+		{"compose -p koroku-blog exec -T -u root db sh -c true", "db"},
+		{"compose -p koroku-blog exec -T -u root -- db sh -c true", ""},
+		{"compose -p koroku-blog run --rm --name task --entrypoint sh web -c true", "web"},
+		{"compose -p koroku-blog ps --all --format json", ""},
+		{"ps --all --quiet", ""},
+	} {
+		if got := unguardedOperand(strings.Fields(tc.args)); got != tc.want {
+			t.Errorf("unguardedOperand(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
 }
 
 func (h *harness) createApp(slug string) store.App {

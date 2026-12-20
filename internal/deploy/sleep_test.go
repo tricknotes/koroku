@@ -332,7 +332,7 @@ func TestWithServiceRunningStartsOnlyTheServiceOfASleepingApp(t *testing.T) {
 		t.Fatalf("WithServiceRunning = %v, ran %v", err, ran)
 	}
 	start := h.lastCall("start")
-	if !slices.Equal(start.Args, []string{"compose", "-p", "koroku-blog", "start", "--wait", "--wait-timeout", "300", "db"}) {
+	if !slices.Equal(start.Args, []string{"compose", "-p", "koroku-blog", "start", "--wait", "--wait-timeout", "300", "--", "db"}) {
 		t.Errorf("start args = %v", start.Args)
 	}
 	if calls := h.dockerCalls(); !slices.Equal(calls, []string{"start", "stop"}) {

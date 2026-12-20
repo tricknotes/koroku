@@ -13,7 +13,7 @@ func TestUpArgs(t *testing.T) {
 		want     []string
 	}{
 		{nil, []string{"up", "-d", "--pull", "missing", "--remove-orphans", "--wait", "--wait-timeout", "300"}},
-		{[]string{"web", "worker"}, []string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", "300", "web", "worker"}},
+		{[]string{"web", "worker"}, []string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", "300", "--", "web", "worker"}},
 	}
 	for _, tt := range tests {
 		if got := e.upArgs(tt.services...); !slices.Equal(got, tt.want) {
