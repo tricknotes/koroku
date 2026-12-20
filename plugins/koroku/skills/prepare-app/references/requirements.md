@@ -72,7 +72,7 @@ services:
 ## 環境変数
 
 - 値は koroku の画面で設定する。全サービスに `env_file` で入り、`${VAR}` の補間にも使われる。koroku が足す変数のうちコミットの 2 つだけは、一部のサービスにしか入らない（下の「コミットの変数を受け取るサービス」）。
-- リポジトリの `.env` は補間に使われない。`${VAR:-既定値}` は koroku に `VAR` がなければ既定値になる。必須の変数は `${VAR:?VAR is required}` にすると、未設定のときに `config` の段階で分かりやすく失敗する。
+- リポジトリ直下の `.env` は、koroku に設定した Compose ファイルの補間に使われない。`${VAR:-既定値}` は koroku に `VAR` がなければ既定値になる。`include` したファイルだけは、その隣の `.env` でも補間される（下の「`include` と `extends.file`」）。必須の変数は `${VAR:?VAR is required}` にすると、未設定のときに `config` の段階で分かりやすく失敗する。
 - サービスが自分で `env_file: .env` と書いていれば、その中身はコンテナに入る（koroku の値が後ろに付くので、同じ名前なら koroku が勝つ）。ただしコミット済みの `.env` に秘密を書いてはいけない。
 - Compose の `environment:` に直書きした値は `env_file` より強い。`RAILS_ENV: development` のように書いてあると koroku の画面で変えられないので、`RAILS_ENV: ${RAILS_ENV:-production}` のように補間にする。
 - 補間をコンテナ側に遅らせたいときは `$$VAR` と書く。
@@ -182,7 +182,7 @@ staging と本番は同じリポジトリを別々の koroku アプリとして�
 | `runtime` | `runc` 以外の `runtime` | 外す | 可 |
 | `memory_guard` | `oom_kill_disable: true`、`memswap_limit: -1` | 外す | 可 |
 | `stop_grace_period` | 全サービスの `stop_grace_period` の合計が 10 分を超える（Compose は依存の順に 1 サービスずつ止めるので、待ち時間が足し合わさる） | 長い猶予が要るサービスだけに付け、合計を 10 分以内にする。それより長いジョブは途中で止まっても続きからやり直せるようにする | **不可** |
-| `file_outside_release` | リポジトリ外の `env_file`、`secrets` / `configs` の `file`、ビルドコンテキスト、Dockerfile（`dockerfile: ../../...` のように相対パスで外へ出るものを含む）、`include` と `extends.file` のファイル | リポジトリ内に置く。秘密は koroku の環境変数で渡す | 可 |
+| `file_outside_release` | リポジトリ外の `env_file`、`secrets` / `configs` の `file`、ビルドコンテキスト、Dockerfile（`dockerfile: ../../...` のように相対パスで外へ出るものを含む）、`include` と `extends.file` のファイル。`include` したファイルの隣の `.env` が、リポジトリの中の通常のファイルでない（外を指すシンボリックリンクなど） | リポジトリ内に置く。秘密は koroku の環境変数で渡す | 可 |
 | `foreign_image` | `build:` のないサービスの `image:` が `koroku-` で始まる（koroku がビルドしたイメージの名前）。同じアプリのサービスのイメージは除く | レジストリのイメージを指すか、`build:` を書く | 可 |
 | `unsupported_setting` | koroku が許可する設定の一覧にない設定と、許可していない値（下の「許可していない設定」） | 外す。開発用にだけ要るなら、手元用の別の Compose ファイルに移す | 可 |
 | `blue_green` | 無停止デプロイを有効にしたアプリだけ: 公開サービスの `container_name`、`deploy.replicas`（か `scale`）が 2 以上、公開サービスがワンショット、ほかのサービスから公開サービスへの `depends_on` や `network_mode` / `ipc` / `pid` / `volumes_from` の `service:<公開サービス>`、`<公開サービス>-blue` / `<公開サービス>-green` という名前のサービス、公開サービスが `include:` した別ファイルにある | 下の「無停止デプロイ」 | **不可** |
@@ -220,7 +220,10 @@ koroku は、正規化した結果を「許可する設定の一覧」と突き�
 koroku は、Compose に読ませる前に、Compose ファイルと、そこから `include` / `extends.file` でたどれるファイルを自分で読んで調べる。
 
 - 使えるのは、リポジトリの中のファイルを指す、そのままのパス（`include: [infra/db.yaml]`、`extends: { file: common/base.yaml, service: base }`）。
-- `include` の `env_file` と `project_directory` は使えない（`unsupported_setting`）。`include` したファイルの `${VAR}` も、アプリの環境変数で補間される。
+- `include` の `env_file` と `project_directory` は使えない（`unsupported_setting`）。
+- `include` したファイルの `${VAR}` は、アプリの環境変数に加えて、そのファイルの隣の `.env` でも補間される（Compose は `include` の `.env` を `--env-file` があっても読む）。同じ名前の変数は koroku の値になり、`.env` にしかない変数は `.env` の値になる。この `.env` は、リポジトリの中の通常のファイルでなければならない。外を指すシンボリックリンク、行き先のないリンク、ディレクトリは `file_outside_release`。コミットする `.env` に秘密は書かず、koroku の環境変数で渡す。
+- `include` の 1 つの項目に複数のパスを並べる（`path: [a/x.yaml, b/y.yaml]`）と、Compose はどのファイルの相対パスも、隣の `.env` も、最初のパスのディレクトリ（`a/`）から解決する。koroku も同じ基準でたどる。
+- サービスの `label_file` は、Compose に読ませる前に断る（`unsupported_setting`）。ラベルは `labels:` に直に書く。
 - リポジトリの外のファイル（`../`、絶対パス、外を指すシンボリックリンク）は `file_outside_release`。
 - Git や OCI のアドレス（`https://...`、`git@...:`、`oci://...`）、`${VAR}` を含むパス、ディレクトリを指すパスは `unsupported_setting`。
 - YAML として読めないファイル（キーの重複など）は `unsupported_setting`。

@@ -39,6 +39,11 @@ func TestPolicyBlocksWaysOut(t *testing.T) {
 	if err := os.WriteFile(hostFile, []byte(hostLine+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Compose quotes a dotenv value whose quote is not closed in its error.
+	quotedFile := filepath.Join(tmp, "quoted.key")
+	if err := os.WriteFile(quotedFile, []byte("TOKEN=\""+hostLine+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// A second app whose network and image names the others aim at.
 	victimRepo := newRepo(t, "image-app")
 	victim := e.slug("victim")
@@ -51,9 +56,11 @@ func TestPolicyBlocksWaysOut(t *testing.T) {
 	sidecar := func(name, settings string) string {
 		return "services:\n" + escapeWeb + "  " + name + ":\n    image: busybox:1.37\n    stop_signal: SIGKILL\n    command: [\"sleep\", \"infinity\"]\n" + settings
 	}
+	leak := "services:\n  leak:\n    image: busybox:1.37\n    command: [\"sh\", \"-c\", \"echo ${OTHER_APP_SECRET:-none}; sleep infinity\"]\n"
 	for _, tc := range []struct {
 		name  string
 		files map[string]string
+		links map[string]string
 		exec  string
 		want  string // part of the deployment's error
 	}{
@@ -81,7 +88,30 @@ func TestPolicyBlocksWaysOut(t *testing.T) {
 		}},
 		{name: "include-env-file", want: "include in compose.yaml sets env_file", files: map[string]string{
 			"compose.yaml": "include:\n  - path: inc.yaml\n    env_file: " + otherEnv + "\nservices:\n" + escapeWeb,
-			"inc.yaml":     "services:\n  leak:\n    image: busybox:1.37\n    command: [\"sh\", \"-c\", \"echo ${OTHER_APP_SECRET:-none}; sleep infinity\"]\n",
+			"inc.yaml":     leak,
+		}},
+		{name: "include-dotenv", want: "makes Compose read sub/.env", files: map[string]string{
+			"compose.yaml": "include:\n  - sub/inc.yaml\nservices:\n" + escapeWeb,
+			"sub/inc.yaml": leak,
+		}, links: map[string]string{"sub/.env": otherEnv}},
+		{name: "include-dotenv-beside-main", want: "makes Compose read .env", files: map[string]string{
+			"compose.yaml": "include:\n  - inc.yaml\nservices:\n" + escapeWeb,
+			"inc.yaml":     leak,
+		}, links: map[string]string{".env": otherEnv}},
+		{name: "include-dotenv-unparsable", want: "makes Compose read sub/.env", files: map[string]string{
+			"compose.yaml": "include:\n  - sub/inc.yaml\nservices:\n" + escapeWeb,
+			"sub/inc.yaml": leak,
+		}, links: map[string]string{"sub/.env": quotedFile}},
+		{name: "include-second-path", want: "include in a/more.yaml sets env_file", files: map[string]string{
+			"compose.yaml":  "include:\n  - path: [a/first.yaml, b/second.yaml]\nservices:\n" + escapeWeb,
+			"a/first.yaml":  "services: {}\n",
+			"b/second.yaml": "include:\n  - more.yaml\n",
+			"b/more.yaml":   "services: {}\n",
+			"a/more.yaml":   "include:\n  - path: leak.yaml\n    env_file: " + otherEnv + "\n",
+			"a/leak.yaml":   leak,
+		}},
+		{name: "label-file", want: "sets label_file", files: map[string]string{
+			"compose.yaml": "services:\n" + escapeWeb + "    label_file: " + quotedFile + "\n",
 		}},
 		{name: "include-remote", want: "from outside the repository", files: map[string]string{
 			"compose.yaml": "include:\n  - https://example.invalid/octo/infra.git\nservices:\n" + escapeWeb,
@@ -105,7 +135,15 @@ func TestPolicyBlocksWaysOut(t *testing.T) {
 	} {
 		source := newRepo(t, "")
 		for name, content := range tc.files {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(source.dir, name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			source.write(name, content)
+		}
+		for name, target := range tc.links {
+			if err := os.Symlink(target, filepath.Join(source.dir, name)); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if tc.exec != "" {
 			if err := os.Chmod(filepath.Join(source.dir, tc.exec), 0o755); err != nil {
