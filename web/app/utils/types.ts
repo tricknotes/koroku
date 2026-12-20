@@ -454,6 +454,11 @@ export interface App {
    */
   dump_interval_hours?: number;
   /**
+   * Days between two scheduled restore drills (ARCHITECTURE 10.12): 1, 7,
+   * 14 or 30; 0 when scheduled drills are off. Absent from older backends.
+   */
+  restore_drill_days?: number;
+  /**
    * The PostgreSQL service whose WAL is archived for point-in-time
    * recovery; '' when off (ARCHITECTURE 10.9). Absent from older backends.
    */
@@ -583,6 +588,7 @@ export interface AppPatch {
   dump_hook_command?: string;
   backup_before_deploy?: boolean;
   dump_interval_hours?: number;
+  restore_drill_days?: number;
   pitr_service?: string;
   load_hook_service?: string;
   load_hook_command?: string;
@@ -905,6 +911,17 @@ export interface BackupOverview {
   problems?: BackupProblem[];
   /** The system's latest backup failed (owner only). */
   system_failed?: boolean;
+  /**
+   * Apps whose latest finished restore drill did not succeed (only those
+   * the user may see; ARCHITECTURE 10.12). Older backends send none.
+   */
+  drill_problems?: DrillProblem[];
+}
+
+/** An app whose latest restore drill failed or warned (ARCHITECTURE 10.12). */
+export interface DrillProblem {
+  app: string;
+  status: 'failed' | 'warning';
 }
 
 export type BackupTargetStatus = 'succeeded' | 'warning' | 'failed';
@@ -1021,6 +1038,76 @@ export interface PitrGap {
   /** null while it lasts. */
   to: string | null;
   reason: 'mount_missing' | 'dropped' | 'version_changed';
+}
+
+export type RestoreDrillStatus = 'running' | 'succeeded' | 'warning' | 'failed';
+
+/**
+ * How far a target was proven restorable: written out and verified
+ * (volume), loaded by the load hook in an isolated project, or only read
+ * out of the repository (dump). '' when it was not restored at all.
+ */
+export type RestoreDrillCheck = 'restored' | 'loaded' | 'read' | '';
+
+/** Why a target did not simply succeed, or was only read. */
+export type RestoreDrillReason =
+  | ''
+  | 'no_snapshot'
+  | 'stale'
+  | 'disk'
+  | 'memory'
+  | 'no_load_hook'
+  | 'not_deployed'
+  | 'unsupported'
+  | 'error';
+
+/** What a restore drill did with one volume or dump of the app. */
+export interface RestoreDrillTarget {
+  kind: 'volume' | 'dump';
+  /** The volume name, or the dump hook's service. */
+  target: string;
+  snapshot_id: string;
+  snapshot_time: string | null;
+  status: Exclude<RestoreDrillStatus, 'running'>;
+  check: RestoreDrillCheck;
+  reason: RestoreDrillReason;
+  /** Detail in English, already masked; '' when there is none. */
+  message: string;
+  bytes: number;
+  files: number;
+  duration_ms: number;
+}
+
+/** One restore drill of an app (ARCHITECTURE 10.12). */
+export interface RestoreDrill {
+  id: number;
+  trigger: 'scheduled' | 'manual';
+  /**
+   * `all`: the newest snapshot of every target. `snapshot`: one snapshot
+   * the user picked; the schedule and the warnings do not count it.
+   */
+  scope: 'all' | 'snapshot';
+  status: RestoreDrillStatus;
+  /** Why the whole drill failed before reaching its targets; '' if not. */
+  error: string;
+  started_at: string;
+  finished_at: string | null;
+  actor: Actor | null;
+  targets: RestoreDrillTarget[];
+}
+
+/** `GET /api/apps/{slug}/restore-drills`. */
+export interface RestoreDrills {
+  /** Backups are configured, so drills can run. */
+  configured: boolean;
+  /** Days between scheduled drills; 0 when they are off. */
+  days: number;
+  /** When the next scheduled drill starts; null when none is planned. */
+  next_at: string | null;
+  /** Scheduled drills are on and none finished for twice the interval. */
+  overdue: boolean;
+  /** Newest first. */
+  drills: RestoreDrill[];
 }
 
 export interface Snapshot {

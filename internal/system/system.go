@@ -201,3 +201,14 @@ func (h Host) AvailableMemory() (uint64, error) {
 	}
 	return free, nil
 }
+
+// MemAvailable is MemAvailable from meminfo: what new containers can use
+// without the host swapping. A restore drill checks it before it starts
+// its container (ARCHITECTURE 10.12).
+func (h Host) MemAvailable() (uint64, error) {
+	m, _, err := h.memory()
+	if err != nil {
+		return 0, err
+	}
+	return m.AvailableBytes, nil
+}

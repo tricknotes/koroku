@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,18 @@ type Repository struct {
 
 	// Path is a local repository directory. It wins over Endpoint.
 	Path string
+
+	// DrillAccessKeyID and DrillSecretAccessKey, when both are set, are a
+	// key that can only read the bucket. Restore drills (ARCHITECTURE
+	// 10.12) use it instead of AccessKeyID and SecretAccessKey, without
+	// locking the repository, so that a drill cannot change the repository
+	// even by mistake. Ignored for a local Path.
+	DrillAccessKeyID     string
+	DrillSecretAccessKey string
+	// DrillDownloadKiB bounds how fast a restore drill downloads, in KiB/s
+	// (restic's --limit-download); 0 is no limit. A drill downloads all it
+	// restores on the host and the line the apps serve from.
+	DrillDownloadKiB int
 
 	// PasswordFile holds the repository password. Only its path is used;
 	// restic reads the file.
@@ -95,6 +108,23 @@ func (r Repository) env() []string {
 		env = append(env, "RESTIC_CACHE_DIR="+r.CacheDir)
 	}
 	return env
+}
+
+// readOnlyDrills reports whether drills read the repository with their own
+// key that cannot write it.
+func (r Repository) readOnlyDrills() bool {
+	return r.Path == "" && r.DrillAccessKeyID != "" && r.DrillSecretAccessKey != ""
+}
+
+// drillEnv is env with the drill key in place of the regular one, when
+// there is a drill key.
+func (r Repository) drillEnv() []string {
+	if !r.readOnlyDrills() {
+		return r.env()
+	}
+	d := r
+	d.AccessKeyID, d.SecretAccessKey = r.DrillAccessKeyID, r.DrillSecretAccessKey
+	return d.env()
 }
 
 // restic exit statuses the package reacts to.
@@ -219,6 +249,9 @@ type resticCall struct {
 	// that JSON error messages in it are kept for the error.
 	stdout  io.Writer
 	timeout time.Duration
+	// drill runs the command as a restore drill: with the drill key and,
+	// when it can only read, without locking the repository.
+	drill bool
 }
 
 // restic runs one restic command with the repository environment. Standard
@@ -229,11 +262,24 @@ func (m *Manager) restic(ctx context.Context, c resticCall) error {
 
 	errTail := &tail{}
 	stderr := secrets.NewLineWriter(errTail, m.masker)
+	args, env := c.args, m.opts.Repository.env()
+	if c.drill {
+		env = m.opts.Repository.drillEnv()
+		var global []string
+		if m.opts.Repository.readOnlyDrills() {
+			// A key that can only read cannot write the lock files.
+			global = append(global, "--no-lock")
+		}
+		if n := m.opts.Repository.DrillDownloadKiB; n > 0 {
+			global = append(global, "--limit-download", strconv.Itoa(n))
+		}
+		args = append(global, args...)
+	}
 	cmd := runner.Cmd{
 		Name:   "restic",
-		Args:   c.args,
+		Args:   args,
 		Dir:    c.dir,
-		Env:    m.opts.Repository.env(),
+		Env:    env,
 		Stdin:  c.stdin,
 		Stdout: c.stdout,
 		Stderr: stderr,

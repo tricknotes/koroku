@@ -1251,6 +1251,136 @@ SHOTS.push(
     wait: '[data-test-copy-settings]',
     fullPage: true,
   },
+  // Restore drills (ARCHITECTURE 10.12).
+  {
+    name: 'backups-drill-succeeded',
+    path: '/apps/blog/backups?scenario=restore-drills',
+    wait: '[data-test-drill-target]',
+    script:
+      "document.querySelector('[data-test-restore-drill]').scrollIntoView()",
+  },
+  {
+    name: 'backups-drill-succeeded-phone',
+    path: '/apps/blog/backups?scenario=restore-drills',
+    wait: '[data-test-drill-target]',
+    ...PHONE,
+    fullPage: false,
+    script:
+      "document.querySelector('[data-test-restore-drill]').scrollIntoView()",
+  },
+  {
+    name: 'backups-drill-failed',
+    path: '/apps/blog-staging/backups?scenario=restore-drills',
+    wait: '[data-test-drill-target]',
+    script:
+      "document.querySelector('[data-test-restore-drill]').scrollIntoView()",
+  },
+  {
+    name: 'backups-drill-failed-phone',
+    path: '/apps/blog-staging/backups?scenario=restore-drills',
+    wait: '[data-test-drill-target]',
+    ...PHONE,
+    fullPage: false,
+    script:
+      "document.querySelector('[data-test-drill-target^=\"dump\"]').scrollIntoView({ block: 'center' })",
+  },
+  {
+    name: 'backups-drill-failed-log',
+    path: '/apps/blog-staging/backups?scenario=restore-drills',
+    wait: '[data-test-drill-target]',
+    click: '[data-test-drill-log-toggle]',
+    then: '[data-test-drill-log] .step',
+    fullPage: true,
+    themes: ['light'],
+  },
+  {
+    name: 'backups-drill-interrupted',
+    path: '/apps/blog-staging/backups?scenario=restore-drills',
+    wait: '[data-test-drill-target]',
+    script: `(() => {
+      document.querySelectorAll('[data-test-drill-open]')[1].click();
+      document.querySelector('[data-test-restore-drill]').scrollIntoView();
+    })()`,
+    then: '[data-test-drill-error]',
+    themes: ['light'],
+  },
+  {
+    name: 'backups-drill-warning',
+    path: '/apps/shop/backups?scenario=restore-drills',
+    wait: '[data-test-drill-target]',
+    fullPage: true,
+  },
+  {
+    name: 'backups-drill-warning-phone',
+    path: '/apps/shop/backups?scenario=restore-drills',
+    wait: '[data-test-drill-target]',
+    ...PHONE,
+    fullPage: false,
+    script:
+      "document.querySelector('[data-test-restore-drill]').scrollIntoView()",
+  },
+  {
+    name: 'backups-drill-off',
+    path: '/apps/shop-staging/backups?scenario=restore-drills',
+    wait: '[data-test-drill-off]',
+    script:
+      "document.querySelector('[data-test-restore-drill]').scrollIntoView()",
+  },
+  {
+    name: 'backups-drill-running',
+    path: '/apps/blog/backups?scenario=restore-drills-running',
+    wait: '[data-test-drill-running]',
+    click: '[data-test-drill-log-toggle]',
+    then: '[data-test-drill-log] .step',
+    settle: 1500,
+    script:
+      "document.querySelector('[data-test-restore-drill]').scrollIntoView()",
+  },
+  {
+    name: 'backups-drill-snapshot-started',
+    path: '/apps/blog/backups?scenario=restore-drills',
+    wait: '[data-test-snapshot-drill]',
+    click: '[data-test-snapshot-drill]',
+    then: '[data-test-drill-started]',
+    mutates: true,
+    themes: ['light'],
+  },
+  {
+    name: 'backups-drill-member',
+    path: '/apps/shop/backups?scenario=member',
+    wait: '[data-test-drill-target]',
+    script:
+      "document.querySelector('[data-test-restore-drill]').scrollIntoView()",
+    themes: ['light'],
+  },
+  {
+    name: 'list-drill-problems',
+    path: '/?scenario=restore-drills',
+    wait: '[data-test-attention]',
+  },
+  {
+    name: 'list-drill-problems-phone',
+    path: '/?scenario=restore-drills',
+    wait: '[data-test-attention]',
+    ...PHONE,
+    fullPage: false,
+  },
+  {
+    name: 'settings-backups-drill',
+    path: '/apps/shop/settings/backups?scenario=restore-drills',
+    wait: '[data-test-drill-settings]',
+    script:
+      "document.querySelector('[data-test-drill-settings]').scrollIntoView({ block: 'center' })",
+  },
+  {
+    name: 'settings-backups-drill-phone',
+    path: '/apps/shop/settings/backups?scenario=restore-drills',
+    wait: '[data-test-drill-settings]',
+    ...PHONE,
+    fullPage: false,
+    script:
+      "document.querySelector('[data-test-drill-settings]').scrollIntoView({ block: 'center' })",
+  },
   {
     name: 'backups-empty',
     path: '/apps/notes/backups?scenario=fresh',

@@ -71,6 +71,7 @@ type appJSON struct {
 	DumpHookCommand      string            `json:"dump_hook_command"`
 	BackupBeforeDeploy   bool              `json:"backup_before_deploy"`
 	DumpIntervalHours    int               `json:"dump_interval_hours"`
+	RestoreDrillDays     int               `json:"restore_drill_days"`
 	PITRService          string            `json:"pitr_service"`
 	LoadHookService      string            `json:"load_hook_service"`
 	LoadHookCommand      string            `json:"load_hook_command"`
@@ -152,6 +153,7 @@ func (s *Server) appToJSON(r *http.Request, app store.App) (appJSON, error) {
 		DumpHookCommand:       app.DumpHookCommand,
 		BackupBeforeDeploy:    app.BackupBeforeDeploy,
 		DumpIntervalHours:     app.DumpIntervalHours,
+		RestoreDrillDays:      app.RestoreDrillDays,
 		PITRService:           app.PITRService,
 		LoadHookService:       app.LoadHookService,
 		LoadHookCommand:       app.LoadHookCommand,
@@ -283,6 +285,7 @@ type appInput struct {
 	DumpHookCommand      *string            `json:"dump_hook_command"`
 	BackupBeforeDeploy   *bool              `json:"backup_before_deploy"`
 	DumpIntervalHours    *int               `json:"dump_interval_hours"`
+	RestoreDrillDays     *int               `json:"restore_drill_days"`
 	PITRService          *string            `json:"pitr_service"`
 	LoadHookService      *string            `json:"load_hook_service"`
 	LoadHookCommand      *string            `json:"load_hook_command"`
@@ -482,6 +485,13 @@ func (in appInput) apply(app *store.App, allowFileRepos bool) fieldErrors {
 		app.PITRService = strings.TrimSpace(*in.PITRService)
 		if app.PITRService != "" && !servicePattern.MatchString(app.PITRService) {
 			errs.add("pitr_service", "is not a valid service name")
+		}
+	}
+	if in.RestoreDrillDays != nil {
+		if !store.ValidRestoreDrillDays(*in.RestoreDrillDays) {
+			errs.add("restore_drill_days", "must be one of 0, 1, 7, 14 and 30")
+		} else {
+			app.RestoreDrillDays = *in.RestoreDrillDays
 		}
 	}
 	if in.DumpIntervalHours != nil {

@@ -96,6 +96,19 @@ function line(item: AttentionItem): Line {
         models: [item.slug],
         link: 'バックアップを確認',
       };
+    case 'drill':
+      return {
+        key: `drill:${item.slug}`,
+        kind: item.kind,
+        subject: item.slug,
+        text:
+          item.status === 'failed'
+            ? 'の直近のリストアの訓練に失敗しました。バックアップから戻せないおそれがあります。'
+            : 'の直近のリストアの訓練で警告がありました。',
+        route: 'app.backups',
+        models: [item.slug],
+        link: '訓練の結果を確認',
+      };
     case 'deployment':
       return {
         key: `deployment:${item.slug}`,

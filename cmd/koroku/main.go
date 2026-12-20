@@ -17,12 +17,15 @@ import (
 	"time"
 
 	"github.com/tricknotes/koroku/internal/api"
+	"github.com/tricknotes/koroku/internal/backup"
 	"github.com/tricknotes/koroku/internal/caddy"
 	"github.com/tricknotes/koroku/internal/clock"
+	"github.com/tricknotes/koroku/internal/compose"
 	"github.com/tricknotes/koroku/internal/config"
 	"github.com/tricknotes/koroku/internal/deploy"
 	"github.com/tricknotes/koroku/internal/domains"
 	"github.com/tricknotes/koroku/internal/drain"
+	"github.com/tricknotes/koroku/internal/drill"
 	"github.com/tricknotes/koroku/internal/github"
 	"github.com/tricknotes/koroku/internal/gitrepo"
 	"github.com/tricknotes/koroku/internal/health"
@@ -522,6 +525,43 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 		logger.Info("apps do not sleep while idle: Caddy writes no per-app access logs")
 	}
 	apiOpts.Compose = engine
+	// Restore drills (ARCHITECTURE 10.12). Without backups the service
+	// still answers the console, which says that backups are off.
+	drillOpts := drill.Options{
+		Store:    st,
+		Releases: engine,
+		Runner:   run,
+		Clock:    clk,
+		Logger:   logger,
+		AppsDir:  deployOpts.AppsDir,
+		WorkDir:  filepath.Join(cfg.DataDir, "restore-drills"),
+		Limits: compose.DrillLimits{
+			CPUs:        cfg.Backup.DrillCPUs,
+			MemoryBytes: drillMemoryBytes(cfg.Backup.DrillMemory),
+		},
+		DiskLimitPercent: float64(cfg.Deploy.DiskUsageLimitPercent),
+		VolumeNames: func(ctx context.Context, app store.App) ([]string, error) {
+			return backup.VolumeNames(ctx, run, app.ProjectName())
+		},
+		MemAvailable: prober.MemAvailable,
+		Hour:         cfg.Backup.DrillHour,
+		Location:     cfg.Location(),
+		Heartbeat:    monitor.Loop("restore-drill", 30*time.Second),
+	}
+	if backups != nil {
+		drillOpts.Repository = drillRepository{manager: backups.manager}
+	}
+	drills, err := drill.New(drillOpts)
+	if err != nil {
+		return err
+	}
+	drills.Recover(ctx)
+	apiOpts.Drills = drillAPI{service: drills}
+	go func() {
+		if err := drills.Run(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("the restore drill schedule stopped", "error", err)
+		}
+	}()
 	go engine.RunMaintenance(ctx)
 	// Memory use history for the limit guidance (ARCHITECTURE 9.5).
 	go engine.NewMemorySampler().Run(ctx)

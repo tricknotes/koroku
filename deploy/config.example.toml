@@ -116,6 +116,21 @@ daily_limit_mb = 100
 restic_password_file = "/etc/koroku/restic.key"
 # Hour of the daily backup, in the time zone above.
 hour = 3
+# Restore drills restore the newest snapshots of an app where nothing of
+# production can be reached (a scratch directory, and a throwaway container
+# with an internal network only). An app has none until its interval is
+# chosen in its settings; scheduled drills start at this hour.
+drill_hour = 4
+# Limits of the container a drill loads a dump into.
+drill_cpus = 1.0
+drill_memory = "1g"
+# How fast a drill may download from the bucket, in Mbit/s; 0 is no limit.
+# A drill downloads everything it restores over the line the apps serve on.
+drill_download_limit_mbps = 50
+# Optional: a key that can only read the bucket. Drills then read with it,
+# without writing restic's lock files.
+# drill_access_key_id = "..."
+# drill_secret_access_key = "..."
 
 [tasks]
 # One-off commands run from the console stop after this many minutes.

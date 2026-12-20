@@ -23,6 +23,8 @@ import type {
   DbCopy,
   PitrRestore,
   PitrStatus,
+  RestoreDrill,
+  RestoreDrills,
   Deployment,
   PendingAutoDeploy,
   DockerUsageItem,
@@ -865,6 +867,27 @@ export default class ApiService extends Service {
 
   snapshotDownloadUrl(slug: string, snapshotId: string): string {
     return `/api/apps/${seg(slug)}/backups/${seg(snapshotId)}/download`;
+  }
+
+  // Restore drills (ARCHITECTURE 10.12)
+
+  async listRestoreDrills(slug: string): Promise<RestoreDrills> {
+    const answer = await this.request<RestoreDrills>(
+      'GET',
+      `/api/apps/${seg(slug)}/restore-drills`,
+    );
+    return { ...answer, drills: answer.drills ?? [] };
+  }
+
+  /** Starts a drill of the app; with a snapshot, of that snapshot only. */
+  startRestoreDrill(slug: string, snapshotId?: string): Promise<RestoreDrill> {
+    return this.request('POST', `/api/apps/${seg(slug)}/restore-drills`, {
+      body: snapshotId ? { snapshot_id: snapshotId } : {},
+    });
+  }
+
+  restoreDrillLogUrl(slug: string, id: number): string {
+    return `/api/apps/${seg(slug)}/restore-drills/${id}/log`;
   }
 
   // Activity

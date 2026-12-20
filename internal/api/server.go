@@ -76,6 +76,8 @@ type Options struct {
 	Compose ComposeInspector
 	// Copier copies databases into staging apps. Optional.
 	Copier DBCopier
+	// Drills runs restore drills (ARCHITECTURE 10.12). Optional.
+	Drills Drills
 	// PITR reports and turns off point-in-time recovery (ARCHITECTURE
 	// 10.9). Optional.
 	PITR PITR
@@ -135,6 +137,7 @@ type Server struct {
 	volumes        AppVolumes
 	compose        ComposeInspector
 	copier         DBCopier
+	drills         Drills
 	pitr           PITR
 	pitrRestorer   PITRRestorer
 	users          UserLookup
@@ -205,6 +208,7 @@ func New(opts Options) *Server {
 		volumes:      opts.Volumes,
 		compose:      opts.Compose,
 		copier:       opts.Copier,
+		drills:       opts.Drills,
 		pitr:         opts.PITR,
 		pitrRestorer: opts.PITRRestorer,
 		users:        opts.Users,
@@ -367,6 +371,9 @@ func (s *Server) apiRoutes() []route {
 		{"GET /api/apps/{slug}/backups/status", onApp(levelView), s.handleAppBackupStatus},
 		{"POST /api/apps/{slug}/backups/restore", onApp(levelManage), s.handleRestoreVolume},
 		{"GET /api/apps/{slug}/backups/{snapshot}/download", onApp(levelManage), s.handleDownloadDump},
+		{"GET /api/apps/{slug}/restore-drills", onApp(levelView), s.handleListRestoreDrills},
+		{"POST /api/apps/{slug}/restore-drills", onApp(levelManage), s.handleStartRestoreDrill},
+		{"GET /api/apps/{slug}/restore-drills/{id}/log", onApp(levelView), s.handleRestoreDrillLog},
 		{"GET /api/apps/{slug}/volumes", onApp(levelView), s.handleListVolumes},
 
 		{"GET /api/apps/{slug}/db-copies", onApp(levelView), s.handleListDBCopies},

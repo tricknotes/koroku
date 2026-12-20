@@ -88,6 +88,10 @@ type App struct {
 	// DumpIntervalHours is the time between two dumps, counted from the
 	// daily run (ARCHITECTURE 10.8): one of AllowedDumpIntervals.
 	DumpIntervalHours int
+	// RestoreDrillDays is the number of days between two scheduled restore
+	// drills, one of AllowedRestoreDrillDays; 0, which a new app starts
+	// with, is none (ARCHITECTURE 10.12).
+	RestoreDrillDays int
 	// PITRService is the PostgreSQL service whose WAL is archived for
 	// point-in-time recovery; '' when it is off (ARCHITECTURE 10.9).
 	PITRService string
@@ -274,7 +278,7 @@ const appColumns = `id, slug, repo_id, repo_full_name, repo_url, default_branch,
 	auto_deploy, auto_deploy_branch, auto_deploy_workflow,
 	idle_sleep, idle_sleep_minutes, sleeping_since, review_apps_allowed,
 	blue_green, blue_green_drain_seconds, alt_host_port, web_color,
-	compose_source, compose_content`
+	compose_source, compose_content, restore_drill_days`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -308,7 +312,7 @@ func scanApp(row rowScanner) (App, error) {
 		&a.AutoDeploy, &a.AutoDeployBranch, &a.AutoDeployWorkflow,
 		&a.IdleSleep, &a.IdleSleepMinutes, &sleeping, &a.ReviewAppsAllowed,
 		&a.BlueGreen, &a.BlueGreenDrainSeconds, &altPort, &webColor,
-		&a.ComposeSource, &a.ComposeContent)
+		&a.ComposeSource, &a.ComposeContent, &a.RestoreDrillDays)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -618,7 +622,7 @@ func (s *Store) UpdateApp(ctx context.Context, app App, now time.Time) error {
 			auto_deploy = ?, auto_deploy_branch = ?, auto_deploy_workflow = ?,
 			idle_sleep = ?, idle_sleep_minutes = ?, review_apps_allowed = ?,
 			blue_green = ?, blue_green_drain_seconds = ?,
-			compose_source = ?, compose_content = ?
+			compose_source = ?, compose_content = ?, restore_drill_days = ?
 		WHERE id = ?`,
 		nullInt(app.RepoID), app.RepoFullName, app.RepoURL, app.DefaultBranch, app.ComposePath,
 		app.WebService, app.WebPort, app.HealthcheckPath, app.Environment,
@@ -632,7 +636,7 @@ func (s *Store) UpdateApp(ctx context.Context, app App, now time.Time) error {
 		app.AutoDeploy, app.AutoDeployBranch, app.AutoDeployWorkflow,
 		app.IdleSleep, app.IdleSleepMinutes, app.ReviewAppsAllowed,
 		app.BlueGreen, app.BlueGreenDrainSeconds,
-		app.ComposeSource, app.ComposeContent, app.ID)
+		app.ComposeSource, app.ComposeContent, app.RestoreDrillDays, app.ID)
 	if err != nil {
 		return fmt.Errorf("update app: %w", err)
 	}

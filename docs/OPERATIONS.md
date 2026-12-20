@@ -114,6 +114,9 @@ sudo ./deploy/provision.sh ./koroku
 | `[storage] endpoint`、`region`、`bucket`、`access_key_id`、`secret_access_key` | S3 互換のオブジェクトストレージ。endpoint と region は事業者の S3 互換 API のもの（region の概念がなければ `auto`）。パス形式（`https://<endpoint>/<bucket>/<key>`）で接続する。バケットは先に作っておく（`koroku` も restic もバケットは作らない）。このセクションがないと、ログは VPS 内にだけ残り、バックアップは無効になる |
 | `[backup] restic_password_file` | `/etc/koroku/restic.key`（0600）。中身は自分で決めたパスワード 1 行。ファイルがない、または他人が読める権限だとバックアップは無効になる |
 | `[backup] hour`、`timezone` | 日次バックアップの時刻（既定は `Asia/Tokyo` の 3 時）。`timezone` は定期タスクの予定（ARCHITECTURE 9.6）とログの日付の区切りにも使う |
+| `[backup] drill_hour`、`drill_cpus`、`drill_memory` | 定期のリストアの訓練の時刻（既定 4 時。そこから 4 時間の間に始める）と、訓練がダンプを流し込むコンテナの CPU（既定 1）とメモリ（既定 `1g`）の上限。ホストの空きメモリ（`MemAvailable`）がメモリの上限より少ないときは、流し込まずに読み出しだけを確かめる（ARCHITECTURE 10.12） |
+| `[backup] drill_download_limit_mbps` | リストアの訓練がオブジェクトストレージから取り出す速さの上限（Mbit/s。既定 50、`0` で上限なし）。訓練は戻すデータをすべて取り出すので、アプリが使う回線を埋めないために掛ける。バックアップとリストアには掛からない |
+| `[backup] drill_access_key_id`、`drill_secret_access_key` | 任意。バケットを読むだけのアクセスキー。置くと、リストアの訓練はこのキーで、restic のロックを書かずに読む（SETUP 5） |
 | `[deploy] disk_usage_limit_percent` | データディスク（`data_dir` のあるファイルシステム）の使用率がこの値（既定 85）を超えている間、新しいデプロイを断る。この値に 5 を足した使用率（既定では 90%）以上の間は、ログの収集も行を捨てる。ログには `[koroku] The disk of the host is 90% full or more. ...` という行が入り、`journalctl -u koroku` に `the disk is almost full; log lines are dropped until space is freed` が出る。空きを作れば（システム画面の削除、不要な volume やアプリの削除）、10 秒以内に自動で再開する |
 | `[logs] retention_days`、`archive_interval_hours` | ログのローカル保持日数（既定 14）と退避の間隔（既定 4 時間） |
 | `[logs] daily_limit_mb` | 1 つのサービス（コンテナの出力、またはアプリのアクセスログ）が 1 日に残せるログの量（MiB。既定 100、1〜2048）。届くと、そのサービスの行は日付が変わるまで捨てられ、ログには `[koroku] The log of this service reached 100 MiB for this day. ...` という行が 1 行入る。捨てている間の行も、ログタブのライブ表示には流れる。捨てた行数は `journalctl -u koroku` に `dropping log lines` / `log lines were dropped`（アプリ、サービス、行数）として出る。上げて `koroku` を再起動すれば、その日のうちにまた残り始める。全サービスが毎日上限に届いたときのディスクの目安は ARCHITECTURE 10.1 |
