@@ -381,6 +381,8 @@ staging アプリの pull request ごとのレビューアプリ（ARCHITECTURE 
 
 時点指定の復旧（ARCHITECTURE 10.9）は、いまのデータディレクトリを `/var/lib/koroku/restore-trash/<slug>-pitr-<時刻>/` へ移してから戻し、7 日残す。失敗すれば koroku が自分で戻すが、戻すのにも失敗したとき（ログの末尾に、その旨と退避先が書いてある）や、戻したあとで前のデータに戻したくなったときは、手で入れ替える。
 
+`<slug>-pitr-<時刻>/` は、データディレクトリの欠けのないコピーである。コピーの途中のものは `partial.<slug>-pitr-<時刻>/` という名前で、中身が欠けているので、下の手順には使わない（このディレクトリだけがあるとき、データディレクトリは元のままである）。
+
 1. 管理画面でアプリを停止する。
 2. サーバーで、DB のサービスのイメージのコンテナに、データの volume と退避先をマウントして入れ替える。`<volume>` は `koroku-<slug>_<volume 名>`、`<マウント先>` は Compose ファイルでその volume を付けたパス、`<データディレクトリ>` は `SHOW data_directory` の値（公式イメージなら 17 までは `/var/lib/postgresql/data`、18 からは `/var/lib/postgresql/18/docker`）。
 

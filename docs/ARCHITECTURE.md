@@ -2445,7 +2445,7 @@ PostgreSQL の DB を、指定した時刻（秒の単位）の状態に戻す�
 
 1. `check`: `target_time` が戻せる期間の中で、戻せない区間に入らず、その前の最も新しいベースバックアップから `target_time` まで WAL がつながっていること。ベースバックアップの `server_version_num` のメジャーバージョンが、稼働中のリリースのイメージと同じであること。
 2. `stop`: アプリ全体を止める（`docker compose stop`）。
-3. `move`: データディレクトリの中身を restore-trash（`/var/lib/koroku/restore-trash/<slug>-pitr-<時刻>/`。7 日保持）へ移す。DB のサービスのイメージのコンテナに、データの volume と restore-trash の下のディレクトリをマウントして行う。別のマウントの間の移動なので、DB の大きさに比例して時間がかかる。
+3. `move`: データディレクトリの中身を restore-trash（`/var/lib/koroku/restore-trash/<slug>-pitr-<時刻>/`。7 日保持）へ移す。DB のサービスのイメージのコンテナに、データの volume と restore-trash の下のディレクトリをマウントして行う。別のマウントの間の移動なので、コピーしてから元を消す。DB の大きさに比例して時間がかかり、同じ大きさの空きが要る。コピーは `partial.<slug>-pitr-<時刻>/` に書き、終わってから `<slug>-pitr-<時刻>/` に名前を変える。データディレクトリの中身を消すのはその後なので、`<slug>-pitr-<時刻>/` があれば、それは必ず欠けのないコピーである（自動でも手でも、途中までのコピーでデータディレクトリを置き換えない）。
 4. `base`: ベースバックアップを `restic dump` で読み、同じ形のコンテナの `tar -x` でデータディレクトリに展開する（所有者は `postgres`、データディレクトリは 0700）。
 5. `wal`: 必要な WAL のスナップショットを `restic dump` で読み、マウントしたディレクトリの下の `restore/` に展開する。まだ退避していないホストの中の WAL と、3 で移した古いデータディレクトリの `pg_wal` にあって、アーカイブにないファイルも加える。誤った操作の直前の数分まで戻せるようにするため。
 6. `recover`: データディレクトリに `recovery.signal` を置き、`postgresql.auto.conf` に `restore_command`（`restore/` からのコピー）、`recovery_target_time`、`recovery_target_action = 'promote'` を書く。DB のサービスだけを稼働中のリリースのファイルで起動し、`pg_is_in_recovery()` が偽になるまで待つ。目標の時刻に届かずに WAL が尽きると、PostgreSQL がエラーで止まるので、失敗にする。
@@ -2454,10 +2454,12 @@ PostgreSQL の DB を、指定した時刻（秒の単位）の状態に戻す�
 9. `base`: 新しいタイムラインのベースバックアップを取る。失敗しても復旧は成功として扱い、警告を出す（次の日次の実行でも取る）。
 10. `done`（失敗時は `failed`）。
 
-- 4 から 7 で失敗したら、DB のサービスを止め、展開したデータを消し、3 で移した中身を戻してから、アプリを起動する（volume のリストアの失敗と同じ扱い）。もともと止まっていたアプリは止めたままにする。
+- 3 のコピーが終わる前に失敗したら（ディスクの空きが足りない、打ち切りの時間）、途中までのコピーを消し、データディレクトリには触れずにアプリを起動する。
+- 3 のコピーが終わってから 7 までで失敗したら、DB のサービスを止め、展開したデータを消し、3 で移した中身を戻してから、アプリを起動する（volume のリストアの失敗と同じ扱い）。
+- どちらでも、もともと止まっていたアプリは止めたままにする。
 - 安全策: `manage`、再ログインから 10 分以内、本番アプリでは `confirm` の slug、操作のロックと restic の操作のロックの両方を取る（デプロイや別の復旧と重ねない）。全体で 2 時間で打ち切る。
 - API: 一覧と 1 件とログは `GET /api/apps/{slug}/pitr/restores`、`.../{id}`、`.../{id}/logs`（閲覧以上）。アプリのパスの下に置き、ロールの判定をアプリに揃える。
-- 記録: `pitr_restores`（`id`、`app_id`、`target_time`、使ったベースバックアップのスナップショットの ID、restore-trash のパス、`status`、`error`、`actor`、開始と終了の時刻）。ログは `/var/lib/koroku/apps/<slug>/pitr-restores/<id>.log`。`koroku` の再起動で中断した復旧は、起動時に `failed` にし、アプリは止めたままにする（ログの末尾に、restore-trash のパスと戻し方を書く）。操作の記録（10.7）は `db.pitr_restored`。
+- 記録: `pitr_restores`（`id`、`app_id`、`target_time`、使ったベースバックアップのスナップショットの ID、restore-trash のパス、`status`、`error`、`actor`、開始と終了の時刻）。ログは `/var/lib/koroku/apps/<slug>/pitr-restores/<id>.log`。`koroku` の再起動で中断した復旧は、起動時に `failed` にし、アプリは止めたままにする。途中までのコピー（`partial.` で始まるディレクトリ）は消す。ログの末尾には、欠けのないコピーがあれば restore-trash のパスと戻し方を、なければデータディレクトリが元のままであることを書く。操作の記録（10.7）は `db.pitr_restored`。
 
 **ほかの機能との関係**
 
