@@ -702,6 +702,53 @@ func TestStaleAfter(t *testing.T) {
 	}
 }
 
+// TestRecoverDoesNotWaitForDocker starts koroku's recovery while Docker does
+// not answer: the interrupted drill is settled at once, the call returns,
+// and no drill starts until what is left on the host has been removed.
+func TestRecoverDoesNotWaitForDocker(t *testing.T) {
+	e := newEnv(t)
+	e.snapshot("aaaa0001", backup.KindVolume, "uploads", time.Hour)
+	interrupted, err := e.st.StartRestoreDrill(context.Background(), e.app.ID, store.DrillTriggerScheduled, store.DrillScopeAll, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := make(chan struct{})
+	e.run.Handler = func(ctx context.Context, cmd runner.Cmd) (string, error) {
+		<-answer
+		return e.handle(ctx, cmd)
+	}
+
+	returned := make(chan (<-chan struct{}), 1)
+	go func() { returned <- e.s.Recover(context.Background()) }()
+	var removed <-chan struct{}
+	select {
+	case removed = <-returned:
+	case <-time.After(5 * time.Second):
+		close(answer)
+		t.Fatal("Recover waits for Docker")
+	}
+	if got, _ := e.st.GetRestoreDrill(context.Background(), interrupted.ID); got.Status != store.DrillFailed {
+		t.Errorf("the interrupted drill = %+v, want failed before Recover returns", got)
+	}
+	select {
+	case <-removed:
+		t.Error("the removal is reported as done before Docker answered")
+	default:
+	}
+	if _, err := e.s.Start(context.Background(), e.app, ""); !errors.Is(err, ErrBusy) {
+		t.Errorf("Start during the removal = %v, want ErrBusy", err)
+	}
+
+	close(answer)
+	select {
+	case <-removed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the removal did not finish")
+	}
+	// Start no longer answers ErrBusy (runManual fails the test on an error).
+	e.runManual("")
+}
+
 func TestRecoverRemovesLeftovers(t *testing.T) {
 	e := newEnv(t)
 	d, err := e.st.StartRestoreDrill(context.Background(), e.app.ID, store.DrillTriggerScheduled, store.DrillScopeAll, testNow)
@@ -720,7 +767,7 @@ func TestRecoverRemovesLeftovers(t *testing.T) {
 		}
 		return "", nil
 	}
-	e.s.Recover(context.Background())
+	<-e.s.Recover(context.Background())
 	got, _ := e.st.GetRestoreDrill(context.Background(), d.ID)
 	if got.Status != store.DrillFailed {
 		t.Errorf("interrupted drill = %+v", got)

@@ -108,7 +108,7 @@ func (s *Service) runDue(ctx context.Context) bool {
 		busy()
 		switch {
 		case errors.Is(err, ErrBusy), errors.Is(err, drain.ErrDraining):
-			s.opts.Logger.Info("restore drills wait: the backup repository is in use")
+			s.opts.Logger.Info("restore drills wait", "reason", err)
 			return false
 		case err != nil:
 			s.opts.Logger.Error("scheduled restore drill failed to start", "app", app.Slug, "error", err)

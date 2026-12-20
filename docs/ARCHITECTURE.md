@@ -2684,7 +2684,7 @@ PostgreSQL の DB を、指定した時刻（秒の単位）の状態に戻す�
 - イメージは手元にあるものだけを使う（`pull_policy: never`）。ビルドしたアプリのイメージはリリースごとのタグで残っている（6 章）。
 - 資源の上限: `cpus`、`mem_limit`（`memswap_limit` も同じ値にして swap を使わせない）、`pids_limit: 512`、`restart: "no"`。上限は `config.toml` の `[backup]` の `drill_cpus`（既定 1）と `drill_memory`（既定 `1g`）。起動の前にホストの空きメモリ（`/proc/meminfo` の `MemAvailable`）が上限より少なければ、起動せずに `read` に落とし、警告にする。本番アプリをメモリ不足に追い込まないため（6.2）。
 - 起動は `up -d --wait --pull never`。サービスに `healthcheck` があれば、healthy になるまで待ってから流し込む。なければ 20 秒待ってから流し込む（DB の起動を待つため。ダンプフックのサービスには `healthcheck` を書くことを勧める）。
-- 後片付け: 成功でも失敗でも `docker compose -p korokudrill-<slug>-<id> down --volumes --remove-orphans` と作業ディレクトリの削除を行う。`koroku` の再起動で中断した訓練は、起動時に失敗として記録し、同じ後片付けをする。名前が `korokudrill-<slug>-<id>` の形の Compose プロジェクトと、ラベル `dev.koroku.drill` の付いた volume が残っていれば、slug がこの `koroku` のアプリのものだけを起動時に消す。
+- 後片付け: 成功でも失敗でも `docker compose -p korokudrill-<slug>-<id> down --volumes --remove-orphans` と作業ディレクトリの削除を行う。`koroku` の再起動で中断した訓練は、起動時に失敗として記録し、同じ後片付けをする。名前が `korokudrill-<slug>-<id>` の形の Compose プロジェクトと、ラベル `dev.koroku.drill` の付いた volume が残っていれば、slug がこの `koroku` のアプリのものだけを起動時に消す。起動時に待つのは失敗の記録までで、後片付けは裏で進める。後片付けは Docker に問い合わせるので、ホストの起動の直後は応答に時間がかかることがあり、それを待つと管理 UI と API の待ち受けが遅れるため。後片付けが終わるまでは、訓練を始めない（手動は `409 busy`、定期は待つ）。後片付けは名前で消すので、その間に始まった訓練のプロジェクトも消してしまうため。
 - 書き出した Compose ファイルは環境変数の値を含むので、作業ディレクトリ（0700）に 0600 で置き、後片付けで消す。訓練のログには、10.6 と同じくアプリの環境変数の値を伏せ字にして書き、ダンプの中身は書かない。
 
 **リポジトリの扱い**

@@ -1012,7 +1012,7 @@ GitHub 側の失敗は `404 repo_not_found`（リポジトリ・ref・ファイ�
 - `check` はどこまで確かめたか。`restored`（volume を書き出して検証した）/ `loaded`（隔離した環境でロードフックが流し込んだ）/ `read`（ダンプを読み出しただけ）/ 空（戻していない）。
 - `reason` は、そのまま戻せなかったときの理由。`no_snapshot`（スナップショットがない。失敗）/ `stale`（最新のスナップショットが古い。警告）/ `disk`（ディスクの空きが足りず、volume は戻しておらず、ダンプは流し込まずに読み出しだけ。警告）/ `memory`（メモリが足りず読み出しだけ。警告）/ `no_load_hook`（ロードフックがなく読み出しだけ）/ `not_deployed`（いまのリリースがなく読み出しだけ）/ `unsupported`（ロードフックのサービスが `secrets` か `configs` を使い、隔離して起動できないので読み出しだけ。警告）/ `error`（戻すか流し込むのに失敗した）/ 空。`message` はその詳細（英語。環境変数の値は伏せ字）。
 
-`POST .../restore-drills` の断り方: リポジトリをほかのバックアップの操作が使っていれば `409 busy`、スナップショットがそのアプリの volume かダンプのものでなければ `404 snapshot_not_found`、まだ 1 回もバックアップを取っておらずリポジトリがなければ `409 no_backups`、volume もダンプフックもないアプリは `422 nothing_to_drill`、バックアップが未設定なら `503 not_configured`。
+`POST .../restore-drills` の断り方: リポジトリをほかのバックアップの操作が使っているか、`koroku` の起動の直後で、中断した訓練の後片付けが終わっていなければ `409 busy`、スナップショットがそのアプリの volume かダンプのものでなければ `404 snapshot_not_found`、まだ 1 回もバックアップを取っておらずリポジトリがなければ `409 no_backups`、volume もダンプフックもないアプリは `422 nothing_to_drill`、バックアップが未設定なら `503 not_configured`。
 
 `GET /api/apps/{slug}/pitr`: そのアプリの時点指定の復旧（ARCHITECTURE 10.9）。閲覧以上で読める。
 

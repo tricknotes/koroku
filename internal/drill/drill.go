@@ -42,7 +42,8 @@ var (
 	// ErrNotConfigured is returned when backups are not configured.
 	ErrNotConfigured = errors.New("backups are not configured")
 	// ErrBusy is returned when another backup operation holds the
-	// repository.
+	// repository, and right after a start of koroku, while what interrupted
+	// drills left on the host is being removed (Recover).
 	ErrBusy = errors.New("another backup operation is in progress")
 	// ErrNoBackups is returned while the repository does not exist: no
 	// backup has run yet.
@@ -149,6 +150,9 @@ type Service struct {
 
 	mu   sync.Mutex
 	base context.Context
+	// removing is open while Recover removes what interrupted drills left
+	// on the host.
+	removing chan struct{}
 }
 
 // New returns a Service. It runs nothing.
@@ -294,6 +298,9 @@ type job struct {
 func (s *Service) prepare(ctx context.Context, app store.App, trigger, snapshotID string) (*job, error) {
 	if s.opts.Repository == nil {
 		return nil, ErrNotConfigured
+	}
+	if s.removingLeftovers() {
+		return nil, fmt.Errorf("%w: what interrupted drills left on the host is being removed", ErrBusy)
 	}
 	record := func(sess Session, plan []planned, startErr error) (*job, error) {
 		scope := store.DrillScopeAll

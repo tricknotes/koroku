@@ -14,6 +14,7 @@ import (
 
 	"github.com/tricknotes/koroku/internal/compose"
 	"github.com/tricknotes/koroku/internal/runner"
+	"github.com/tricknotes/koroku/internal/store"
 )
 
 // upWaitTimeout bounds how long `up --wait` waits for the service to be
@@ -246,17 +247,51 @@ func (s *Service) docker(ctx context.Context, dir string, out io.Writer, args ..
 	return nil
 }
 
-// Recover cleans up after a previous process: drills it left running are
-// recorded as failed, and the drill projects, volumes and scratch
-// directories of this koroku's apps still on the host are removed. It is
-// called once at startup, before the schedule runs. Drill projects of
-// apps this koroku does not have are left alone: they belong to another
-// koroku on the same Docker host.
-func (s *Service) Recover(ctx context.Context) {
+// Recover settles what a restart of koroku interrupted. The drills that
+// were running are recorded as failed before it returns. What they left on
+// the host (the drill projects, volumes and scratch directories of this
+// koroku's apps) is removed in the background: that asks Docker, which can
+// take long to answer right after a boot, and nothing else of koroku's start
+// waits for it. No drill starts until the removal is done (ErrBusy): it goes
+// by name, and would take a new drill's project with it. The returned
+// channel is closed when the removal is done.
+//
+// Drill projects of apps this koroku does not have are left alone: they
+// belong to another koroku on the same Docker host.
+func (s *Service) Recover(ctx context.Context) <-chan struct{} {
 	drills, err := s.opts.Store.FailInterruptedRestoreDrills(ctx, s.opts.Clock.Now())
 	if err != nil {
 		s.opts.Logger.Error("recovering interrupted restore drills failed", "error", err)
 	}
+	done := make(chan struct{})
+	s.mu.Lock()
+	s.removing = done
+	s.mu.Unlock()
+	go func() {
+		defer close(done)
+		s.removeLeftovers(ctx, drills)
+	}()
+	return done
+}
+
+// removingLeftovers reports whether the removal Recover started is still
+// going on.
+func (s *Service) removingLeftovers() bool {
+	s.mu.Lock()
+	removing := s.removing
+	s.mu.Unlock()
+	if removing == nil {
+		return false
+	}
+	select {
+	case <-removing:
+		return false
+	default:
+		return true
+	}
+}
+
+func (s *Service) removeLeftovers(ctx context.Context, drills []store.RestoreDrill) {
 	apps, err := s.opts.Store.ListApps(ctx)
 	if err != nil {
 		s.opts.Logger.Error("listing apps to clean up restore drills failed", "error", err)
