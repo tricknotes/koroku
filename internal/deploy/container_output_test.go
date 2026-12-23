@@ -109,7 +109,7 @@ func TestFailureLinePicksTheErrorMessage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := failureLine(tt.output); got != tt.want {
+			if got := failureLine(tt.output, nil); got != tt.want {
 				t.Errorf("failureLine = %q, want %q", got, tt.want)
 			}
 		})

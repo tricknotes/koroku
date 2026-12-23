@@ -119,12 +119,19 @@ func (e *Engine) projectOnly(app store.App) compose.Invocation {
 // runCompose runs a compose command outside of a deployment. Output is kept
 // only to explain a failure.
 func (e *Engine) runCompose(ctx context.Context, inv compose.Invocation, dir string, sub ...string) error {
+	return e.runComposeMasked(ctx, nil, inv, dir, sub...)
+}
+
+// runComposeMasked is runCompose with the secrets of masker hidden in the
+// error, for a command that is given a registry credential. They are masked
+// before the output is cut, like in failureLine.
+func (e *Engine) runComposeMasked(ctx context.Context, masker *secrets.Masker, inv compose.Invocation, dir string, sub ...string) error {
 	var output bytes.Buffer
 	err := e.opts.Runner.Run(ctx, runner.Cmd{
 		Name: "docker", Args: inv.Args(sub...), Env: inv.Env(), CleanEnv: true, Dir: dir, Stdout: &output, Stderr: &output,
 	})
 	if err != nil {
-		err = fmt.Errorf("docker compose %s: %w: %s", sub[0], err, lastOutputLine(output.String()))
+		err = fmt.Errorf("docker compose %s: %w: %s", sub[0], err, lastOutputLine(masker.Mask(output.String())))
 		if sub[0] == "up" && ctx.Err() == nil && outputHasRegistryAuthFailure(output.String()) {
 			return &RegistryAuthError{Configured: inv.DockerConfig != "", Err: err}
 		}
@@ -133,11 +140,14 @@ func (e *Engine) runCompose(ctx context.Context, inv compose.Invocation, dir str
 	return nil
 }
 
+// outputLineMax caps the command output added to an error, in bytes.
+const outputLineMax = 300
+
 func lastOutputLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	last := strings.TrimSpace(lines[len(lines)-1])
-	if len(last) > 300 {
-		last = last[:300]
+	if len(last) > outputLineMax {
+		last = last[:outputLineMax]
 	}
 	return last
 }
@@ -242,8 +252,12 @@ func (e *Engine) upCurrent(ctx context.Context, app store.App, services ...strin
 		return err
 	}
 	// A missing image is pulled with the app's own registry login.
-	if inv.DockerConfig, err = e.registryConfig(ctx, app, secrets.NewMasker()); err != nil {
+	masker := secrets.NewMasker()
+	if inv.DockerConfig, err = e.registryConfig(ctx, app, masker); err != nil {
 		return err
+	}
+	run := func(ctx context.Context, inv compose.Invocation, dir string, sub ...string) error {
+		return e.runComposeMasked(ctx, masker, inv, dir, sub...)
 	}
 	if err := e.revalidate(ctx, app, *app.CurrentDeploymentID, meta.ComposeFile, inv.DockerConfig); err != nil {
 		return fmt.Errorf("the release cannot be started as it is (deploy the app again): %w", err)
@@ -251,9 +265,9 @@ func (e *Engine) upCurrent(ctx context.Context, app store.App, services ...strin
 	if len(services) == 0 {
 		// The whole release, in the app's colour when it has the
 		// blue/green form (ARCHITECTURE 7.2).
-		return e.upRelease(ctx, app, *app.CurrentDeploymentID, inv.DockerConfig, e.runCompose)
+		return e.upRelease(ctx, app, *app.CurrentDeploymentID, inv.DockerConfig, run)
 	}
-	return e.runCompose(ctx, inv, dir, e.upArgs(services...)...)
+	return run(ctx, inv, dir, e.upArgs(services...)...)
 }
 
 // waitSeconds is WaitTimeout as the --wait-timeout of docker compose.

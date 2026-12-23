@@ -3,10 +3,12 @@
 package integration
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,5 +154,60 @@ func TestAppWithRegistryCredentialStillPullsPublicImages(t *testing.T) {
 	}
 	if got := page(t, app.HostPort)[""]; !strings.HasPrefix(got, "image-app") {
 		t.Errorf("page = %q", got)
+	}
+}
+
+// newRedirectingRegistry serves the manifest of one image to anyone and
+// redirects its blobs to a signed URL that is refused, the way a registry
+// that keeps its blobs in an object store does once the signature expired.
+func newRedirectingRegistry(t *testing.T, signature string) (host string) {
+	t.Helper()
+	digest := func(b string) string { return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(b))) }
+	const manifestType = "application/vnd.docker.distribution.manifest.v2+json"
+	config, layer := `{"architecture":"amd64","os":"linux"}`, "layer"
+	manifest := fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,`+
+		`"config":{"mediaType":"application/vnd.docker.container.image.v1+json","size":%d,"digest":%q},`+
+		`"layers":[{"mediaType":"application/vnd.docker.image.rootfs.diff.tar.gzip","size":%d,"digest":%q}]}`,
+		manifestType, len(config), digest(config), len(layer), digest(layer))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch {
+		case strings.HasPrefix(req.URL.Path, "/signed/"):
+			w.WriteHeader(http.StatusForbidden)
+		case strings.Contains(req.URL.Path, "/blobs/"):
+			http.Redirect(w, req, "/signed/blob?se=2026&sig="+signature, http.StatusTemporaryRedirect)
+		case strings.Contains(req.URL.Path, "/manifests/"):
+			w.Header().Set("Content-Type", manifestType)
+			w.Header().Set("Docker-Content-Digest", digest(manifest))
+			_, _ = w.Write([]byte(manifest))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return strings.Replace(strings.TrimPrefix(srv.URL, "http://"), "127.0.0.1", "localhost", 1)
+}
+
+// TestFailedDownloadHidesTheSignedURL checks the message BuildKit really
+// prints when a signed URL is refused: it holds the URL, and neither the
+// deploy log nor the deployment's error may show the signature.
+func TestFailedDownloadHidesTheSignedURL(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	signature := "it-signature-" + e.suffix
+	source := newRepo(t, "")
+	source.write("compose.yaml", "services:\n  web:\n    build: .\n")
+	source.write("Dockerfile", fmt.Sprintf("FROM %s/koroku-it/signed:1\n", newRedirectingRegistry(t, signature)))
+	sha := source.commit("Base image behind a signed URL")
+	slug := e.slug("regsigned")
+	e.createApp(slug, source.url())
+
+	d := e.deploy(slug, map[string]string{"sha": sha})
+	log := e.logText(d.ID)
+	if d.Status != "failed" {
+		t.Fatalf("deployment %s, want failed\n%s", d.Status, log)
+	}
+	if strings.Contains(log+d.Error, signature) {
+		t.Errorf("the signature leaked: %s\n%s", d.Error, log)
+	}
+	if !strings.Contains(log, "/signed/blob?se=[MASKED]&sig=[MASKED]") {
+		t.Errorf("BuildKit did not print the signed URL:\n%s", log)
 	}
 }

@@ -3,6 +3,7 @@ package secrets
 import (
 	"bytes"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ const (
 type Masker struct {
 	mu      sync.RWMutex
 	secrets []string // sorted longest first so overlapping values mask fully
+	queries bool     // see MaskRequestQueries
 }
 
 // NewMasker returns a Masker for the given secret values.
@@ -55,6 +57,37 @@ func (m *Masker) Add(values ...string) {
 	sort.SliceStable(m.secrets, func(i, j int) bool { return len(m.secrets[i]) > len(m.secrets[j]) })
 }
 
+// MaskRequestQueries makes Mask also hide the query values of the URLs in
+// reports of a failed HTTP request. A registry redirects a download to a
+// signed URL, whose signature or token is known only to Docker and the
+// registry, and BuildKit prints the whole URL when that request fails. URLs
+// elsewhere in the output are left alone.
+func (m *Masker) MaskRequestQueries() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.queries = true
+}
+
+// failedRequestURL finds the URL in the error of Go's HTTP client
+// (`Get "https://...": dial tcp ...`) and in containerd's error for an
+// unexpected status (`unexpected status from GET request to https://...: 403
+// Forbidden`). The groups are the part up to the query, and the query.
+var failedRequestURL = regexp.MustCompile(`(\b(?:(?:Get|Head|Post|Put) \\?"|request to )https?://[^\s"?\\]+\?)([^\s"\\]+)`)
+
+// queryValue finds the values in a query. A colon that ends the query
+// belongs to the message around the URL.
+var queryValue = regexp.MustCompile(`=([^&]+?)(&|:?$)`)
+
+func maskRequestQueries(s string) string {
+	if !strings.Contains(s, "://") {
+		return s
+	}
+	return failedRequestURL.ReplaceAllStringFunc(s, func(match string) string {
+		parts := failedRequestURL.FindStringSubmatch(match)
+		return parts[1] + queryValue.ReplaceAllString(parts[2], "="+Placeholder+"$2")
+	})
+}
+
 // Mask returns s with every registered secret replaced by Placeholder.
 func (m *Masker) Mask(s string) string {
 	if m == nil {
@@ -71,6 +104,9 @@ func (m *Masker) Mask(s string) string {
 		} else {
 			s = replaceWholeWord(s, secret)
 		}
+	}
+	if m.queries {
+		s = maskRequestQueries(s)
 	}
 	return s
 }

@@ -273,3 +273,39 @@ func TestLineWriterBoundsUnterminatedOutput(t *testing.T) {
 		t.Errorf("output lost or duplicated bytes: %d", strings.Count(out.String(), "a"))
 	}
 }
+
+func TestMaskRequestQueries(t *testing.T) {
+	const blob = "https://blobs.example.com/ghcr1/sha256:77cf"
+	tests := map[string]struct{ in, want string }{
+		"unreachable": {
+			`httpReadSeeker: failed open: failed to do request: Get "` + blob + `?se=2026&sig=S1GN%3D&token=T0KEN": dial tcp 203.0.113.7:443: i/o timeout`,
+			`httpReadSeeker: failed open: failed to do request: Get "` + blob + `?se=[MASKED]&sig=[MASKED]&token=[MASKED]": dial tcp 203.0.113.7:443: i/o timeout`,
+		},
+		"unexpected status": {
+			`unexpected status from GET request to ` + blob + `?se=2026&sig=S1GN: 403 Forbidden`,
+			`unexpected status from GET request to ` + blob + `?se=[MASKED]&sig=[MASKED]: 403 Forbidden`,
+		},
+		"quoted once more": {
+			`msg="Get \"` + blob + `?sig=S1GN\": EOF"`,
+			`msg="Get \"` + blob + `?sig=[MASKED]\": EOF"`,
+		},
+		"two in a line": {
+			`Get "https://a.example.com/x?sig=S1GN": EOF; Head "https://b.example.com/y?sig=S1GN": EOF`,
+			`Get "https://a.example.com/x?sig=[MASKED]": EOF; Head "https://b.example.com/y?sig=[MASKED]": EOF`,
+		},
+		"no query":            {`Get "` + blob + `": EOF`, `Get "` + blob + `": EOF`},
+		"not a request error": {`see https://docs.example.com/search?q=boot for help`, `see https://docs.example.com/search?q=boot for help`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			m := NewMasker()
+			if got := m.Mask(tt.in); got != tt.in {
+				t.Errorf("masked without MaskRequestQueries: %q", got)
+			}
+			m.MaskRequestQueries()
+			if got := m.Mask(tt.in); got != tt.want {
+				t.Errorf("Mask = %q\nwant   %q", got, tt.want)
+			}
+		})
+	}
+}
