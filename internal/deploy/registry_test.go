@@ -263,17 +263,20 @@ func TestStartErrorHidesTheRegistryToken(t *testing.T) {
 }
 
 func TestMissingTagExplainsTheCIImage(t *testing.T) {
-	tests := map[string]string{
-		"Docker Hub": " web Error manifest for octo/web:sha-0123abc not found: manifest unknown: manifest unknown\n",
-		"GHCR":       " web Error manifest unknown\nError response from daemon: manifest unknown\n",
+	const image = "ghcr.io/octo/web:sha-0123abc"
+	tests := map[string]struct{ sub, output string }{
+		"Docker Hub":             {"pull", " web Error manifest for octo/web:sha-0123abc not found: manifest unknown: manifest unknown\n"},
+		"GHCR":                   {"pull", " web Error manifest unknown\nError response from daemon: manifest unknown\n"},
+		"containerd image store": {"pull", "Error response from daemon: failed to resolve reference \"" + image + "\": " + image + ": not found\n"},
+		"BuildKit":               {"build", "failed to solve: " + image + ": failed to resolve source metadata for " + image + ": " + image + ": not found\n"},
 	}
-	for name, output := range tests {
+	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, nil)
 			h.createApp("blog")
 			h.onCompose = func(_ context.Context, sub string, cmd runner.Cmd) error {
-				if sub == "pull" {
-					_, _ = io.WriteString(cmd.Stderr, output)
+				if sub == tt.sub {
+					_, _ = io.WriteString(cmd.Stderr, tt.output)
 					return &runner.ExitError{Cmd: "docker", Code: 1}
 				}
 				return nil
@@ -358,6 +361,21 @@ func TestStartUsesTheAppsRegistryCredential(t *testing.T) {
 	}
 	if _, err := os.Stat(h.engine.DockerConfigDir("blog")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("dir after forget: %v", err)
+	}
+}
+
+func TestLooksLikeMissingImage(t *testing.T) {
+	for line, want := range map[string]bool{
+		`Error response from daemon: manifest unknown`:                                                                                 true,
+		`failed to resolve reference "ghcr.io/octo/app:1": ghcr.io/octo/app:1: not found`:                                              true,
+		`failed to solve: ghcr.io/octo/app:1: failed to resolve source metadata for ghcr.io/octo/app:1: ghcr.io/octo/app:1: not found`: true,
+		`failed to solve: failed to compute cache key: failed to calculate checksum of ref a::b: "/nope": not found`:                   false,
+		`sh: ./setup: not found`: false,
+		`failed to resolve reference "ghcr.io/octo/app:1": failed to do request: Head "https://ghcr.io/v2/": dial tcp: i/o timeout`: false,
+	} {
+		if got := looksLikeMissingImage(line); got != want {
+			t.Errorf("%q: got %v, want %v", line, got, want)
+		}
 	}
 }
 

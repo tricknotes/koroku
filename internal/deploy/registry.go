@@ -171,9 +171,17 @@ func outputHasRegistryAuthFailure(out string) bool {
 
 // looksLikeMissingImage reports whether a line says the registry has no
 // image for a tag. Docker Hub prints "manifest for <image> not found:
-// manifest unknown: manifest unknown", GHCR a bare "manifest unknown".
+// manifest unknown: manifest unknown", GHCR a bare "manifest unknown". With
+// the containerd image store, and in BuildKit, the line says instead that
+// resolving the image ended in "not found"; other lines with those words are
+// about something else, such as a file a COPY names.
 func looksLikeMissingImage(line string) bool {
-	return strings.Contains(strings.ToLower(line), "manifest unknown")
+	l := strings.ToLower(line)
+	if strings.Contains(l, "manifest unknown") {
+		return true
+	}
+	return strings.HasSuffix(strings.TrimSpace(l), ": not found") &&
+		(strings.Contains(l, "failed to resolve reference ") || strings.Contains(l, "failed to resolve source metadata for "))
 }
 
 // ErrImageNotFound wraps a build, pull or up that failed because the
@@ -183,7 +191,7 @@ var ErrImageNotFound = errors.New("the registry has no image with that tag yet; 
 
 // logMissingImageHint explains a missing tag in the deploy log.
 func logMissingImageHint(log *deployLog) {
-	log.Printf("The registry has no image with that tag (manifest unknown). If CI builds an image for each commit, the image of this commit may not be pushed yet: deploy again once the workflow has finished. For automatic deploys, set the workflow to wait for in the app's settings.")
+	log.Printf("The registry has no image with that tag. If CI builds an image for each commit, the image of this commit may not be pushed yet: deploy again once the workflow has finished. If it has finished, check that it pushed the tag of this commit. For automatic deploys, set the workflow to wait for in the app's settings.")
 }
 
 func looksLikeRegistryAuthFailure(line string) bool {
