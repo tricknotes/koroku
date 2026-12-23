@@ -198,8 +198,8 @@ func TestServeStartsWhileCaddyIsUnreachable(t *testing.T) {
 
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.toml")
-	configText := fmt.Sprintf("base_domain = \"dev.example.com\"\nlisten = \"127.0.0.1:0\"\ndata_dir = %q\nmaster_key_file = %q\n[caddy]\nadmin_url = \"http://%s\"\n",
-		filepath.Join(dir, "data"), filepath.Join(dir, "master.key"), deadAddr)
+	configText := fmt.Sprintf("base_domain = \"dev.example.com\"\nlisten = \"127.0.0.1:0\"\ndata_dir = %q\nmaster_key_file = %q\n[caddy]\nadmin_url = \"http://%s\"\nerror_pages_dir = %q\n",
+		filepath.Join(dir, "data"), filepath.Join(dir, "master.key"), deadAddr, filepath.Join(dir, "error-pages"))
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +226,9 @@ func TestServeStartsWhileCaddyIsUnreachable(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "loading the Caddy configuration failed") {
 		t.Errorf("the failed load was not logged:\n%s", logs.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "error-pages")); err != nil {
+		t.Errorf("the directory of the error pages was not created: %v", err)
 	}
 	cancel()
 	select {
@@ -276,7 +279,7 @@ func TestInsecureNoAuthIsAllowedBehindLoopbackCaddy(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.toml")
 	configText := fmt.Sprintf("base_domain = \"dev.localhost\"\nlisten = \"127.0.0.1:0\"\ndata_dir = %q\nmaster_key_file = %q\n"+
-		"[caddy]\nadmin_url = \"http://127.0.0.1:1\"\nlisten_ip = \"127.0.0.1\"\ninternal_ca = true\naccess_log_dir = \"\"\n",
+		"[caddy]\nadmin_url = \"http://127.0.0.1:1\"\nlisten_ip = \"127.0.0.1\"\ninternal_ca = true\naccess_log_dir = \"\"\nerror_pages_dir = \"\"\n",
 		filepath.Join(dir, "data"), filepath.Join(dir, "master.key"))
 	if err := os.WriteFile(configPath, []byte(configText), 0o600); err != nil {
 		t.Fatal(err)

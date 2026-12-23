@@ -31,6 +31,7 @@ import type {
   Domain,
   DomainList,
   EnvList,
+  ErrorPage,
   RegistryCredential,
   RegistryCredentialInput,
   EnvPresets,
@@ -521,6 +522,25 @@ export default class ApiService extends Service {
     return this.request<RegistryCredential>(
       'DELETE',
       `/api/apps/${seg(slug)}/registry-credential`,
+    );
+  }
+
+  // Error page
+
+  getErrorPage(slug: string): Promise<ErrorPage> {
+    return this.request<ErrorPage>('GET', `/api/apps/${seg(slug)}/error-page`);
+  }
+
+  putErrorPage(slug: string, html: string): Promise<ErrorPage> {
+    return this.request<ErrorPage>('PUT', `/api/apps/${seg(slug)}/error-page`, {
+      body: { html },
+    });
+  }
+
+  deleteErrorPage(slug: string): Promise<ErrorPage> {
+    return this.request<ErrorPage>(
+      'DELETE',
+      `/api/apps/${seg(slug)}/error-page`,
     );
   }
 

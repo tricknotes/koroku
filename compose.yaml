@@ -79,6 +79,10 @@ services:
     command: ["caddy", "run", "--resume", "--config", "/etc/caddy/koroku-initial.json"]
     volumes:
       - ./deploy/caddy-initial.json:/etc/caddy/koroku-initial.json:ro
+      # The error pages of the apps (data/dev/error-pages), at the path koroku
+      # puts in the configuration. The checkout is mounted instead of that
+      # directory because Docker would create a missing one owned by root.
+      - ${PWD}:${PWD}:ro
       - caddy-data:/data
       - caddy-config:/config
     healthcheck:

@@ -197,6 +197,35 @@ func TestWakeTakingTooLongAsksToRetry(t *testing.T) {
 	}
 }
 
+// The page of the app takes the place of koroku's when the app cannot be
+// started, but not while it starts: that page loads itself again.
+func TestWakeAnswersThePageOfTheApp(t *testing.T) {
+	const custom = "<h1>Back soon</h1>"
+	browser := map[string]string{"Accept": "text/html"}
+	newFixture := func(mutate func(*Options)) *wakeFixture {
+		f := newWakeFixture(t, mutate)
+		if err := f.srv.store.PutErrorPage(context.Background(), store.ErrorPage{AppID: f.app.ID, HTML: custom, UpdatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+
+	f := newFixture(nil)
+	f.waker.err = errors.New("did not start")
+	if rec := f.forwarded(http.MethodGet, "/", "", "blog", browser); rec.Code != http.StatusBadGateway || rec.Body.String() != custom {
+		t.Errorf("failed wake: %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.forwarded(http.MethodGet, "/", "", "blog", nil); strings.Contains(rec.Body.String(), custom) {
+		t.Errorf("a client that does not accept HTML got it: %s", rec.Body)
+	}
+
+	f = newFixture(func(o *Options) { o.WakeHold = 20 * time.Millisecond })
+	f.waker.block = true
+	if rec := f.forwarded(http.MethodGet, "/", "", "blog", browser); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "起動しています") {
+		t.Errorf("starting: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // An app that is awake but refuses the connection (it crashed, say) gets
 // the page Caddy would answer with.
 func TestForwardingToADeadAppAnswersThePage(t *testing.T) {

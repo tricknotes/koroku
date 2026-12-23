@@ -961,6 +961,76 @@ route('DELETE', '/api/apps/:slug/registry-credential', (context) => {
   return registryJSON(null);
 });
 
+// The error page of an app (ARCHITECTURE 8.5): blog has one.
+const BLOG_ERROR_PAGE = `<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ただいまメンテナンス中です</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center;
+         padding: 24px; box-sizing: border-box; text-align: center;
+         font-family: system-ui, sans-serif; color: #1e3a34; background: #eef7f3; }
+  h1 { font-size: 22px; }
+</style>
+</head>
+<body>
+<h1>ただいまメンテナンス中です</h1>
+<p>しばらくしてから、もう一度開いてください。</p>
+</body>
+</html>
+`;
+
+function errorPageOf(context) {
+  const app = appOf(context);
+  context.state.errorPages ??= new Map([
+    [
+      'blog',
+      {
+        html: BLOG_ERROR_PAGE,
+        updated_at: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(),
+      },
+    ],
+  ]);
+  return { app, saved: context.state.errorPages.get(app.slug) };
+}
+
+function errorPageJSON(context) {
+  const { saved } = errorPageOf(context);
+  return {
+    available: context.scenario !== 'unconfigured',
+    configured: Boolean(saved),
+    html: saved?.html ?? '',
+    updated_at: saved?.updated_at ?? null,
+  };
+}
+
+route('GET', '/api/apps/:slug/error-page', errorPageJSON);
+route('PUT', '/api/apps/:slug/error-page', (context) => {
+  const { app, saved } = errorPageOf(context);
+  const html = String(context.body.html ?? '').replaceAll('\r\n', '\n');
+  const bytes = Buffer.byteLength(html);
+  if (!html.trim() || bytes > 64 * 1024) {
+    throw new HttpError(422, 'validation_failed', { html: 'is not valid' });
+  }
+  if (saved?.html !== html) {
+    context.state.errorPages.set(app.slug, {
+      html,
+      updated_at: new Date().toISOString(),
+    });
+    record(context, app.slug, 'error_page.set', { created: !saved, bytes });
+  }
+  return errorPageJSON(context);
+});
+route('DELETE', '/api/apps/:slug/error-page', (context) => {
+  const { app, saved } = errorPageOf(context);
+  if (!saved) throw notFound('error_page_not_found');
+  context.state.errorPages.delete(app.slug);
+  record(context, app.slug, 'error_page.removed', {});
+  return errorPageJSON(context);
+});
+
 /**
  * What the repository needs at a commit, compared with the saved keys. The
  * body carries a `status` field of its own, so it is sent as `json`.

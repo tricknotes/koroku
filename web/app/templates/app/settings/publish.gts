@@ -7,6 +7,7 @@ import { pageTitle } from 'ember-page-title';
 import Banner from 'koroku-console/components/banner';
 import Button from 'koroku-console/components/button';
 import DomainList from 'koroku-console/components/domain-list';
+import ErrorPagePanel from 'koroku-console/components/error-page-panel';
 import ErrorMessage from 'koroku-console/components/error-message';
 import FormField from 'koroku-console/components/form-field';
 import Icon from 'koroku-console/components/icon';
@@ -17,6 +18,7 @@ import focusSection from 'koroku-console/modifiers/focus-section';
 import type ApiService from 'koroku-console/services/api';
 import type AppContext from 'koroku-console/utils/app-context';
 import { preventDefault, setChecked, setValue } from 'koroku-console/utils/dom';
+import ErrorPageEditor from 'koroku-console/utils/error-page-editor';
 import { can } from 'koroku-console/utils/roles';
 import type SectionController from 'koroku-console/utils/section-controller';
 import SettingsEditor, {
@@ -37,13 +39,14 @@ interface Signature {
 
 /**
  * How the app is published (ARCHITECTURE 9.1): the service and port that
- * take the requests, the domains (saved on their own, at once; 8.1) and
- * the access protection (8.3).
+ * take the requests, the domains (saved on their own, at once; 8.1), the
+ * access protection (8.3) and the error page (saved on its own; 8.5).
  */
 export default class AppSettingsPublishTemplate extends Component<Signature> {
   @service declare api: ApiService;
 
   editor: SettingsEditor;
+  errorPage: ErrorPageEditor;
 
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
@@ -52,6 +55,7 @@ export default class AppSettingsPublishTemplate extends Component<Signature> {
       args.model,
       PUBLISH_SETTINGS_FIELDS,
     );
+    this.errorPage = new ErrorPageEditor(this.api, args.model.app.slug);
   }
 
   /** The section a link led to: brought into view and focused. */
@@ -363,10 +367,22 @@ export default class AppSettingsPublishTemplate extends Component<Signature> {
             </div>
           </fieldset>
         </form>
+
+        <ErrorPagePanel
+          id="settings-error-page"
+          tabindex="-1"
+          data-settings-section="error-page"
+          @editor={{this.errorPage}}
+          @canEdit={{can this.app "manage"}}
+          {{focusSection (this.focuses "error-page")}}
+        />
       </div>
     </div>
 
-    <UnsavedSettingsGuard @editors={{array this.editor}} @what="設定" />
+    <UnsavedSettingsGuard
+      @editors={{array this.editor this.errorPage}}
+      @what="設定"
+    />
     <SettingsConfirm @editor={{this.editor}} />
   </template>
 }

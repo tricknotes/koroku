@@ -71,7 +71,7 @@ func (s *Server) wakeDispatch(next http.Handler) http.Handler {
 		}
 		if err != nil {
 			s.log.Error("loading the app to wake failed", "error", err)
-			writeErrorPage(w, r, http.StatusBadGateway, wakeFailedPage)
+			s.writeErrorPage(w, r, app, http.StatusBadGateway, wakeFailedPage)
 			return
 		}
 		if !caddy.IsCleanPath(r.URL.Path) {
@@ -86,12 +86,12 @@ func (s *Server) wakeDispatch(next http.Handler) http.Handler {
 func (s *Server) handleWake(w http.ResponseWriter, r *http.Request, app store.App) {
 	if app.DesiredState != store.DesiredRunning || app.CurrentDeploymentID == nil {
 		// Stopped meanwhile; Caddy is about to answer 503 itself.
-		writeErrorPage(w, r, http.StatusServiceUnavailable, errorpage.Stopped)
+		s.writeErrorPage(w, r, app, http.StatusServiceUnavailable, errorpage.Stopped)
 		return
 	}
 	if app.SleepingSince != nil {
 		if s.waker == nil {
-			writeErrorPage(w, r, http.StatusServiceUnavailable, wakeFailedPage)
+			s.writeErrorPage(w, r, app, http.StatusServiceUnavailable, wakeFailedPage)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), s.wakeHold)
@@ -103,10 +103,10 @@ func (s *Server) handleWake(w http.ResponseWriter, r *http.Request, app store.Ap
 			return // the client went away
 		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
 			w.Header().Set("Retry-After", strconv.Itoa(wakeRetryAfter))
-			writeErrorPage(w, r, http.StatusServiceUnavailable, wakeStartingPage)
+			s.writeErrorPage(w, r, app, http.StatusServiceUnavailable, wakeStartingPage)
 			return
 		default:
-			writeErrorPage(w, r, http.StatusBadGateway, wakeFailedPage)
+			s.writeErrorPage(w, r, app, http.StatusBadGateway, wakeFailedPage)
 			return
 		}
 	}
@@ -141,7 +141,7 @@ func (s *Server) proxyToApp(w http.ResponseWriter, r *http.Request, app store.Ap
 			if r.Context().Err() == nil {
 				s.log.Warn("proxying to a woken app failed", "app", app.Slug, "error", err)
 			}
-			writeErrorPage(w, r, http.StatusBadGateway, errorpage.NotResponding)
+			s.writeErrorPage(w, r, app, http.StatusBadGateway, errorpage.NotResponding)
 		},
 	}
 	proxy.ServeHTTP(w, r)
@@ -163,14 +163,24 @@ var (
 
 // writeErrorPage answers a browser with an HTML page and anything else with
 // one line of text, as Caddy does for the apps it cannot reach
-// (ARCHITECTURE 8.5).
-func writeErrorPage(w http.ResponseWriter, r *http.Request, status int, page errorpage.Page) {
+// (ARCHITECTURE 8.5). The page of the app, if it has one, takes the place of
+// koroku's, except of one that loads itself again.
+func (s *Server) writeErrorPage(w http.ResponseWriter, r *http.Request, app store.App, status int, page errorpage.Page) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	contentType, body := "text/plain; charset=utf-8", page.Text+"\n"
 	if errorpage.AcceptsHTML(r.Header.Get("Accept")) {
 		contentType, body = "text/html; charset=utf-8", page.HTML()
+		if page.Refresh == 0 && s.errorPagesAvailable() {
+			custom, err := s.store.GetErrorPage(r.Context(), app.ID)
+			switch {
+			case err == nil:
+				body = custom.HTML
+			case !errors.Is(err, store.ErrNotFound):
+				s.log.Error("loading the error page failed", "app", app.Slug, "error", err)
+			}
+		}
 	}
 	h.Set("Content-Type", contentType)
 	w.WriteHeader(status)

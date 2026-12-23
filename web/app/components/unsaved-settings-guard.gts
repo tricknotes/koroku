@@ -5,14 +5,20 @@ import type Owner from '@ember/owner';
 import type RouterService from '@ember/routing/router-service';
 import type Transition from '@ember/routing/transition';
 import ConfirmDialog from 'koroku-console/components/confirm-dialog';
-import type SettingsEditor from 'koroku-console/utils/settings-editor';
 
 const DEPLOY_ROUTE = 'app.deploy';
+
+/** Edits that are saved on their own; `save` resolves true once they are. */
+interface GuardedEditor {
+  readonly dirty: boolean;
+  readonly saving: boolean;
+  save: () => Promise<boolean>;
+}
 
 interface Signature {
   Args: {
     /** The edits of the page, each saved on its own. */
-    editors: SettingsEditor[];
+    editors: GuardedEditor[];
     /** What has unsaved changes, as the dialog names it ("設定"). */
     what: string;
   };
@@ -60,7 +66,7 @@ export default class UnsavedSettingsGuard extends Component<Signature> {
     return `${this.args.what}に保存していない変更があります。${ask}保存せずに進むと、変更は破棄されます。`;
   }
 
-  get dirty(): SettingsEditor[] {
+  get dirty(): GuardedEditor[] {
     return this.args.editors.filter((editor) => editor.dirty);
   }
 

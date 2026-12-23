@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tricknotes/koroku/internal/caddy"
+	"github.com/tricknotes/koroku/internal/errorpage"
 	"github.com/tricknotes/koroku/internal/store"
 )
 
@@ -24,6 +25,7 @@ type Settings struct {
 	ACMECA          string
 	ACMEEmail       string
 	AccessLogDir    string
+	ErrorPagesDir   string
 	ListenIP        string
 	InternalCA      bool
 }
@@ -39,6 +41,8 @@ type Router struct {
 	mu     sync.Mutex
 	loaded bool
 	last   [sha256.Size]byte
+
+	pagesMu sync.Mutex
 
 	statusMu     sync.Mutex
 	lastLoadedAt *time.Time
@@ -71,6 +75,17 @@ func (r *Router) recordResult(err error) {
 	r.lastLoadedAt, r.lastError = &now, ""
 }
 
+// recordPagesError keeps the error of the pages in the status next to a
+// configuration that is loaded, and drops it once they are written.
+func (r *Router) recordPagesError(err error) {
+	r.statusMu.Lock()
+	defer r.statusMu.Unlock()
+	r.lastError = ""
+	if err != nil {
+		r.lastError = err.Error()
+	}
+}
+
 // Build renders the Caddy configuration for the current database content.
 func (r *Router) Build(ctx context.Context) ([]byte, error) {
 	apps, err := r.Store.ListApps(ctx)
@@ -93,6 +108,7 @@ func (r *Router) Build(ctx context.Context) ([]byte, error) {
 		ACMECA:          r.Settings.ACMECA,
 		ACMEEmail:       r.Settings.ACMEEmail,
 		AccessLogDir:    r.Settings.AccessLogDir,
+		ErrorPagesDir:   r.Settings.ErrorPagesDir,
 		ListenIP:        r.Settings.ListenIP,
 		InternalCA:      r.Settings.InternalCA,
 	}
@@ -134,6 +150,22 @@ func DefaultHostname(slug, baseDomain string) string { return slug + "." + baseD
 // this process. Ordinary redeploys therefore do not reload the proxy.
 func (r *Router) Sync(ctx context.Context) error { return r.sync(ctx, false) }
 
+// SyncErrorPages makes the files with the error pages of the apps match the
+// database (ARCHITECTURE 8.5). Caddy reads them on each request, so nothing
+// is loaded. Every Sync does it, too.
+func (r *Router) SyncErrorPages(ctx context.Context) error {
+	if r.Settings.ErrorPagesDir == "" {
+		return nil
+	}
+	r.pagesMu.Lock()
+	defer r.pagesMu.Unlock()
+	pages, err := r.Store.ListErrorPages(ctx)
+	if err != nil {
+		return err
+	}
+	return errorpage.WriteDir(r.Settings.ErrorPagesDir, pages)
+}
+
 // DiscardAccessLog frees the disk that the access log of a deleted app
 // holds. The caller syncs first, so that the proxy writes no further
 // requests to the app into it.
@@ -148,6 +180,12 @@ func (r *Router) ForceSync(ctx context.Context) error { return r.sync(ctx, true)
 func (r *Router) sync(ctx context.Context, force bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A page that cannot be written must not hold back the routes: the
+	// visitors get koroku's own page instead. The status shows it.
+	pagesErr := r.SyncErrorPages(ctx)
+	if pagesErr != nil && r.Logger != nil {
+		r.Logger.Error("writing the error pages of the apps failed; will retry", "error", pagesErr)
+	}
 	config, err := r.Build(ctx)
 	if err != nil {
 		r.recordResult(err)
@@ -155,6 +193,7 @@ func (r *Router) sync(ctx context.Context, force bool) error {
 	}
 	sum := sha256.Sum256(config)
 	if !force && r.loaded && sum == r.last {
+		r.recordPagesError(pagesErr)
 		return nil
 	}
 	if err := r.Loader.Load(ctx, config); err != nil {
@@ -165,6 +204,7 @@ func (r *Router) sync(ctx context.Context, force bool) error {
 		return err
 	}
 	r.recordResult(nil)
+	r.recordPagesError(pagesErr)
 	changed := !r.loaded || sum != r.last
 	r.loaded, r.last = true, sum
 	if r.Logger != nil && changed {

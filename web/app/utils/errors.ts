@@ -51,6 +51,10 @@ const MESSAGES: Record<string, string> = {
   app_not_found: 'アプリが見つかりません。',
   deployment_not_found: 'デプロイが見つかりません。',
   domain_not_found: 'ドメインが見つかりません。',
+  error_page_not_found:
+    'エラーページは設定されていません。ほかの画面で既定に戻されたかもしれません。',
+  error_page_not_published:
+    '変更は保存しましたが、公開用のファイルを書き出せず、まだ反映されていません。5 分以内にもう一度試します。続くようなら、オーナーに koroku のログを確かめてもらってください。',
   registry_credential_not_found:
     'コンテナレジストリの認証は設定されていません。ほかの画面で削除されたかもしれません。',
   registry_denied:
@@ -203,6 +207,7 @@ const SPECIFIC_NOT_FOUND = new Set([
   'db_copy_not_found',
   'deployment_not_found',
   'domain_not_found',
+  'error_page_not_found',
   'registry_credential_not_found',
   'repo_not_found',
   'snapshot_not_found',

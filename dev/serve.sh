@@ -46,6 +46,8 @@ listen_ip = "127.0.0.1"
 internal_ca = true
 # Caddy runs as root in its container; its log files would not be readable here.
 access_log_dir = ""
+# Read by Caddy through the read-only mount of the checkout.
+error_pages_dir = "$state/error-pages"
 
 [storage]
 # The storage service of compose.yaml (Versity S3 Gateway), in place of production object storage.

@@ -46,6 +46,7 @@ function blogActivity() {
         { field: 'memory_limit', from: '512m', to: '768m' },
       ],
     }),
+    entry(5 * HOUR, OCTO, 'error_page.set', { created: true, bytes: 812 }),
     entry(6 * HOUR, OCTO, 'registry.set', {
       registry: 'ghcr.io',
       username: 'octo-bot',

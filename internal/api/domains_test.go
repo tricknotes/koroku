@@ -39,6 +39,16 @@ func (f *fakeDomainChecker) Check(ctx context.Context, d store.Domain) (store.Do
 type fakeRouter struct {
 	mu    sync.Mutex
 	calls int
+	// pages counts the calls of SyncErrorPages, which answers pagesErr.
+	pages    int
+	pagesErr error
+}
+
+func (f *fakeRouter) SyncErrorPages(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pages++
+	return f.pagesErr
 }
 
 func (f *fakeRouter) Sync(context.Context) error {
