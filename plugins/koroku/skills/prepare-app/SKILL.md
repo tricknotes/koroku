@@ -91,7 +91,7 @@ koroku は VPS 1 台で動く個人用の PaaS で、GitHub リポジトリの D
 | メモリ上限 | 512m を超えるサービスがあれば、その値と理由（koroku の設定タブのリソースのページで上げる） |
 | メモリの予約（本番だけ） | 本番アプリで、上限の半分（既定）では足りない、または予約の要らないサービスがあれば、その値（`0` で予約しない）。koroku の設定タブのリソースのページで入れる。Compose に `mem_reservation` や `oom_score_adj` を書いても koroku が上書きする |
 | コンテナレジストリの認証 | private なイメージ（CI がビルドしたイメージや private なベースイメージ）を使うなら、そのレジストリ（例 `ghcr.io`）と、読み取り専用のトークンの作り方（GHCR なら `read:packages` だけの classic な Personal access token か、読み取り専用のボットアカウント）。koroku の設定タブの一般のページの「コンテナレジストリの認証」に入れる。トークンの値は書かない |
-| 先に待つワークフロー | `image:` だけの Compose で、イメージを GitHub Actions がコミットごとにビルドするなら、そのワークフローのファイル（例 `.github/workflows/image.yml`。CI のあとに `on: workflow_run` でつなぐなら、最後にイメージを置くほう）。koroku の設定タブのデプロイのページの「先に待つワークフロー」に入れる。push で自動デプロイするときに、イメージができる前に pull して失敗しないようにするため |
+| 先に待つワークフロー | `image:` だけの Compose で、イメージを GitHub Actions がコミットごとにビルドするなら、そのワークフローのファイル（例 `.github/workflows/image.yml`。ブランチへの push で起動するもの。CI のあとに `on: workflow_run` でつなぐと、続けてマージしたときにイメージのないコミットをデプロイすることがある。`references/examples.md`）。koroku の設定タブのデプロイのページの「先に待つワークフロー」に入れる。push で自動デプロイするときに、イメージができる前に pull して失敗しないようにするため |
 | バックアップ | ダンプフック（サービス名とコマンド。例 `db` / `pg_dump -Fc -Z0 -U postgres app`）、ロードフック（例 `db` / `pg_restore --clean --if-exists --no-owner -U postgres -d app`）、ダンプの間隔の目安、PostgreSQL なら時点指定の復旧を使えるか（使えないなら理由）、ファイルのバックアップから外す volume（DB のデータ volume） |
 | 本番の DB を staging へコピーするとき | ロードフック（例 `db` / `pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"`）と、個人情報を消すコマンドがあればそのサービスとコマンド（`references/requirements.md` の「本番の DB を staging にコピーする」） |
 | タスク | 管理画面に登録しておくと便利なコマンド（名前、サービス、コマンド。例 `マイグレーションの状態` / `web` / `bin/rails db:migrate:status`）。対話的なコマンドは使えない |

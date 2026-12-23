@@ -59,7 +59,7 @@ CI がビルドして private なレジストリに置いたイメージ（`ghcr
 
 設定タブのデプロイのページで「push されたら自動でデプロイする」を有効にすると、決めたブランチ（既定はアプリの既定のブランチ）に push されたコミットを自動でデプロイします。GitHub App の Webhook で push を受けるので、App の Webhook と secret の設定が要ります（[SETUP 4.6](SETUP.md)）。続けて push すると、待っているデプロイは新しいコミットに置き換わります。本番のアプリで有効にするときは確認と再ログインが入ります。履歴には「push で自動デプロイ」と出ます。
 
-イメージを GitHub Actions でビルドして `image:` で pull するアプリは、「先に待つワークフロー」にそのワークフローのファイル（`.github/workflows/image.yml` など）を入れます。push ではなく、そのワークフローがブランチの最新のコミットで成功したときにデプロイするので、イメージができる前に pull して失敗することがありません。GitHub App に Actions の Read-only と Workflow run のイベントが要ります（[SETUP 4.6](SETUP.md)）。
+イメージを GitHub Actions でビルドして `image:` で pull するアプリは、「先に待つワークフロー」にそのワークフローのファイル（`.github/workflows/image.yml` など）を入れます。push ではなく、そのワークフローがブランチの最新のコミットで成功したときにデプロイするので、イメージができる前に pull して失敗することがありません。ワークフローは、ブランチへの push で起動するものにします。GitHub App に Actions の Read-only と Workflow run のイベントが要ります（[SETUP 4.6](SETUP.md)）。
 
 ## pull request ごとのレビューアプリ
 

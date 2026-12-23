@@ -142,8 +142,9 @@ type WorkflowRunEvent struct {
 	// WorkflowPath is the workflow file, normalized by WorkflowFilePath.
 	WorkflowPath string
 	// HeadBranch and HeadSHA are the commit the run is for. A run started
-	// by another run's completion (on: workflow_run) carries the commit of
-	// the first run.
+	// by another run's completion (on: workflow_run) carries the tip of the
+	// default branch at that time, not the commit of the first run
+	// (ARCHITECTURE 5.2).
 	HeadBranch string
 	HeadSHA    string
 	// RepoID and RepoFullName identify the repository the run belongs to;

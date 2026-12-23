@@ -174,7 +174,9 @@ jobs:
 ```
 
 - private なイメージなら、koroku の設定タブの一般のページの「コンテナレジストリの認証」に読み取り専用のトークンを入れる。
-- push での自動デプロイを使うなら、設定タブのデプロイのページの「先に待つワークフロー」に `.github/workflows/image.yml` を入れる。入れないと push の直後にイメージがまだなく、デプロイログに `The registry has no image with that tag (manifest unknown)` と出て失敗する（稼働中の版はそのまま）。
+- push での自動デプロイを使うなら、設定タブのデプロイのページの「先に待つワークフロー」に `.github/workflows/image.yml` を入れる。入れないと push の直後にイメージがまだなく、デプロイログに `The registry has no image with that tag` と出て失敗する（稼働中の版はそのまま）。
+- ワークフローは、上の例のように `on: push` で起動する。koroku は実行の `head_sha` のコミットをデプロイするが、CI のあとに `on: workflow_run` で起動した実行の `head_sha` は、起動したときの既定のブランチの先頭になる。続けてマージすると、ビルドしたコミットと食い違い、イメージのないコミットをデプロイして失敗する。CI を先に通すなら、CI のワークフローに `on: workflow_call` を足し、イメージのワークフローに `ci: { uses: ./.github/workflows/ci.yml }` のジョブを置いて、イメージのジョブを `needs: ci` にする。
+- `concurrency` を付けるなら、`group` に `${{ github.sha }}` を入れてコミットごとに分ける。ブランチごとにまとめて `cancel-in-progress: true` にすると、続けてマージしたときに取り消されたコミットのイメージができない。
 
 ## Node.js（Express、Next.js など）
 
