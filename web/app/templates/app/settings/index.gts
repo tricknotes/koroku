@@ -174,27 +174,24 @@ export default class AppSettingsGeneralTemplate extends Component<Signature> {
                   </dd>
                 </dl>
 
-                <div class="form-grid">
-                  <FormField
-                    @label="既定のブランチ"
-                    @error={{this.editor.errors.default_branch}}
-                    data-test-field-group="default_branch"
-                    as |field|
-                  >
-                    <input
-                      id={{field.id}}
-                      type="text"
-                      spellcheck="false"
-                      autocomplete="off"
-                      value={{this.editor.form.defaultBranch}}
-                      aria-describedby={{field.describedBy}}
-                      aria-invalid={{field.invalid}}
-                      data-test-field="default_branch"
-                      {{on "input" (setValue this.editor.form "defaultBranch")}}
-                    />
-                  </FormField>
-
-                </div>
+                <FormField
+                  @label="既定のブランチ"
+                  @error={{this.editor.errors.default_branch}}
+                  data-test-field-group="default_branch"
+                  as |field|
+                >
+                  <input
+                    id={{field.id}}
+                    type="text"
+                    spellcheck="false"
+                    autocomplete="off"
+                    value={{this.editor.form.defaultBranch}}
+                    aria-describedby={{field.describedBy}}
+                    aria-invalid={{field.invalid}}
+                    data-test-field="default_branch"
+                    {{on "input" (setValue this.editor.form "defaultBranch")}}
+                  />
+                </FormField>
 
                 <div class="compose-source" data-test-compose-source>
                   {{#unless this.isOwner}}
