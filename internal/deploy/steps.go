@@ -595,7 +595,7 @@ func (e *Engine) composePulling(ctx context.Context, inv compose.Invocation, dir
 	// Compose ends a failed run with the reason, such as
 	// `service "migrate" didn't complete successfully: exit 1`.
 	if last != "" {
-		return fmt.Errorf("%w: %s", err, capRunes(last, failureLineMax))
+		return fmt.Errorf("%w: %s", err, capRunes(log.masker.Mask(last), failureLineMax))
 	}
 	return err
 }
@@ -653,7 +653,7 @@ func (e *Engine) logContainerOutput(ctx context.Context, app store.App, log *dep
 		log.Printf("Reading the container output failed: %v", err)
 		return ""
 	}
-	return failureLine(output.String())
+	return failureLine(output.String(), log.masker)
 }
 
 // failureLineMax caps the container line added to a deployment's error.
@@ -666,7 +666,10 @@ const failureLineMax = 200
 // "<task> aborted!" and the message on the next line; both are taken. It
 // is "" when no line mentions an error, so that an unrelated last line is
 // never presented as the reason.
-func failureLine(output string) string {
+//
+// Secrets are masked before the line is cut: the masker would not recognize
+// the part of a value that the cut leaves.
+func failureLine(output string, masker *secrets.Masker) string {
 	type line struct{ container, message string }
 	var lines []line
 	for _, raw := range strings.Split(output, "\n") {
@@ -690,7 +693,7 @@ func failureLine(output string) string {
 			!strings.Contains(lower, "fatal") && !strings.Contains(lower, "panic") {
 			continue
 		}
-		message = capRunes(message, failureLineMax)
+		message = capRunes(masker.Mask(message), failureLineMax)
 		if container != "" {
 			return container + ": " + message
 		}

@@ -71,9 +71,11 @@ func DockerConfigJSON(registry, username, token string) ([]byte, error) {
 // registry credential and returns the directory to pass as DOCKER_CONFIG,
 // or "" when the app has no credential (the call then uses the default
 // config, as without this feature). The token and the encoded auth are
-// added to masker. The file is rewritten from the database every time, so
+// added to masker, which also hides the signed URLs a registry hands out,
+// with or without a credential of the app. The file is rewritten from the database every time, so
 // the database stays the only source of the credential.
 func (e *Engine) registryConfig(ctx context.Context, app store.App, masker *secrets.Masker) (string, error) {
+	masker.MaskRequestQueries()
 	dir := e.DockerConfigDir(app.Slug)
 	cred, err := e.opts.Store.GetRegistryCredential(ctx, app.ID)
 	if errors.Is(err, store.ErrNotFound) {

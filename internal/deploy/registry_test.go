@@ -155,6 +155,113 @@ func TestRefusedPullExplainsTheRegistryCredential(t *testing.T) {
 	}
 }
 
+// TestCutFailureReasonsHideTheRegistryToken: the reason of a failed deploy is
+// cut to a fixed length. A token across the cut must not leave its first part
+// in the deployment's error or in the log.
+func TestCutFailureReasonsHideTheRegistryToken(t *testing.T) {
+	encoded := base64.StdEncoding.EncodeToString([]byte("octo-bot:" + registryToken))
+	tests := map[string]struct {
+		sub    string // the compose command that fails
+		secret string
+		output string // what that command prints
+		logs   string // what docker compose logs prints
+	}{
+		"token in Compose's last line":         {"build", registryToken, "fetching %s failed\n", ""},
+		"encoded login in Compose's last line": {"build", encoded, "fetching %s failed\n", ""},
+		"token in the container output":        {"up", registryToken, "", "web-1  | error: %s\n"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Everything but the last characters of the secret is before the cut.
+			secret := strings.Repeat("x", failureLineMax-len(tt.secret)-len("fetching ")+4) + " " + tt.secret
+			h := newHarness(t, nil)
+			blog := h.createApp("blog")
+			h.setRegistryCredential(blog, "ghcr.io", "octo-bot", registryToken)
+			h.onCompose = func(_ context.Context, sub string, cmd runner.Cmd) error {
+				switch sub {
+				case tt.sub:
+					_, _ = io.WriteString(cmd.Stderr, strings.ReplaceAll(tt.output, "%s", secret))
+					return &runner.ExitError{Cmd: "docker", Code: 1}
+				case "logs":
+					_, _ = io.WriteString(cmd.Stdout, strings.ReplaceAll(tt.logs, "%s", secret))
+				}
+				return nil
+			}
+			h.start()
+
+			d := h.deploy("blog", shaA)
+			if d.Status != store.StatusFailed || !strings.Contains(d.Error, "xxx") {
+				t.Fatalf("deployment = %+v", d)
+			}
+			for where, text := range map[string]string{"error": d.Error, "log": h.log("blog", d.ID)} {
+				if strings.Contains(text, tt.secret[:8]) {
+					t.Errorf("the %s holds a part of the secret:\n%s", where, text)
+				}
+			}
+		})
+	}
+}
+
+// TestFailedDownloadHidesTheSignedURL: BuildKit prints the signed URL a
+// registry redirected it to. This does not depend on the app having a
+// credential: the host's own login may be in use.
+func TestFailedDownloadHidesTheSignedURL(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createApp("blog")
+	h.onCompose = func(_ context.Context, sub string, cmd runner.Cmd) error {
+		if sub == "build" {
+			_, _ = io.WriteString(cmd.Stderr, "failed to solve: failed to copy: httpReadSeeker: failed open: "+
+				"unexpected status from GET request to https://blobs.example.com/a?se=2026&sig=S1GNATURE: 403 Forbidden\n")
+			return &runner.ExitError{Cmd: "docker", Code: 1}
+		}
+		return nil
+	}
+	h.start()
+	d := h.deploy("blog", shaA)
+	if d.Status != store.StatusFailed {
+		t.Fatalf("deployment = %+v", d)
+	}
+	log := h.log("blog", d.ID)
+	if strings.Contains(log+d.Error, "S1GNATURE") || !strings.Contains(log, "https://blobs.example.com/a?se=[MASKED]&sig=[MASKED]: 403 Forbidden") {
+		t.Errorf("error = %s\nlog:\n%s", d.Error, log)
+	}
+}
+
+// TestStartErrorHidesTheRegistryToken: the error of a start ends up in the
+// server's log and, for a sleeping app, in the reason a backup or a command
+// failed.
+func TestStartErrorHidesTheRegistryToken(t *testing.T) {
+	h := newHarness(t, nil)
+	blog := h.createApp("blog")
+	h.setRegistryCredential(blog, "ghcr.io", "octo-bot", registryToken)
+	h.start()
+	if d := h.deploy("blog", shaA); d.Status != store.StatusSucceeded {
+		t.Fatalf("deployment = %+v", d)
+	}
+	app, _ := h.store.GetApp(context.Background(), "blog")
+	if err := h.engine.Stop(context.Background(), app); err != nil {
+		t.Fatal(err)
+	}
+	app, _ = h.store.GetApp(context.Background(), "blog")
+	for name, prefix := range map[string]string{
+		"whole": "", "cut": strings.Repeat("x", outputLineMax-len(registryToken)+4),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h.onCompose = func(_ context.Context, sub string, cmd runner.Cmd) error {
+				if sub == "up" {
+					_, _ = io.WriteString(cmd.Stderr, prefix+" "+registryToken+"\n")
+					return &runner.ExitError{Cmd: "docker", Code: 1}
+				}
+				return nil
+			}
+			err := h.engine.Start(context.Background(), app)
+			if err == nil || strings.Contains(err.Error(), registryToken[:8]) {
+				t.Errorf("error = %v", err)
+			}
+		})
+	}
+}
+
 func TestMissingTagExplainsTheCIImage(t *testing.T) {
 	tests := map[string]string{
 		"Docker Hub": " web Error manifest for octo/web:sha-0123abc not found: manifest unknown: manifest unknown\n",
