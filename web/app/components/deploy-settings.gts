@@ -262,7 +262,6 @@ export default class DeploySettings extends Component<Signature> {
 
               {{#if @editor.form.autoDeploy}}
                 <FormField
-                  class="field-narrow"
                   @label="デプロイするブランチ"
                   @hint="空なら既定のブランチ（{{@editor.form.defaultBranch}}）に従います。"
                   @error={{@editor.errors.auto_deploy_branch}}

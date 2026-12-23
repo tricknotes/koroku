@@ -266,10 +266,6 @@
   gap: var(--space-1) var(--space-3);
 }
 
-.pitr-settings input {
-  max-width: 20rem;
-}
-
 .pitr-restore {
   margin: var(--space-4) 0;
 }

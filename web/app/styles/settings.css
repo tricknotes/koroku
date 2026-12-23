@@ -62,15 +62,68 @@
   scroll-margin-top: var(--space-6);
 }
 
+/*
+ * The list already takes a column beside the page: titles and descriptions
+ * go above their fields, and the fields use the width that leaves.
+ */
+.settings-content .form-group {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-6) 0;
+}
+
+.settings-content .form-group:first-child {
+  padding-top: 0;
+}
+
+.settings-content :is(.form-group-description, .pane-description) {
+  max-width: none;
+  line-height: var(--leading-normal);
+}
+
+.settings-content .form-group-body > .readout {
+  margin-bottom: var(--space-4);
+}
+
+.settings-content .pane:not(:first-child) {
+  margin-top: var(--space-8);
+}
+
+/* The facts above it already leave room before its line. */
+.settings-content .domain-section:not(:first-child) {
+  margin-top: var(--space-1);
+}
+
+/* The grid spaces its rows, so that nothing is left below the last one. */
+.settings-content .form-grid {
+  row-gap: var(--space-4);
+}
+
+.settings-content .form-grid:not(:last-child) {
+  margin-bottom: var(--space-4);
+}
+
+.settings-content .form-grid > *,
+.settings-content .compose-source > :last-child {
+  margin-bottom: 0;
+}
+
+/* A field on its own; its hint uses the whole width. */
+.settings-content
+  .field:not(.field-narrow, .idle-sleep-minutes, .form-grid > *)
+  > :is(input, select, .inline-add) {
+  max-width: 30rem;
+}
+
 /* One form per part of the page; the groups read as one list. */
 .settings-sections > .form-group:not(:first-child),
 .settings-sections > form > fieldset > .form-group:first-child {
-  padding-top: var(--space-8);
+  padding-top: var(--space-6);
   border-top: 1px solid var(--color-border);
 }
 
 .settings-sections > form:first-child > fieldset > .form-group:first-child {
-  padding-top: var(--space-2);
+  padding-top: 0;
   border-top: 0;
 }
 
@@ -120,13 +173,6 @@
   .settings-content [data-settings-section],
   .settings-content #domains {
     scroll-margin-top: 4.5rem;
-  }
-}
-
-@media (width <= 48rem) {
-  .settings-sections > .form-group:not(:first-child),
-  .settings-sections > form > fieldset > .form-group:first-child {
-    padding-top: var(--space-6);
   }
 }
 
@@ -222,11 +268,6 @@
   overflow-wrap: anywhere;
 }
 
-.settings-registry,
-.settings-error-page {
-  margin-top: var(--space-12);
-}
-
 /* The container registry credential (its own save, outside the form). */
 .registry-actions,
 .registry-form-actions,
@@ -253,7 +294,7 @@
   margin-top: 0;
 }
 
-.settings-registry .readout {
+.settings-content .settings-registry .readout {
   margin-bottom: 0;
 }
 
