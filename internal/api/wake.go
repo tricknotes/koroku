@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"html"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tricknotes/koroku/internal/caddy"
+	"github.com/tricknotes/koroku/internal/errorpage"
 	"github.com/tricknotes/koroku/internal/store"
 )
 
@@ -71,7 +71,7 @@ func (s *Server) wakeDispatch(next http.Handler) http.Handler {
 		}
 		if err != nil {
 			s.log.Error("loading the app to wake failed", "error", err)
-			writeWakePage(w, r, http.StatusBadGateway, wakeFailedPage)
+			writeErrorPage(w, r, http.StatusBadGateway, wakeFailedPage)
 			return
 		}
 		if !caddy.IsCleanPath(r.URL.Path) {
@@ -85,13 +85,13 @@ func (s *Server) wakeDispatch(next http.Handler) http.Handler {
 
 func (s *Server) handleWake(w http.ResponseWriter, r *http.Request, app store.App) {
 	if app.DesiredState != store.DesiredRunning || app.CurrentDeploymentID == nil {
-		// Stopped meanwhile; Caddy is about to show its 503 page.
-		writeWakePage(w, r, http.StatusServiceUnavailable, wakeStoppedPage)
+		// Stopped meanwhile; Caddy is about to answer 503 itself.
+		writeErrorPage(w, r, http.StatusServiceUnavailable, errorpage.Stopped)
 		return
 	}
 	if app.SleepingSince != nil {
 		if s.waker == nil {
-			writeWakePage(w, r, http.StatusServiceUnavailable, wakeFailedPage)
+			writeErrorPage(w, r, http.StatusServiceUnavailable, wakeFailedPage)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), s.wakeHold)
@@ -103,10 +103,10 @@ func (s *Server) handleWake(w http.ResponseWriter, r *http.Request, app store.Ap
 			return // the client went away
 		case errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil:
 			w.Header().Set("Retry-After", strconv.Itoa(wakeRetryAfter))
-			writeWakePage(w, r, http.StatusServiceUnavailable, wakeStartingPage)
+			writeErrorPage(w, r, http.StatusServiceUnavailable, wakeStartingPage)
 			return
 		default:
-			writeWakePage(w, r, http.StatusBadGateway, wakeFailedPage)
+			writeErrorPage(w, r, http.StatusBadGateway, wakeFailedPage)
 			return
 		}
 	}
@@ -141,83 +141,42 @@ func (s *Server) proxyToApp(w http.ResponseWriter, r *http.Request, app store.Ap
 			if r.Context().Err() == nil {
 				s.log.Warn("proxying to a woken app failed", "app", app.Slug, "error", err)
 			}
-			w.WriteHeader(http.StatusBadGateway)
+			writeErrorPage(w, r, http.StatusBadGateway, errorpage.NotResponding)
 		},
 	}
 	proxy.ServeHTTP(w, r)
 }
 
-type wakePage struct {
-	Title   string
-	Message string
-	Refresh bool
-	// Text is the answer for clients other than browsers.
-	Text string
-}
-
 var (
-	wakeStartingPage = wakePage{
+	wakeStartingPage = errorpage.Page{
 		Title:   "起動しています",
 		Message: "しばらくアクセスがなかったため休止していたアプリを起動しています。このページは自動で読み直します。",
-		Refresh: true,
+		Refresh: wakeRetryAfter,
 		Text:    "the app is starting after a sleep; retry shortly",
 	}
-	wakeFailedPage = wakePage{
+	wakeFailedPage = errorpage.Page{
 		Title:   "起動できませんでした",
 		Message: "休止していたアプリを起動できませんでした。しばらくしてから、もう一度アクセスしてください。",
 		Text:    "the app could not be started after a sleep",
 	}
-	wakeStoppedPage = wakePage{
-		Title:   "停止中",
-		Message: "このアプリは停止中です。しばらくしてから、もう一度アクセスしてください。",
-		Text:    "the app is stopped",
-	}
 )
 
-// wakePageHTML renders a plain page without scripts or outside resources.
-func wakePageHTML(page wakePage) string {
-	title := html.EscapeString(page.Title)
-	refresh := ""
-	if page.Refresh {
-		refresh = `<meta http-equiv="refresh" content="` + strconv.Itoa(wakeRetryAfter) + `">`
-	}
-	return `<!doctype html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-` + refresh + `
-<title>` + title + `</title>
-</head>
-<body style="font-family: sans-serif; margin: 20vh auto 0; max-width: 32rem; padding: 0 1rem; color: #333;">
-<h1 style="font-size: 1.25rem;">` + title + `</h1>
-<p>` + html.EscapeString(page.Message) + `</p>
-</body>
-</html>
-`
-}
-
-// writeWakePage answers a browser's GET with an HTML page and anything else
-// with one line of text.
-func writeWakePage(w http.ResponseWriter, r *http.Request, status int, page wakePage) {
+// writeErrorPage answers a browser with an HTML page and anything else with
+// one line of text, as Caddy does for the apps it cannot reach
+// (ARCHITECTURE 8.5).
+func writeErrorPage(w http.ResponseWriter, r *http.Request, status int, page errorpage.Page) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	browser := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-		strings.Contains(r.Header.Get("Accept"), "text/html")
-	if !browser {
-		h.Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(page.Text + "\n"))
-		return
+	contentType, body := "text/plain; charset=utf-8", page.Text+"\n"
+	if errorpage.AcceptsHTML(r.Header.Get("Accept")) {
+		contentType, body = "text/html; charset=utf-8", page.HTML()
 	}
-	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Type", contentType)
 	w.WriteHeader(status)
-	if r.Method == http.MethodHead {
-		return
+	if r.Method != http.MethodHead {
+		_, _ = io.WriteString(w, body)
 	}
-	_, _ = io.WriteString(w, wakePageHTML(page))
 }
 
 // handleWakeApp wakes a sleeping app from the console and answers with the

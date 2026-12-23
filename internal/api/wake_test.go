@@ -64,6 +64,8 @@ type wakeFixture struct {
 	waker *fakeWaker
 	app   store.App
 	seen  chan seenRequest
+	// backend is the app itself.
+	backend *httptest.Server
 }
 
 // newWakeFixture serves a deployed, sleeping app "blog" whose port is a
@@ -81,6 +83,7 @@ func newWakeFixture(t *testing.T, mutate func(*Options)) *wakeFixture {
 		_, _ = io.WriteString(w, "hello from the app")
 	}))
 	t.Cleanup(backend.Close)
+	f.backend = backend
 	_, portText, _ := net.SplitHostPort(backend.Listener.Addr().String())
 	port, _ := strconv.Atoi(portText)
 
@@ -191,6 +194,24 @@ func TestWakeTakingTooLongAsksToRetry(t *testing.T) {
 	api := f.forwarded(http.MethodPost, "/api/items", `{"a":1}`, "blog", map[string]string{"Accept": "application/json"})
 	if api.Code != http.StatusServiceUnavailable || !strings.HasPrefix(api.Header().Get("Content-Type"), "text/plain") {
 		t.Errorf("non-browser: %d %q", api.Code, api.Header().Get("Content-Type"))
+	}
+}
+
+// An app that is awake but refuses the connection (it crashed, say) gets
+// the page Caddy would answer with.
+func TestForwardingToADeadAppAnswersThePage(t *testing.T) {
+	f := newWakeFixture(t, nil)
+	if _, err := f.srv.store.MarkAppAwake(context.Background(), f.app.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.backend.Close()
+	page := f.forwarded(http.MethodGet, "/", "", "blog", map[string]string{"Accept": "text/html"})
+	if page.Code != http.StatusBadGateway || !strings.Contains(page.Body.String(), "応答していません") {
+		t.Errorf("browser: %d %s", page.Code, page.Body)
+	}
+	text := f.forwarded(http.MethodGet, "/", "", "blog", nil)
+	if text.Code != http.StatusBadGateway || text.Body.String() != "the app is not responding\n" {
+		t.Errorf("non-browser: %d %q", text.Code, text.Body)
 	}
 }
 

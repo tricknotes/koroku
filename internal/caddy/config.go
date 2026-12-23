@@ -19,6 +19,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/tricknotes/koroku/internal/errorpage"
 )
 
 // DefaultAdminListen is the admin API address used when Input.AdminListen is empty.
@@ -73,31 +75,17 @@ const (
 	accessLogMaxURI       = 1000
 	accessLogMaxUserAgent = 200
 	accessLogMaxLocation  = 500
+	accessLogMaxError     = 300
 )
 
 // Fields added to an access log entry in place of the headers, which are not
-// logged. internal/idle reads accessLogLocationField.
+// logged. internal/idle reads accessLogLocationField. accessLogErrorField
+// says why Caddy could not answer with the app's response.
 const (
 	accessLogUserAgentField = "user_agent"
 	accessLogLocationField  = "location"
+	accessLogErrorField     = "error"
 )
-
-// stoppedPage is served with status 503 for apps that are stopped. Caddy
-// expands {placeholders} in response bodies, so the page must not contain
-// braces (hence inline styles instead of a style sheet).
-const stoppedPage = `<!doctype html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>停止中</title>
-</head>
-<body style="font-family: sans-serif; margin: 20vh auto 0; max-width: 32rem; padding: 0 1rem; color: #333;">
-<h1 style="font-size: 1.25rem;">このアプリは停止中です</h1>
-<p>しばらくしてから、もう一度アクセスしてください。</p>
-</body>
-</html>
-`
 
 // Input is everything needed to generate the Caddy configuration.
 type Input struct {
@@ -142,7 +130,7 @@ type App struct {
 	// Primary is optional. When set, requests to the other hostnames are
 	// answered with a 308 redirect to https://<Primary><uri>.
 	Primary string
-	// Stopped keeps the route but answers 503 with a fixed page instead of proxying.
+	// Stopped keeps the route but answers with a 503 error page instead of proxying.
 	Stopped bool
 	// Sleeping sends the requests that would reach the app to koroku, at
 	// Input.ConsoleUpstream, which wakes the app and then serves them
@@ -187,6 +175,9 @@ func Generate(in Input) ([]byte, error) {
 	httpsServer := obj{
 		"listen": []string{listenAddr(in, 443)},
 		"routes": routes,
+	}
+	if errorRoutes := appErrorRoutes(in); errorRoutes != nil {
+		httpsServer["errors"] = obj{"routes": errorRoutes}
 	}
 	if logs := serverLogs(in); logs != nil {
 		httpsServer["logs"] = logs
@@ -426,14 +417,11 @@ func appRoutes(app App, gateUpstream string) []obj {
 	}
 	switch {
 	case app.Stopped:
+		// appErrorRoutes answers.
 		handlers = append(handlers, obj{
-			"handler":     "static_response",
+			"handler":     "error",
 			"status_code": 503,
-			"headers": obj{
-				"Cache-Control": []string{"no-store"},
-				"Content-Type":  []string{"text/html; charset=utf-8"},
-			},
-			"body": stoppedPage,
+			"error":       "the app is stopped or was never deployed",
 		})
 	case app.Protected:
 		handlers = append(handlers, obj{"handler": "subroute", "routes": gateRoutes(app, gateUpstream)})
@@ -445,6 +433,93 @@ func appRoutes(app App, gateUpstream string) []obj {
 		"handle":   handlers,
 		"terminal": true,
 	})
+}
+
+// appHosts returns the sorted hostnames of the apps that match.
+func appHosts(apps []App, match func(App) bool) []string {
+	var hosts []string
+	for _, app := range apps {
+		if match(app) {
+			hosts = append(hosts, app.Hostnames...)
+		}
+	}
+	slices.Sort(hosts)
+	return hosts
+}
+
+// appErrorRoutes answer the requests for app hostnames that ended in an
+// error of Caddy's own: the app (or koroku, for the gate and a sleeping app)
+// could not be reached, or the app is stopped (ARCHITECTURE 8.5). A 5xx that
+// the app itself sends is a response, not an error, and never comes here.
+//
+// Caddy runs these routes instead of the rest of the server's routes, so the
+// headers the app's route would have set have to be set again.
+func appErrorRoutes(in Input) []obj {
+	hosts := appHosts(in.Apps, func(App) bool { return true })
+	if len(hosts) == 0 {
+		return nil
+	}
+	var routes []obj
+	if in.AccessLogDir != "" {
+		// Caddy logs an error that a route answered at debug level only, so
+		// the reason goes to the app's access log.
+		routes = append(routes, obj{
+			"match":  []obj{{"host": hosts}},
+			"handle": []obj{{"handler": "log_append", "key": accessLogErrorField, "value": "{http.error.message}"}},
+		})
+	}
+	if noIndex := appHosts(in.Apps, func(a App) bool { return a.NoIndex }); len(noIndex) > 0 {
+		routes = append(routes, obj{
+			"match":  []obj{{"host": noIndex}},
+			"handle": []obj{{"handler": "headers", "response": obj{"set": obj{"X-Robots-Tag": []string{"noindex"}}}}},
+		})
+	}
+	answer := func(statuses string, page errorpage.Page) {
+		match := func() obj {
+			return obj{"host": hosts, "expression": "{http.error.status_code} in [" + statuses + "]"}
+		}
+		browser := match()
+		// The counterpart of errorpage.AcceptsHTML.
+		browser["header"] = obj{"Accept": []string{"*text/html*"}}
+		routes = append(routes,
+			obj{
+				"match":    []obj{browser},
+				"handle":   []obj{errorResponse("text/html; charset=utf-8", page.HTML())},
+				"terminal": true,
+			},
+			obj{
+				"match":    []obj{match()},
+				"handle":   []obj{errorResponse("text/plain; charset=utf-8", page.Text+"\n")},
+				"terminal": true,
+			},
+		)
+	}
+	// Only the error handler of a stopped app gives a 503: the proxies have
+	// no health checks, the one reason for reverse_proxy to give one.
+	answer("503", errorpage.Stopped)
+	answer("502, 504", errorpage.NotResponding)
+	return routes
+}
+
+// errorResponse answers with the status of the error being handled.
+func errorResponse(contentType, body string) obj {
+	return obj{
+		"handler":     "static_response",
+		"status_code": "{http.error.status_code}",
+		"headers": obj{
+			"Cache-Control":          []string{"no-store"},
+			"Content-Type":           []string{contentType},
+			"X-Content-Type-Options": []string{"nosniff"},
+		},
+		"body": literalBody(body),
+	}
+}
+
+// literalBody escapes every brace of a response body. Caddy replaces
+// {placeholders} there, among them {env.*} (its environment) and {file.*}
+// (the content of any file it can read).
+func literalBody(s string) string {
+	return strings.NewReplacer("{", `\{`, "}", `\}`).Replace(s)
 }
 
 // AppUpstream is the address Caddy dials for an app's host port. The admin
@@ -780,17 +855,10 @@ func logging(in Input) obj {
 // the values are read once the rest of the chain has answered. It is nil
 // when no access log is written.
 func accessLogFieldsRoute(in Input) obj {
-	if in.AccessLogDir == "" {
+	hosts := appHosts(in.Apps, func(App) bool { return true })
+	if in.AccessLogDir == "" || len(hosts) == 0 {
 		return nil
 	}
-	var hosts []string
-	for _, app := range in.Apps {
-		hosts = append(hosts, app.Hostnames...)
-	}
-	if len(hosts) == 0 {
-		return nil
-	}
-	slices.Sort(hosts)
 	return obj{
 		"match": []obj{{"host": hosts}},
 		"handle": []obj{
@@ -820,6 +888,7 @@ func accessLogEncoder() obj {
 			"request>uri":           cutField(accessLogMaxURI),
 			accessLogUserAgentField: cutField(accessLogMaxUserAgent),
 			accessLogLocationField:  cutField(accessLogMaxLocation),
+			accessLogErrorField:     cutField(accessLogMaxError),
 		},
 	}
 }
