@@ -464,8 +464,8 @@ func TestBuildAccessProtection(t *testing.T) {
 	if !strings.Contains(text, `"/webhooks/*"`) {
 		t.Error("the exempt path is missing")
 	}
-	if n := strings.Count(text, `"X-Robots-Tag"`); n != 2 {
-		t.Errorf("noindex headers = %d, want 2 (the staging apps)", n)
+	if n := strings.Count(text, `"X-Robots-Tag"`); n != 3 {
+		t.Errorf("noindex headers = %d, want 3 (one for each staging app and one for their error pages)", n)
 	}
 }
 

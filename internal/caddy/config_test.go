@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/tricknotes/koroku/internal/errorpage"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata/caddy")
@@ -447,7 +449,7 @@ func TestGenerateAccessLogFields(t *testing.T) {
 				}
 				for field, max := range map[string]int{
 					"request>method": 32, "request>host": 300, "request>uri": 1000,
-					"user_agent": 200, "location": 500,
+					"user_agent": 200, "location": 500, "error": 300,
 				} {
 					f := enc.Fields[field]
 					if f.Filter != "regexp" {
@@ -491,9 +493,26 @@ func TestGenerateAccessLogFields(t *testing.T) {
 	}
 }
 
-func TestStoppedPageHasNoPlaceholders(t *testing.T) {
-	if strings.ContainsAny(stoppedPage, "{}") {
-		t.Error("the stopped page contains braces, which Caddy would treat as placeholders")
+// Nothing in the body of an error page may reach Caddy as a placeholder:
+// {env.*} and {file.*} would put its environment or a file into the page.
+func TestLiteralBody(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain":             "plain",
+		"a { color: red }":  `a \{ color: red \}`,
+		"{env.SECRET}":      `\{env.SECRET\}`,
+		"{{file./etc/x}}":   `\{\{file./etc/x\}\}`,
+		`\{env.SECRET\}`:    `\\{env.SECRET\\}`,
+		"{http.error.id} {": `\{http.error.id\} \{`,
+	} {
+		if got := literalBody(in); got != want {
+			t.Errorf("literalBody(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, page := range []errorpage.Page{errorpage.Stopped, errorpage.NotResponding} {
+		rest := strings.NewReplacer(`\{`, "", `\}`, "").Replace(literalBody(page.HTML()))
+		if strings.ContainsAny(rest, "{}") {
+			t.Errorf("%s: the body has unescaped braces", page.Title)
+		}
 	}
 }
 
@@ -767,7 +786,7 @@ func TestGenerateProtectedRoutes(t *testing.T) {
 	if got := handlerNames(find("demo.dev.example.com")); !slices.Equal(got, []string{"headers", "reverse_proxy"}) {
 		t.Errorf("public staging handlers = %v", got)
 	}
-	if got := handlerNames(find("paused.dev.example.com")); !slices.Equal(got, []string{"headers", "static_response"}) {
+	if got := handlerNames(find("paused.dev.example.com")); !slices.Equal(got, []string{"headers", "error"}) {
 		t.Errorf("stopped protected handlers = %v", got)
 	}
 }
@@ -849,7 +868,7 @@ func TestGenerateSleepingRoutes(t *testing.T) {
 	if got := compactJSON(t, find("shop.dev.example.com").Handle[0]["upstreams"]); got != `[{"dial":"127.0.0.1:20003"}]` {
 		t.Errorf("an awake app goes to its port: %s", got)
 	}
-	if got := handlerNames(find("paused.dev.example.com")); !slices.Equal(got, []string{"static_response"}) {
+	if got := handlerNames(find("paused.dev.example.com")); !slices.Equal(got, []string{"error"}) {
 		t.Errorf("a stopped app answers the 503 page even when marked sleeping: %v", got)
 	}
 }
