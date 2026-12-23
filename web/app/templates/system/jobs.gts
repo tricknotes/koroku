@@ -60,7 +60,7 @@ function archiveState(
 function caddyState(caddy: NonNullable<SystemInfo['caddy']>): JobState {
   if (!caddy.enabled) return { kind: 'stopped', label: '無効', quiet: true };
   if (caddy.last_error !== '') {
-    return { kind: 'failed', label: '投入に失敗', quiet: false };
+    return { kind: 'failed', label: '直近の処理が失敗', quiet: false };
   }
   if (!caddy.last_loaded_at) {
     return { kind: 'pending', label: 'まだ投入されていません', quiet: false };

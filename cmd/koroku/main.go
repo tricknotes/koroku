@@ -224,6 +224,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 				ACMECA:          cfg.Caddy.ACMECA,
 				ACMEEmail:       cfg.Caddy.ACMEEmail,
 				AccessLogDir:    cfg.Caddy.AccessLogDir,
+				ErrorPagesDir:   cfg.Caddy.ErrorPagesDir,
 				ListenIP:        cfg.Caddy.ListenIP,
 				InternalCA:      cfg.Caddy.InternalCA,
 			},

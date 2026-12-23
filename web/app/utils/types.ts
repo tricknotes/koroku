@@ -721,6 +721,18 @@ export interface RegistryCredential {
   updated_at: string | null;
 }
 
+/**
+ * `GET /api/apps/{slug}/error-page`: the page for the time the app is
+ * stopped or does not respond (ARCHITECTURE 8.5).
+ */
+export interface ErrorPage {
+  /** This host can show pages of apps. */
+  available: boolean;
+  configured: boolean;
+  html: string;
+  updated_at: string | null;
+}
+
 /** The body of `PUT /api/apps/{slug}/registry-credential`. */
 export interface RegistryCredentialInput {
   registry: string;

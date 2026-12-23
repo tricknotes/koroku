@@ -335,6 +335,12 @@ export function serveConsole(
       deployments: state.deployments,
     }))
     .on('GET', `${app}/env`, () => ({ vars: state.env }))
+    .on('GET', `${app}/error-page`, {
+      available: true,
+      configured: false,
+      html: '',
+      updated_at: null,
+    })
     .on('GET', `${app}/registry-credential`, {
       configured: true,
       registry: 'ghcr.io',

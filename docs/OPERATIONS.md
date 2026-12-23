@@ -124,7 +124,7 @@ sudo ./deploy/provision.sh ./koroku
 
 `[github]` を書かないと誰もログインできない（API は 401 を返す）。`koroku serve --insecure-no-auth` は開発機専用で、unit ファイルには書かない。
 
-`listen`、`data_dir`、`master_key_file`、`[deploy]`、`[caddy] admin_url`、`access_log_dir` は例の値のままでよい。変える場合は `koroku.service` と `provision.sh` が前提にしているパス（`/etc/koroku`、`/var/lib/koroku`、`/var/log/caddy/apps`、`127.0.0.1:2019`）と合わせる。
+`listen`、`data_dir`、`master_key_file`、`[deploy]`、`[caddy] admin_url`、`access_log_dir`、`error_pages_dir` は例の値のままでよい。変える場合は `koroku.service` と `provision.sh` が前提にしているパス（`/etc/koroku`、`/var/lib/koroku`、`/var/log/caddy/apps`、`127.0.0.1:2019`）と合わせる。`error_pages_dir`（既定 `/var/lib/koroku-error-pages`）は `koroku` が起動時に作るディレクトリで、アプリごとのエラーページ（ARCHITECTURE 8.5）を置く。中身は `koroku.db` から書き直すので、バックアップは要らない。`caddy` ユーザーが読める場所にする。
 
 ## 6. 秘密情報の置き場所
 

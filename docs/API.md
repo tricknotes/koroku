@@ -44,9 +44,9 @@
 | --- | --- |
 | 全ユーザー | `GET /api/session`、`GET /api/apps`（メンバーにはロールのあるアプリだけ）、`GET /api/system`（メンバーには `log_archive.last_error` と `caddy.last_error` を空にして返す）、`GET /api/backups`（メンバーには `runs` を空にし、`problems` と `drill_problems` はロールのあるアプリだけ、`system_failed` は `false` で返す）、セッション・ログイン履歴・API トークン（メンバーは自分のものだけ） |
 | オーナーだけ | `POST /api/apps`、`DELETE /api/apps/{slug}`、`GET /api/repos`、`GET /api/repos/{owner}/{repo}/compose`、`GET /api/repos/{owner}/{repo}/env-presets`、`/api/system/*`（`docker`、`containers`、`github`、`prune`）、`/api/members*` |
-| `view` | `PUT`・`DELETE /api/apps/{slug}/pin`、アプリと、その下の参照系（`GET /api/apps/{slug}`、`services`、`memory`、`compose`、`containers`、`activity`、`env`（キーだけ）、`env/requirements`、`registry-credential`（トークンは返さない）、`deployments`、`domains`、`logs`、`logs/history`、`logs/archives`、`logs/archives/url`、`backups`、`backups/status`、`restore-drills`（とその 1 件の `log`）、`volumes`、`db-copies`、`pitr`、`pitr/restores`（とその 1 件、`logs`）、`tasks`、`task-runs`）、`GET /api/deployments/{id}`（と `logs`）、`GET /api/task-runs/{id}`（と `logs`）、`GET /api/db-copies/{id}`（と `logs`）。`GET /api/repos/{owner}/{repo}/branches` と `commits` は、そのリポジトリ（`repo_full_name`）から作ったアプリに `view` 以上があれば使える |
+| `view` | `PUT`・`DELETE /api/apps/{slug}/pin`、アプリと、その下の参照系（`GET /api/apps/{slug}`、`services`、`memory`、`compose`、`containers`、`activity`、`env`（キーだけ）、`env/requirements`、`registry-credential`（トークンは返さない）、`error-page`、`deployments`、`domains`、`logs`、`logs/history`、`logs/archives`、`logs/archives/url`、`backups`、`backups/status`、`restore-drills`（とその 1 件の `log`）、`volumes`、`db-copies`、`pitr`、`pitr/restores`（とその 1 件、`logs`）、`tasks`、`task-runs`）、`GET /api/deployments/{id}`（と `logs`）、`GET /api/task-runs/{id}`（と `logs`）、`GET /api/db-copies/{id}`（と `logs`）。`GET /api/repos/{owner}/{repo}/branches` と `commits` は、そのリポジトリ（`repo_full_name`）から作ったアプリに `view` 以上があれば使える |
 | `deploy` | `POST /api/apps/{slug}/deployments`（ロールバックと昇格を含む）、`GET /api/apps/{slug}/promotion`、`POST /api/apps/{slug}/start`・`stop`・`restart`・`wake`、`POST /api/deployments/{id}/cancel` |
-| `manage` | `PATCH /api/apps/{slug}`（オーナー専用の項目を除く）、環境変数の変更系、`PUT`・`DELETE /api/apps/{slug}/registry-credential`、ドメインの変更系、`POST /api/apps/{slug}/backups/restore`、`GET /api/apps/{slug}/backups/{snapshot}/download`、`POST /api/apps/{slug}/restore-drills`、`POST /api/apps/{slug}/db-copies`（送り側の `manage` も要る。送り側にロールがなければ `404 source_not_found`）、`POST /api/apps/{slug}/db-restores`、`POST /api/apps/{slug}/pitr/restores`、`PUT /api/apps/{slug}/tasks`、`POST /api/apps/{slug}/task-runs`、`POST /api/task-runs/{id}/cancel`。`POST /api/backups` は、どれかのアプリに `manage` があれば使える（実行はホスト全体の 1 回） |
+| `manage` | `PATCH /api/apps/{slug}`（オーナー専用の項目を除く）、環境変数の変更系、`PUT`・`DELETE /api/apps/{slug}/registry-credential`、`PUT`・`DELETE /api/apps/{slug}/error-page`、ドメインの変更系、`POST /api/apps/{slug}/backups/restore`、`GET /api/apps/{slug}/backups/{snapshot}/download`、`POST /api/apps/{slug}/restore-drills`、`POST /api/apps/{slug}/db-copies`（送り側の `manage` も要る。送り側にロールがなければ `404 source_not_found`）、`POST /api/apps/{slug}/db-restores`、`POST /api/apps/{slug}/pitr/restores`、`PUT /api/apps/{slug}/tasks`、`POST /api/apps/{slug}/task-runs`、`POST /api/task-runs/{id}/cancel`。`POST /api/backups` は、どれかのアプリに `manage` があれば使える（実行はホスト全体の 1 回） |
 
 - 要件を満たさなければ `403 forbidden_role`。ロールのないアプリに関わるものは `404`（共通の表）。判定は再ログイン（`reauth_required`）より先に行う。
 - `PATCH /api/apps/{slug}` で `environment`、`relax_policy`、リポジトリ（`repo_full_name`、`repo_url`、`repo_id`）、`promote_from` を今と違う値にできるのはオーナーだけ。本番アプリの `auto_deploy` を有効にすること（と、有効なまま追うブランチや `auto_deploy_workflow` を変えること）もオーナーだけ（`details.fields` に `auto_deploy`）。今と同じ値を送るのはかまわない。
@@ -192,7 +192,7 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
 - `disk_limit_percent` を超えるとデプロイが拒否される。UI はこの値で警告を出す。
 - `log_archive.last_success_at` はログ退避が最後に成功した時刻（まだなければ `null`）。オブジェクトストレージが未設定なら `configured: false`。
 - `webhook` は自動デプロイ（ARCHITECTURE 5.2）のための GitHub App の Webhook。`url` は App に設定する Webhook URL（`console_url` + `/webhooks/github`）、`secret_configured` は `[github] webhook_secret` が設定されているか。
-- `caddy.last_loaded_at` は Caddy へ設定を最後に投入できた時刻、`last_error` は直近の投入が失敗していればその理由（成功していれば空文字）。`[caddy] enabled = false` なら `enabled: false`。
+- `caddy.last_loaded_at` は Caddy へ設定を最後に投入できた時刻、`last_error` は直近の投入か、アプリごとのエラーページの書き出し（ARCHITECTURE 8.5）が失敗していればその理由（成功していれば空文字）。`[caddy] enabled = false` なら `enabled: false`。
 
 システム画面のために、さらに次が加わる（ARCHITECTURE 9.1）:
 
@@ -557,6 +557,8 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
 | `domain.deleted` | `{"hostname"}` |
 | `registry.set` | `{"registry", "username", "created", "token_replaced", "from": {"registry", "username"}}`。`from` は既存の認証のレジストリかユーザー名を変えたときだけ。トークンは記録しない（`token_replaced` は新しいトークンを保存したか）。同じレジストリとユーザー名をトークンなしで保存し直したものは残さない |
 | `registry.removed` | `{"registry", "username"}` |
+| `error_page.set` | `{"created", "bytes"}`。`created` は新しく設定したか、`bytes` は HTML の大きさ。同じ内容の保存し直しは残さない |
+| `error_page.removed` | `{}` |
 | `backup.restored`、`backup.downloaded` | `{"snapshot_id"}` |
 | `db_copy.started` | `{"copy_id", "source", "source_kind"}`（受け側のアプリ） |
 | `db_copy.sent` | `{"source_kind"}`（送り側のアプリ。受け側は書かない） |
@@ -624,6 +626,29 @@ key は英字かアンダースコアで始まる英数字とアンダースコ�
 - `username` は空にできず、コロンと空白を含められない。`token` は空白を含められず、4096 バイトまで。エラーの本文にトークンは入れない。
 - `PUT` と `DELETE` は、直近 10 分以内のログインでなければ `403 reauth_required`。
 - 保存しただけでは何も起きず、次のデプロイ・ロールバック・起動から使う。
+
+### エラーページ
+
+アプリが停止しているとき、応答しないとき、休止から起動できなかったときに、ブラウザーに見せるページ（ARCHITECTURE 8.5）。アプリごとに 1 枚。
+
+| メソッドとパス | 内容 |
+| --- | --- |
+| `GET /api/apps/{slug}/error-page` | 下の形。設定していなければ `configured: false`、`html` は空文字、`updated_at` は `null` で、koroku の既定のページを見せる |
+| `PUT /api/apps/{slug}/error-page` | 本文 `{"html": "<!doctype html>..."}` で設定する（前のものは置き換える）。200 で `GET` と同じ形。すぐに反映される |
+| `DELETE /api/apps/{slug}/error-page` | 既定のページに戻す。200 で `GET` と同じ形（`configured: false`）。なければ `404 error_page_not_found` |
+
+```json
+{
+  "available": true,
+  "configured": true,
+  "html": "<!doctype html>...",
+  "updated_at": "2026-12-24T03:00:00Z"
+}
+```
+
+- `html` は空にできず、65536 バイトまで（`422 validation_failed`、`details.html`）。改行は LF にそろえる。中身は検査せず、そのまま返す。CSS と画像は HTML の中に書く。
+- `available` は、このホストでアプリごとのページを出せるか。Caddy を使わない（`[caddy] enabled = false`）か `error_pages_dir` が空なら `false` で、`PUT` は `503 not_configured`。
+- 保存（か削除）はできたが、Caddy が読むファイルを書き換えられなかったときは `500 error_page_not_published`。5 分以内にもう一度試す。
 
 ### 必要な環境変数との照合
 

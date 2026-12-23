@@ -1815,6 +1815,91 @@ SHOTS.push(
   },
 );
 
+// The error page on the publish page of the settings (ARCHITECTURE 8.5):
+// set (blog), not set (blog-staging), the form with its preview, an empty
+// page refused, going back to the default, a host that cannot show pages,
+// and a member who may only look.
+const ERROR_PAGE = '[data-test-error-page]';
+const ERROR_PREVIEW = '[data-test-error-page-preview]';
+const EMPTY_ERROR_PAGE = `(() => {
+  const input = document.querySelector('[data-test-error-page-html]');
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('[data-test-error-page-save]').click();
+  setTimeout(() => document.querySelector('${ERROR_PAGE}').scrollIntoView(), 200);
+})()`;
+SHOTS.push(
+  {
+    name: 'error-page-set',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: ERROR_PREVIEW,
+    script: scrollTo(ERROR_PAGE),
+  },
+  {
+    name: 'error-page-set-phone',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: ERROR_PREVIEW,
+    script: scrollTo(ERROR_PAGE),
+    ...PHONE,
+    fullPage: false,
+  },
+  {
+    name: 'error-page-empty',
+    path: '/apps/blog-staging/settings/publish?scenario=healthy',
+    wait: '[data-test-error-page-empty]',
+    script: scrollTo(ERROR_PAGE),
+  },
+  {
+    name: 'error-page-form',
+    path: '/apps/blog-staging/settings/publish?scenario=healthy',
+    wait: '[data-test-error-page-empty]',
+    click: '[data-test-error-page-edit]',
+    script: scrollTo(ERROR_PAGE),
+    then: ERROR_PREVIEW,
+  },
+  {
+    name: 'error-page-form-phone',
+    path: '/apps/blog-staging/settings/publish?scenario=healthy',
+    wait: '[data-test-error-page-empty]',
+    click: '[data-test-error-page-edit]',
+    script: scrollTo(ERROR_PAGE),
+    then: ERROR_PREVIEW,
+    ...PHONE,
+    fullPage: false,
+  },
+  {
+    name: 'error-page-refused',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: ERROR_PREVIEW,
+    click: '[data-test-error-page-edit]',
+    script: EMPTY_ERROR_PAGE,
+    then: `${ERROR_PAGE} [data-test-field-error]`,
+    themes: ['light'],
+  },
+  {
+    name: 'error-page-remove-confirm',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: ERROR_PREVIEW,
+    click: '[data-test-error-page-remove]',
+    then: '[data-test-dialog]',
+    themes: ['light'],
+  },
+  {
+    name: 'error-page-unavailable',
+    path: '/apps/blog-staging/settings/publish?scenario=unconfigured',
+    wait: '[data-test-error-page-unavailable]',
+    script: scrollTo(ERROR_PAGE),
+    themes: ['light'],
+  },
+  {
+    name: 'error-page-member-view',
+    path: '/apps/shop/settings/publish?scenario=member',
+    wait: '[data-test-error-page-empty]',
+    script: scrollTo(ERROR_PAGE),
+    themes: ['light'],
+  },
+);
+
 // Settings tab.
 const SETTINGS = '[data-test-settings-form]';
 SHOTS.push(

@@ -79,6 +79,7 @@ func TestParseRejectsInvalid(t *testing.T) {
 		"remote caddy admin":  {"base_domain = \"example.com\"\n[caddy]\nadmin_url = \"http://203.0.113.5:2019\"", "loopback"},
 		"https caddy admin":   {"base_domain = \"example.com\"\n[caddy]\nadmin_url = \"https://127.0.0.1:2019\"", "admin_url"},
 		"relative log dir":    {"base_domain = \"example.com\"\n[caddy]\naccess_log_dir = \"logs\"", "access_log_dir"},
+		"relative pages dir":  {"base_domain = \"example.com\"\n[caddy]\nerror_pages_dir = \"pages\"", "error_pages_dir"},
 		"plain http acme":     {"base_domain = \"example.com\"\n[caddy]\nacme_ca = \"http://ca.example.com/dir\"", "acme_ca"},
 	}
 	for name, tc := range cases {

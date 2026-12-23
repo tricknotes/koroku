@@ -2,7 +2,7 @@
 // activity`, ARCHITECTURE 10.7). The server records an action and a small
 // JSON of details (docs/API.md); the console words them here.
 
-import { formatDateTimeJst } from 'koroku-console/utils/format';
+import { formatBytes, formatDateTimeJst } from 'koroku-console/utils/format';
 import { roleLabel } from './roles';
 import { ENVIRONMENT_LABELS } from './status';
 import { COMPOSE_SOURCE_LABELS } from './compose-source';
@@ -292,6 +292,17 @@ export function describeActivity(entry: ActivityEntry): ActivityText {
         summary: `コンテナレジストリ ${str(d['registry'])} の認証を削除`,
         details: [],
       };
+    case 'error_page.set':
+      return {
+        summary:
+          d['created'] === true ? 'エラーページを設定' : 'エラーページを変更',
+        details:
+          typeof d['bytes'] === 'number'
+            ? [`大きさ: ${formatBytes(d['bytes'])}`]
+            : [],
+      };
+    case 'error_page.removed':
+      return { summary: 'エラーページを既定に戻した', details: [] };
     case 'backup.restored':
       return {
         summary: 'volume をリストア',

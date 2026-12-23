@@ -36,6 +36,8 @@ type RefResolver interface {
 // Router reloads the reverse proxy configuration from the database.
 type Router interface {
 	Sync(ctx context.Context) error
+	// SyncErrorPages publishes the saved error pages of the apps.
+	SyncErrorPages(ctx context.Context) error
 }
 
 type deploymentJSON struct {

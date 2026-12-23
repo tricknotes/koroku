@@ -767,7 +767,7 @@ module('Acceptance | system', function (hooks) {
         .includesText('repository is locked');
       assert.dom('[data-test-archive-state]').hasText('直近の実行が失敗');
       assert.dom('[data-test-archive-error]').includesText('access denied');
-      assert.dom('[data-test-caddy-state]').hasText('投入に失敗');
+      assert.dom('[data-test-caddy-state]').hasText('直近の処理が失敗');
       assert.dom('[data-test-caddy-error]').includesText('connection refused');
       assert.dom('[data-test-job] [data-status="failed"]').exists({ count: 3 });
 

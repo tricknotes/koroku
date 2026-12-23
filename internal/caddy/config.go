@@ -105,6 +105,10 @@ type Input struct {
 	// AccessLogDir is optional. When set, each app writes its access log to
 	// <AccessLogDir>/<slug>.log.
 	AccessLogDir string
+	// ErrorPagesDir is optional. When set, the errors of an app are answered
+	// with <ErrorPagesDir>/<slug>.error.html while that file exists
+	// (ARCHITECTURE 8.5).
+	ErrorPagesDir string
 	// ListenIP is optional. When set, Caddy binds ports 80 and 443 on this
 	// address only (for example 127.0.0.1 for local development) instead of
 	// on every interface.
@@ -297,6 +301,10 @@ func validate(in Input) error {
 		fail("access log dir %q must be an absolute path without placeholders", in.AccessLogDir)
 	}
 
+	if in.ErrorPagesDir != "" && (!path.IsAbs(in.ErrorPagesDir) || strings.ContainsAny(in.ErrorPagesDir, "{}")) {
+		fail("error pages dir %q must be an absolute path without placeholders", in.ErrorPagesDir)
+	}
+
 	slugs := map[string]bool{}
 	ports := map[int]string{}
 	for i, app := range in.Apps {
@@ -474,6 +482,11 @@ func appErrorRoutes(in Input) []obj {
 			"handle": []obj{{"handler": "headers", "response": obj{"set": obj{"X-Robots-Tag": []string{"noindex"}}}}},
 		})
 	}
+	if in.ErrorPagesDir != "" {
+		for _, app := range in.Apps {
+			routes = append(routes, customErrorRoute(app, in.ErrorPagesDir))
+		}
+	}
 	answer := func(statuses string, page errorpage.Page) {
 		match := func() obj {
 			return obj{"host": hosts, "expression": "{http.error.status_code} in [" + statuses + "]"}
@@ -499,6 +512,43 @@ func appErrorRoutes(in Input) []obj {
 	answer("503", errorpage.Stopped)
 	answer("502, 504", errorpage.NotResponding)
 	return routes
+}
+
+// customErrorRoute answers browsers with the page of the app while its file
+// exists. Caddy looks for the file on every request, so that a page is
+// changed without a new configuration, which would disturb the other apps.
+// file_server sends the file as it is, without expanding placeholders.
+func customErrorRoute(app App, dir string) obj {
+	file := "/" + errorpage.FileName(app.Slug)
+	return obj{
+		"match": []obj{{
+			"host":       app.Hostnames,
+			"expression": "{http.error.status_code} in [502, 503, 504]",
+			"header":     obj{"Accept": []string{"*text/html*"}},
+			"file":       obj{"root": dir, "try_files": []string{file}},
+		}},
+		"handle": []obj{
+			{"handler": "rewrite", "uri": file},
+			{
+				"handler": "headers",
+				// The error is always answered with its status and the whole
+				// page, never with 304 or 206.
+				"request": obj{"delete": []string{
+					"If-Match", "If-Modified-Since", "If-None-Match", "If-Range", "If-Unmodified-Since", "Range",
+				}},
+				"response": obj{
+					"set": obj{
+						"Cache-Control":          []string{"no-store"},
+						"X-Content-Type-Options": []string{"nosniff"},
+					},
+					"delete":   []string{"Accept-Ranges", "Etag", "Last-Modified"},
+					"deferred": true,
+				},
+			},
+			{"handler": "file_server", "root": dir, "status_code": "{http.error.status_code}"},
+		},
+		"terminal": true,
+	}
 }
 
 // errorResponse answers with the status of the error being handled.

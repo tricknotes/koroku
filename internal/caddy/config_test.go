@@ -66,6 +66,15 @@ func goldenInputs() map[string]Input {
 		},
 	}
 
+	// Apps with error pages of their own (ARCHITECTURE 8.5).
+	errorPages := baseInput()
+	errorPages.AccessLogDir = "/var/log/caddy/apps"
+	errorPages.ErrorPagesDir = "/var/lib/koroku-error-pages"
+	errorPages.Apps = []App{
+		{Slug: "blog", HostPort: 20001, Hostnames: []string{"blog.dev.example.com", "www.example.org"}},
+		{Slug: "shop-staging", HostPort: 20002, Hostnames: []string{"shop-staging.dev.example.com"}, Protected: true, NoIndex: true, Stopped: true},
+	}
+
 	// Local development: loopback only, certificates from Caddy's own CA.
 	local := baseInput()
 	local.ConsoleHost = "console.dev.localhost"
@@ -121,6 +130,7 @@ func goldenInputs() map[string]Input {
 	}
 
 	return map[string]Input{
+		"error_pages":      errorPages,
 		"sleeping":         sleeping,
 		"protected":        protected,
 		"local":            local,
@@ -572,6 +582,8 @@ func TestGenerateRejectsInvalid(t *testing.T) {
 		"listen IP not an IP":      {with(func(in *Input) { in.ListenIP = "localhost" }), "listen IP"},
 		"ACME CA not a URL":        {with(func(in *Input) { in.ACMECA = "acme-staging" }), "must be an http(s) URL"},
 		"ACME email":               {with(func(in *Input) { in.ACMEEmail = "nobody" }), "ACME email"},
+		"relative error pages dir": {with(func(in *Input) { in.ErrorPagesDir = "pages" }), "must be an absolute path"},
+		"error pages placeholder":  {with(func(in *Input) { in.ErrorPagesDir = "/srv/{env.HOME}" }), "without placeholders"},
 		"relative access log dir":  {with(func(in *Input) { in.AccessLogDir = "logs" }), "must be an absolute path"},
 		"empty slug":               {app(func(a *App) { a.Slug = "" }), "slug is required"},
 		"slug with a dot":          {app(func(a *App) { a.Slug = "my.app" }), "slug must be a lowercase DNS label"},

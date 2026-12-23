@@ -345,6 +345,9 @@ func (s *Server) apiRoutes() []route {
 		{"GET /api/apps/{slug}/registry-credential", onApp(levelView), s.handleGetRegistryCredential},
 		{"PUT /api/apps/{slug}/registry-credential", onApp(levelManage), s.handlePutRegistryCredential},
 		{"DELETE /api/apps/{slug}/registry-credential", onApp(levelManage), s.handleDeleteRegistryCredential},
+		{"GET /api/apps/{slug}/error-page", onApp(levelView), s.handleGetErrorPage},
+		{"PUT /api/apps/{slug}/error-page", onApp(levelManage), s.handlePutErrorPage},
+		{"DELETE /api/apps/{slug}/error-page", onApp(levelManage), s.handleDeleteErrorPage},
 		{"GET /api/apps/{slug}/deployments", onApp(levelView), s.handleListDeployments},
 		// Deploying, rolling back and promoting into the app.
 		{"POST /api/apps/{slug}/deployments", onApp(levelDeploy), s.handleCreateDeployment},

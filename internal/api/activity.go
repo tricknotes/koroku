@@ -30,14 +30,16 @@ const (
 	// actAppWoken: a sleeping app was woken from the console. Sleeps and
 	// wakes by requests are not recorded (ARCHITECTURE 8.4).
 	actAppWoken         = "app.woken"
-	actEnvChanged       = "env.changed"       // {"added", "changed", "removed": [keys], "renamed": [{"from", "to"}], "replaced"}
-	actDomainAdded      = "domain.added"      // {"hostname", "status"}
-	actDomainVerified   = "domain.verified"   // {"hostname", "status"}
-	actDomainPrimary    = "domain.primary"    // {"hostname", "is_primary"}
-	actDomainForced     = "domain.forced"     // {"hostname", "force_active"}
-	actDomainDeleted    = "domain.deleted"    // {"hostname"}
-	actRegistrySet      = "registry.set"      // {"registry", "username", "created", "token_replaced", "from": {"registry", "username"}}
-	actRegistryRemoved  = "registry.removed"  // {"registry", "username"}
+	actEnvChanged       = "env.changed"      // {"added", "changed", "removed": [keys], "renamed": [{"from", "to"}], "replaced"}
+	actDomainAdded      = "domain.added"     // {"hostname", "status"}
+	actDomainVerified   = "domain.verified"  // {"hostname", "status"}
+	actDomainPrimary    = "domain.primary"   // {"hostname", "is_primary"}
+	actDomainForced     = "domain.forced"    // {"hostname", "force_active"}
+	actDomainDeleted    = "domain.deleted"   // {"hostname"}
+	actRegistrySet      = "registry.set"     // {"registry", "username", "created", "token_replaced", "from": {"registry", "username"}}
+	actRegistryRemoved  = "registry.removed" // {"registry", "username"}
+	actErrorPageSet     = "error_page.set"   // {"created", "bytes"}
+	actErrorPageRemoved = "error_page.removed"
 	actVolumeRestored   = "backup.restored"   // {"snapshot_id"}
 	actDumpDownloaded   = "backup.downloaded" // {"snapshot_id"}
 	actDBCopyStarted    = "db_copy.started"   // {"copy_id", "source", "source_kind"}
