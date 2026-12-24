@@ -59,6 +59,11 @@ import type {
   TaskList,
   TaskRun,
   TokenLifetime,
+  Passkey,
+  PasskeyAssertion,
+  PasskeyCreationOptions,
+  PasskeyRegistration,
+  PasskeyRequestOptions,
 } from 'koroku-console/utils/types';
 
 export type Query = Record<
@@ -201,7 +206,9 @@ export default class ApiService extends Service {
       if (
         retry &&
         error.code === 'reauth_required' &&
-        (await this.session.requestReauth())
+        (await this.session.requestReauth(
+          error.details['method'] === 'passkey' ? 'passkey' : 'github',
+        ))
       ) {
         return this.request(method, path, again);
       }
@@ -264,6 +271,43 @@ export default class ApiService extends Service {
 
   deleteToken(id: string): Promise<void> {
     return this.request('DELETE', `/api/tokens/${seg(id)}`);
+  }
+
+  // Passkeys that confirm dangerous operations (ARCHITECTURE 10.13)
+
+  async listPasskeys(): Promise<Passkey[]> {
+    const { passkeys } = await this.request<{ passkeys: Passkey[] | null }>(
+      'GET',
+      '/api/passkeys',
+    );
+    return passkeys ?? [];
+  }
+
+  passkeyCreationOptions(): Promise<PasskeyCreationOptions> {
+    return this.request('POST', '/api/passkeys/options');
+  }
+
+  createPasskey(
+    name: string,
+    registration: PasskeyRegistration,
+  ): Promise<Passkey> {
+    return this.request('POST', '/api/passkeys', {
+      body: { name, ...registration },
+    });
+  }
+
+  deletePasskey(id: string): Promise<void> {
+    return this.request('DELETE', `/api/passkeys/${seg(id)}`);
+  }
+
+  passkeyRequestOptions(): Promise<PasskeyRequestOptions> {
+    return this.request('POST', '/api/passkeys/confirm/options');
+  }
+
+  confirmWithPasskey(
+    assertion: PasskeyAssertion,
+  ): Promise<{ reauth_until: string }> {
+    return this.request('POST', '/api/passkeys/confirm', { body: assertion });
   }
 
   // Members and their roles (the owner only, ARCHITECTURE 10.7)

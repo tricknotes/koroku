@@ -42,6 +42,14 @@ const OPEN_LOGIN_WINDOW = (result) => `(() => {
     .querySelector('[data-test-dialog]:has([data-test-reauth-dialog]) [data-test-dialog-confirm]')
     .click();
 })()`;
+// Presses 「パスキーを使う」 with the browser's passkey dialog answering
+// `result`, a promise.
+const USE_PASSKEY = (result) => `(() => {
+  navigator.credentials.get = () => ${result};
+  document
+    .querySelector('[data-test-dialog]:has([data-test-reauth-dialog]) [data-test-dialog-confirm]')
+    .click();
+})()`;
 
 /**
  * name, path, what to wait for, and optionally: viewport, `dark`, `keys`
@@ -256,6 +264,80 @@ const SHOTS = [
     then: '[data-test-reauth-dialog="blocked"]',
     ...PHONE,
     fullPage: false,
+    themes: ['light'],
+  },
+  // Passkeys (ARCHITECTURE 10.13).
+  {
+    name: 'security-passkeys',
+    path: '/security?scenario=passkeys',
+    wait: '[data-test-passkeys]',
+  },
+  {
+    name: 'security-passkeys-phone',
+    path: '/security?scenario=passkeys',
+    wait: '[data-test-passkeys]',
+    ...PHONE,
+  },
+  {
+    name: 'security-passkey-register',
+    path: '/security?scenario=healthy',
+    wait: '[data-test-no-passkeys]',
+    click: '[data-test-passkey-register]',
+  },
+  {
+    name: 'security-passkey-register-phone',
+    path: '/security?scenario=healthy',
+    wait: '[data-test-no-passkeys]',
+    click: '[data-test-passkey-register]',
+    ...PHONE,
+    fullPage: false,
+    themes: ['light'],
+  },
+  {
+    name: 'security-passkey-delete',
+    path: '/security?scenario=passkeys',
+    wait: '[data-test-passkeys]',
+    click: '[data-test-passkey-delete]',
+    themes: ['light'],
+  },
+  {
+    name: 'security-passkey-confirm',
+    path: '/apps/blog/backups?scenario=passkeys',
+    wait: '[data-test-snapshot-download]',
+    click: '[data-test-snapshot-download]',
+  },
+  {
+    name: 'security-passkey-confirm-phone',
+    path: '/apps/blog/backups?scenario=passkeys',
+    wait: '[data-test-snapshot-download]',
+    click: '[data-test-snapshot-download]',
+    ...PHONE,
+    fullPage: false,
+    themes: ['light'],
+  },
+  {
+    name: 'security-passkey-waiting',
+    path: '/apps/blog/backups?scenario=passkeys',
+    wait: '[data-test-snapshot-download]',
+    click: '[data-test-snapshot-download]',
+    script: USE_PASSKEY('new Promise(() => {})'),
+    then: '[data-test-reauth-dialog="passkey-waiting"]',
+    themes: ['light'],
+  },
+  {
+    name: 'security-passkey-failed',
+    path: '/apps/blog/backups?scenario=passkeys',
+    wait: '[data-test-snapshot-download]',
+    click: '[data-test-snapshot-download]',
+    script: USE_PASSKEY(
+      "Promise.reject(new DOMException('', 'NotAllowedError'))",
+    ),
+    then: '[data-test-dialog] .error-message, [data-test-dialog] [role="alert"]',
+  },
+  {
+    name: 'env-passkey',
+    path: '/apps/blog/env?scenario=passkeys',
+    wait: '[data-test-env-hidden]',
     themes: ['light'],
   },
   // What the login window shows when it cannot close itself.

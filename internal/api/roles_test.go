@@ -167,7 +167,10 @@ func TestRoutesDeclareAccess(t *testing.T) {
 	open := map[string]bool{
 		"GET /api/sessions": true, "DELETE /api/sessions/{id}": true, "POST /api/sessions/revoke-others": true,
 		"GET /api/login-events": true, "GET /api/tokens": true, "POST /api/tokens": true,
-		"DELETE /api/tokens/{id}": true, "GET /api/system": true, "GET /api/apps": true, "GET /api/backups": true,
+		"DELETE /api/tokens/{id}": true, "GET /api/passkeys": true, "POST /api/passkeys": true,
+		"POST /api/passkeys/options": true, "DELETE /api/passkeys/{id}": true,
+		"POST /api/passkeys/confirm/options": true, "POST /api/passkeys/confirm": true,
+		"GET /api/system": true, "GET /api/apps": true, "GET /api/backups": true,
 	}
 	seen := map[string]bool{}
 	for _, rt := range srv.apiRoutes() {

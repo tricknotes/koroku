@@ -70,6 +70,7 @@ Commands:
   install-host-files  Install the systemd unit and Caddy files of this version (koroku upgrade runs it)
   drain            Let the running koroku finish its work and start no new work
   run              Run a command in a container of an app (interactive)
+  reset-passkeys   Delete the passkeys of a user who lost them all
   restore-system   Restore the database and configuration from a backup (new host)
   record-exit      Record how koroku serve ended (ExecStopPost of koroku.service)
   version          Print the version
@@ -97,6 +98,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return drainCommand(ctx, args[1:], stdout, stderr)
 	case "run":
 		return runConsole(ctx, args[1:], stdConsoleIO(stdout, stderr), runner.Exec{})
+	case "reset-passkeys":
+		return resetPasskeys(ctx, args[1:], stdout, stderr)
 	case "restore-system":
 		return restoreSystem(ctx, args[1:], stdout, stderr)
 	case "record-exit":

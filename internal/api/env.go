@@ -89,11 +89,16 @@ func (s *Server) writeEnv(w http.ResponseWriter, r *http.Request, app store.App)
 		}
 	}
 	forbidden := requestLevel(r) < levelManage
+	recent, _, err := s.recentlyAuthenticated(r)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	out := envListJSON{
 		Vars:            make([]envVarOutJSON, 0, len(rows)),
 		Removed:         []string{},
 		Compared:        deployed != nil,
-		ValuesHidden:    forbidden || !s.recentlyAuthenticated(r),
+		ValuesHidden:    forbidden || !recent,
 		ValuesForbidden: forbidden,
 	}
 	saved := make(map[string]bool, len(rows))

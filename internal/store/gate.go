@@ -88,7 +88,7 @@ func (s *Store) CreateGateGrant(ctx context.Context, g GateGrant, now time.Time)
 func (s *Store) GateGrantSession(ctx context.Context, tokenHash, hostname string, now time.Time) (Session, error) {
 	sess, err := scanSession(s.ro.QueryRowContext(ctx,
 		`SELECT s.token_hash, s.id, s.github_user_id, s.login, s.avatar_url, s.created_at, s.expires_at,
-		        s.last_seen_at, s.ip, s.user_agent
+		        s.last_seen_at, s.ip, s.user_agent, s.confirmed_at
 		 FROM gate_grants g JOIN sessions s ON s.token_hash = g.session_token_hash
 		 WHERE g.token_hash = ? AND g.hostname = ? AND g.expires_at > ? AND s.expires_at > ?`,
 		tokenHash, hostname, toMillis(now), toMillis(now)))

@@ -8,7 +8,11 @@ import EventSourceService, {
 } from 'koroku-console/services/event-source';
 import PollerService from 'koroku-console/services/poller';
 import StorageService from 'koroku-console/services/storage';
-import { ApiError } from 'koroku-console/utils/errors';
+import {
+  ApiError,
+  PasskeyError,
+  type PasskeyFailure,
+} from 'koroku-console/utils/errors';
 import type {
   App,
   AppBackupRun,
@@ -17,6 +21,10 @@ import type {
   BackupOverview,
   Deployment,
   KorokuStart,
+  PasskeyAssertion,
+  PasskeyCreationOptions,
+  PasskeyRegistration,
+  PasskeyRequestOptions,
   SystemInfo,
 } from 'koroku-console/utils/types';
 
@@ -272,6 +280,54 @@ export class FakeBrowser extends BrowserService {
 
   override reload(): void {
     this.reloads += 1;
+  }
+
+  /** Options of the passkey dialogs shown, in order. */
+  created: PasskeyCreationOptions[] = [];
+  asked: PasskeyRequestOptions[] = [];
+  /** Makes the next passkey dialog fail for this reason. */
+  passkeyFailure: PasskeyFailure | null = null;
+  /** Leaves the passkey dialog open until it is aborted. */
+  passkeyPending = false;
+
+  private answerPasskey<T>(answer: T): Promise<T> {
+    const reason = this.passkeyFailure;
+    this.passkeyFailure = null;
+    return reason
+      ? Promise.reject(new PasskeyError(reason))
+      : Promise.resolve(answer);
+  }
+
+  override createPasskey(
+    options: PasskeyCreationOptions,
+  ): Promise<PasskeyRegistration> {
+    this.created.push(options);
+    return this.answerPasskey({
+      client_data_json: 'Y2xpZW50',
+      authenticator_data: 'YXV0aA',
+      public_key: 'a2V5',
+      algorithm: -7,
+    });
+  }
+
+  override usePasskey(
+    options: PasskeyRequestOptions,
+    signal: AbortSignal,
+  ): Promise<PasskeyAssertion> {
+    this.asked.push(options);
+    if (this.passkeyPending) {
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () =>
+          reject(new PasskeyError('cancelled')),
+        ),
+      );
+    }
+    return this.answerPasskey({
+      credential_id: 'Y3JlZA',
+      client_data_json: 'Y2xpZW50',
+      authenticator_data: 'YXV0aA',
+      signature: 'c2ln',
+    });
   }
 
   /** URLs opened in a window of their own (the login of a re-login). */

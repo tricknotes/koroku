@@ -12,6 +12,7 @@ import Banner from 'koroku-console/components/banner';
 import Button from 'koroku-console/components/button';
 import ConfirmDialog from 'koroku-console/components/confirm-dialog';
 import ErrorMessage from 'koroku-console/components/error-message';
+import Passkeys from 'koroku-console/components/passkeys';
 import RelativeTime from 'koroku-console/components/relative-time';
 import RowList from 'koroku-console/components/row-list';
 import StatusIndicator from 'koroku-console/components/status-indicator';
@@ -118,6 +119,10 @@ export default class SecurityTemplate extends Component {
     return this.reauthMinutesLeft !== null;
   }
 
+  get reauthName(): string {
+    return this.session.usesPasskey ? 'パスキーでの確認' : '再ログイン';
+  }
+
   isEnding = (id: string): boolean => this.ending === id;
 
   end = async (item: LoginSession) => {
@@ -173,28 +178,35 @@ export default class SecurityTemplate extends Component {
           <h2 class="pane-title" id="reauth-title">危険な操作の確認</h2>
           {{#unless this.reauthActive}}
             <Button data-test-reauth-now {{on "click" this.reauthenticate}}>
-              今すぐ再ログイン
+              {{if this.session.usesPasskey "今すぐ確認" "今すぐ再ログイン"}}
             </Button>
           {{/unless}}
         </div>
         <p class="security-note">
-          削除や本番のデプロイ、秘密の値の表示など、重要な操作には直近 10
-          分以内のログインが必要です。
+          {{#if this.session.usesPasskey}}
+            削除や本番のデプロイ、秘密の値の表示など、重要な操作には直近 10
+            分以内のパスキーでの確認が必要です。
+          {{else}}
+            削除や本番のデプロイ、秘密の値の表示など、重要な操作には直近 10
+            分以内のログインが必要です。
+          {{/if}}
         </p>
         <p class="security-reauth" data-test-reauth-state>
           {{#if this.reauthActive}}
             <StatusIndicator
               @kind="running"
-              @label="あと {{this.reauthMinutesLeft}} 分は再ログインなしで操作できます"
+              @label="あと {{this.reauthMinutesLeft}} 分は{{this.reauthName}}なしで操作できます"
             />
           {{else}}
             <StatusIndicator
               @kind="stopped"
-              @label="次に危険な操作をするときは再ログインが必要です"
+              @label="次に危険な操作をするときは{{this.reauthName}}が必要です"
             />
           {{/if}}
         </p>
       </section>
+
+      <Passkeys />
     {{/if}}
 
     <section class="pane" aria-labelledby="sessions-title">

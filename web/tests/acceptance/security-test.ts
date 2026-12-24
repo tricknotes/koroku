@@ -58,6 +58,7 @@ module('Acceptance | security', function (hooks) {
     fakes.api
       .on('GET', '/api/apps', { apps: [makeApp()] })
       .on('GET', '/api/tokens', { tokens: [] })
+      .on('GET', '/api/passkeys', { passkeys: [] })
       .on('GET', '/api/sessions', {
         sessions: [
           makeSession(),

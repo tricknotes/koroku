@@ -277,7 +277,7 @@ export default class AppBackupsTemplate extends Component<Signature> {
 
   /**
    * A download is a plain link, so a `reauth_required` answer would land in
-   * a file. Ask for the new login first, then start the download.
+   * a file. Ask for the confirmation first, then start the download.
    */
   checkDownload = async (event: Event) => {
     if (this.session.recentlyAuthenticated) return;

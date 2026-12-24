@@ -1,7 +1,8 @@
 import Service, { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import type RouterService from '@ember/routing/router-service';
-import type { SessionUser } from 'koroku-console/utils/types';
+import { ApiError } from 'koroku-console/utils/errors';
+import type { ReauthMethod, SessionUser } from 'koroku-console/utils/types';
 import type ApiService from './api';
 import type BrowserService from './browser';
 
@@ -16,9 +17,11 @@ export const REAUTHENTICATED_PATH = '/reauthenticated';
 
 /**
  * The "log in again" dialog: asking, waiting for the login window, or
- * offering this page instead because the window was refused.
+ * offering this page instead because the window was refused. For users with
+ * a passkey: asking for it, or waiting for the browser's own dialog.
  */
-export type ReauthStep = 'ask' | 'waiting' | 'blocked';
+export type ReauthStep =
+  'ask' | 'waiting' | 'blocked' | 'passkey' | 'passkey-waiting';
 
 /** Who is logged in, as reported by `GET /api/session`. */
 export default class SessionService extends Service {
@@ -37,11 +40,16 @@ export default class SessionService extends Service {
    * logging in again; `null` when the server does not ask for it.
    */
   @tracked reauthUntil: number | null = null;
+  /** How the user opens that window again (ARCHITECTURE 10.13). */
+  @tracked reauthMethod: ReauthMethod = 'github';
+  /** Why the last attempt to confirm with a passkey failed. */
+  @tracked passkeyError: unknown = null;
   /** Where the "log in again" dialog is; `null` while it is closed. */
   @tracked reauthStep: ReauthStep | null = null;
 
   private reauthWaiters: ((done: boolean) => void)[] = [];
   private stopListening: (() => void) | null = null;
+  private passkeyDialog: AbortController | null = null;
 
   private pending: Promise<void> | null = null;
 
@@ -59,6 +67,7 @@ export default class SessionService extends Service {
       this.reauthUntil = session.reauth_until
         ? Date.parse(session.reauth_until)
         : null;
+      this.reauthMethod = session.reauth_method ?? 'github';
     } catch (error) {
       this.pending = null;
       this.loadError = error;
@@ -91,26 +100,64 @@ export default class SessionService extends Service {
     return this.reauthUntil === null || Date.now() < this.reauthUntil;
   }
 
+  /** The user confirms with a passkey instead of logging in again. */
+  get usesPasskey(): boolean {
+    return this.reauthMethod === 'passkey';
+  }
+
   /**
-   * Asks for a new login (the API refused with `reauth_required`) and
-   * resolves once the dialog ends: true after the login, false when the
-   * user gave up. Asking again while the dialog is open joins it.
+   * Asks for a new login or a passkey (the API refused with
+   * `reauth_required`, naming the method) and resolves once the dialog ends:
+   * true after the confirmation, false when the user gave up. Asking again
+   * while the dialog is open joins it.
    */
-  requestReauth(): Promise<boolean> {
+  requestReauth(method = this.reauthMethod): Promise<boolean> {
     this.reauthUntil = 0;
-    this.reauthStep ??= 'ask';
+    this.reauthMethod = method;
+    this.reauthStep ??= this.usesPasskey ? 'passkey' : 'ask';
     return this.waitForReauth();
   }
 
   /**
-   * Opens the GitHub login in its own window right away (a button that
-   * says so) and resolves like `requestReauth`.
+   * Opens the GitHub login in its own window, or the browser's passkey
+   * dialog, right away (a button that says so) and resolves like
+   * `requestReauth`.
    */
   reauthenticate(): Promise<boolean> {
     const done = this.waitForReauth();
-    this.openLoginWindow();
+    if (this.usesPasskey) void this.confirmWithPasskey();
+    else this.openLoginWindow();
     return done;
   }
+
+  /**
+   * Has the browser ask for a passkey. Has to run from a click: some
+   * browsers show their dialog only then.
+   */
+  confirmWithPasskey = async (): Promise<void> => {
+    const dialog = new AbortController();
+    this.passkeyDialog = dialog;
+    this.passkeyError = null;
+    this.reauthStep = 'passkey-waiting';
+    try {
+      const options = await this.api.passkeyRequestOptions();
+      const assertion = await this.browser.usePasskey(options, dialog.signal);
+      const { reauth_until } = await this.api.confirmWithPasskey(assertion);
+      this.reauthUntil = Date.parse(reauth_until);
+      if (this.passkeyDialog === dialog) this.endReauth(true);
+    } catch (error) {
+      // Closed meanwhile: nobody is left to tell.
+      if (this.passkeyDialog !== dialog) return;
+      if (error instanceof ApiError && error.code === 'no_passkeys') {
+        // The last one was deleted in another window.
+        await this.refresh();
+        this.reauthStep = 'ask';
+        return;
+      }
+      this.passkeyError = error;
+      this.reauthStep = 'passkey';
+    }
+  };
 
   /**
    * Starts the login in a window of its own, so this page keeps what was
@@ -151,6 +198,10 @@ export default class SessionService extends Service {
   private endReauth(done: boolean): void {
     this.stopListening?.();
     this.stopListening = null;
+    const dialog = this.passkeyDialog;
+    this.passkeyDialog = null;
+    dialog?.abort();
+    this.passkeyError = null;
     this.reauthStep = null;
     const waiters = this.reauthWaiters;
     this.reauthWaiters = [];

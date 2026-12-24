@@ -275,8 +275,8 @@ func (s *Store) SetAppRole(ctx context.Context, appID, userID int64, role string
 	return nil
 }
 
-// DeleteMember removes a member, its roles, sessions and API tokens. It
-// returns ErrNotFound when the user is not a member.
+// DeleteMember removes a member, its roles, sessions, API tokens and
+// passkeys. It returns ErrNotFound when the user is not a member.
 func (s *Store) DeleteMember(ctx context.Context, userID int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -295,6 +295,7 @@ func (s *Store) DeleteMember(ctx context.Context, userID int64) error {
 	for _, q := range []string{
 		`DELETE FROM sessions WHERE github_user_id = ?`,
 		`DELETE FROM api_tokens WHERE github_user_id = ?`,
+		`DELETE FROM passkeys WHERE github_user_id = ?`,
 		`DELETE FROM app_pins WHERE github_user_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, userID); err != nil {
@@ -311,6 +312,7 @@ func (s *Store) DeleteMember(ctx context.Context, userID int64) error {
 // tokens of every user who may no longer log in: anyone but the owner who
 // holds no role. It runs after roles are taken away (directly, or by
 // deleting an app) and reports how many sessions and tokens it removed.
+// Passkeys stay: a user who gets a role again is still protected by them.
 func (s *Store) RevokeCredentialsWithoutAccess(ctx context.Context, ownerID int64) (int, error) {
 	total := 0
 	for _, table := range []string{"sessions", "api_tokens"} {

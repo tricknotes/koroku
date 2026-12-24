@@ -47,6 +47,53 @@ export interface SessionResponse {
    * (or absent) when the server does not ask for it (development mode).
    */
   reauth_until?: string | null;
+  /** What opens that window: a GitHub login, or a passkey for users with one. */
+  reauth_method?: ReauthMethod | null;
+}
+
+export type ReauthMethod = 'github' | 'passkey';
+
+/** A passkey of the user (`GET /api/passkeys`, ARCHITECTURE 10.13). */
+export interface Passkey {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** `POST /api/passkeys/options`. Binary values are base64url. */
+export interface PasskeyCreationOptions {
+  challenge: string;
+  rp_id: string;
+  user_handle: string;
+  user_name: string;
+  algorithms: number[];
+  exclude_credential_ids: string[];
+  timeout_ms: number;
+}
+
+/** What the browser made, as `POST /api/passkeys` takes it. */
+export interface PasskeyRegistration {
+  client_data_json: string;
+  authenticator_data: string;
+  public_key: string;
+  algorithm: number;
+}
+
+/** `POST /api/passkeys/confirm/options`. */
+export interface PasskeyRequestOptions {
+  challenge: string;
+  rp_id: string;
+  credential_ids: string[];
+  timeout_ms: number;
+}
+
+/** The use of a passkey, as `POST /api/passkeys/confirm` takes it. */
+export interface PasskeyAssertion {
+  credential_id: string;
+  client_data_json: string;
+  authenticator_data: string;
+  signature: string;
 }
 
 /** A read-only API token (`GET /api/tokens`, ARCHITECTURE 10.5). */

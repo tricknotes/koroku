@@ -30,6 +30,13 @@ const MESSAGES: Record<string, string> = {
   unauthenticated: 'ログインが必要です。',
   reauth_required:
     'この操作には再ログインが必要です（直近 10 分以内のログインが条件です）。',
+  passkey_invalid:
+    'パスキーを確かめられませんでした。もう一度やり直してください。',
+  passkey_exists: 'このパスキーはすでに登録されています。',
+  passkey_not_found: 'パスキーが見つかりません。すでに削除されています。',
+  no_passkeys: 'パスキーは登録されていません。',
+  too_many_passkeys:
+    'パスキーが上限（10 個）に達しています。使っていないものを削除してください。',
   forbidden_role:
     'このアプリでのあなたのロールでは、この操作はできません。オーナーにロールの変更を頼んでください。',
   member_exists: 'このユーザーはすでにメンバーです。',
@@ -121,6 +128,28 @@ const MESSAGES: Record<string, string> = {
     'レビューアプリのロールは親アプリのロールに従います。親アプリのロールを変えてください。',
 };
 
+/** Why the browser did not create or use a passkey. */
+export type PasskeyFailure =
+  'cancelled' | 'registered' | 'unsupported' | 'failed';
+
+export class PasskeyError extends Error {
+  constructor(readonly reason: PasskeyFailure) {
+    super(reason);
+    this.name = 'PasskeyError';
+  }
+}
+
+const PASSKEY_FAILURES: Record<PasskeyFailure, string> = {
+  // Browsers answer the same for a cancelled dialog, one that timed out and
+  // a device without the passkey, so as not to tell sites which it was.
+  cancelled:
+    'パスキーを使えませんでした。取り消したか、時間切れか、この端末に使えるパスキーがありません。',
+  registered: 'この端末のパスキーはすでに登録されています。',
+  unsupported:
+    'このブラウザーではパスキーを使えません。ブラウザーを新しくするか、別のブラウザーで開いてください。',
+  failed: 'パスキーの処理に失敗しました。もう一度やり直してください。',
+};
+
 const GENERIC = 'エラーが発生しました。';
 
 function percent(value: unknown): string | null {
@@ -147,8 +176,15 @@ export function errorMessage(error: unknown): string {
         return `独自ドメインはアプリごとに ${limit} 個までです。使っていないものを削除してから追加してください。`;
       }
     }
+    if (
+      error.code === 'reauth_required' &&
+      error.details['method'] === 'passkey'
+    ) {
+      return 'この操作にはパスキーでの確認が必要です（直近 10 分以内の確認が条件です）。';
+    }
     return known;
   }
+  if (error instanceof PasskeyError) return PASSKEY_FAILURES[error.reason];
   if (error instanceof Error && error.message) {
     return `${GENERIC}（${error.message}）`;
   }

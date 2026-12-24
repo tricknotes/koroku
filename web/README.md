@@ -70,7 +70,7 @@ The page URL selects what the API answers and, optionally, the theme:
 | `...&theme=dark`        | pins the theme (`light`, `dark`, or `system` to unpin)                                                                                                       |
 
 Further scenarios cover single screens (`host-trouble`, `unconfigured`,
-`fresh`, `backups-down`, `volumes-down`, `stale-login`, `rollback`, `copy-running`,
+`fresh`, `backups-down`, `volumes-down`, `stale-login`, `passkeys`, `rollback`, `copy-running`,
 `copy-failed`, `webhook-unset`, `sleeping`, `review-apps`, `review-permission`, `review-allowed`, `review-member`, `member`, `blue-green`, `blue-green-deploying`, `compose-inline`, `compose-inline-member`, `restore-drills`, `restore-drills-running`); `/__mock` lists every scenario with
 what it shows. `member` logs in as a member with a different role on each
 app instead of the owner (ARCHITECTURE 10.7).

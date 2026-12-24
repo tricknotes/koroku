@@ -24,7 +24,7 @@
 | 401 | `invalid_token` | `Authorization: Bearer` の API トークンが期限切れ・失効・形式違い（API トークンの節） |
 | 403 | `forbidden_origin` | 変更系リクエストの `Origin` が管理 UI のものではない |
 | 403 | `token_not_allowed` | API トークンでは使えない API（API トークンの節） |
-| 403 | `reauth_required` | 直近 10 分以内のログインが要る操作（ARCHITECTURE 10.3）。UI は再ログインを案内する |
+| 403 | `reauth_required`（`details.method`） | 直近 10 分以内のログインが要る操作（ARCHITECTURE 10.3）。`method` は `github`（再ログイン）か、パスキーを登録したユーザーでは `passkey`（パスキーでの確認。ARCHITECTURE 10.13） |
 | 403 | `forbidden_role` | ユーザーのロールではできない操作（ARCHITECTURE 10.7）。`details.required` は要るもの（`view` / `deploy` / `manage` / `owner`）。設定の `PATCH` でオーナー専用の項目を変えようとしたときは `details.fields` に項目名（`relax_policy`、`repository`、`compose_source`、`compose_content`、`promote_from`）、ドメインの `PATCH` で強制有効化を変えようとしたときは `force_active` |
 | 404 | `not_found`、`app_not_found`、`deployment_not_found`、`domain_not_found`、`task_not_found`、`task_run_not_found`、`db_copy_not_found` | 対象がない。メンバーがロールを持たないアプリ（とそのデプロイ・実行・コピー）も、存在しないものとして同じ 404 になる（`code` も `message` も、存在しないときと同じ） |
 | 409 | `slug_taken`、`no_free_port`、`not_cancelable`、`hostname_taken`、`busy`、`too_many_tokens`、`not_deployed`、`promotion_unavailable`、`promotion_stale` | 状態の衝突 |
@@ -42,7 +42,7 @@
 
 | 要件 | エンドポイント |
 | --- | --- |
-| 全ユーザー | `GET /api/session`、`GET /api/apps`（メンバーにはロールのあるアプリだけ）、`GET /api/system`（メンバーには `log_archive.last_error` と `caddy.last_error` を空にして返す）、`GET /api/backups`（メンバーには `runs` を空にし、`problems` と `drill_problems` はロールのあるアプリだけ、`system_failed` は `false` で返す）、セッション・ログイン履歴・API トークン（メンバーは自分のものだけ） |
+| 全ユーザー | `GET /api/session`、`GET /api/apps`（メンバーにはロールのあるアプリだけ）、`GET /api/system`（メンバーには `log_archive.last_error` と `caddy.last_error` を空にして返す）、`GET /api/backups`（メンバーには `runs` を空にし、`problems` と `drill_problems` はロールのあるアプリだけ、`system_failed` は `false` で返す）、セッション・ログイン履歴・API トークン（メンバーは自分のものだけ）、パスキー（オーナーも自分のものだけ） |
 | オーナーだけ | `POST /api/apps`、`DELETE /api/apps/{slug}`、`GET /api/repos`、`GET /api/repos/{owner}/{repo}/compose`、`GET /api/repos/{owner}/{repo}/env-presets`、`/api/system/*`（`docker`、`containers`、`github`、`prune`）、`/api/members*` |
 | `view` | `PUT`・`DELETE /api/apps/{slug}/pin`、アプリと、その下の参照系（`GET /api/apps/{slug}`、`services`、`memory`、`compose`、`containers`、`activity`、`env`（キーだけ）、`env/requirements`、`registry-credential`（トークンは返さない）、`error-page`、`deployments`、`domains`、`logs`、`logs/history`、`logs/archives`、`logs/archives/url`、`backups`、`backups/status`、`restore-drills`（とその 1 件の `log`）、`volumes`、`db-copies`、`pitr`、`pitr/restores`（とその 1 件、`logs`）、`tasks`、`task-runs`）、`GET /api/deployments/{id}`（と `logs`）、`GET /api/task-runs/{id}`（と `logs`）、`GET /api/db-copies/{id}`（と `logs`）。`GET /api/repos/{owner}/{repo}/branches` と `commits` は、そのリポジトリ（`repo_full_name`）から作ったアプリに `view` 以上があれば使える |
 | `deploy` | `POST /api/apps/{slug}/deployments`（ロールバックと昇格を含む）、`GET /api/apps/{slug}/promotion`、`POST /api/apps/{slug}/start`・`stop`・`restart`・`wake`、`POST /api/deployments/{id}/cancel` |
@@ -81,7 +81,7 @@
 
 | メソッドとパス | 内容 |
 | --- | --- |
-| `GET /api/session` | 常に 200。`{"authenticated": true, "user": {"id": 1, "login": "octo", "avatar_url": "https://...", "owner": true}, "reauth_until": "2026-11-19T03:10:00Z"}` か `{"authenticated": false}`。`reauth_until` は再ログインなしで危険な操作ができる期限（ログインから 10 分。`--insecure-no-auth` では `null`）。`owner` はオーナーなら `true`、メンバーなら `false`（`--insecure-no-auth` では `true`） |
+| `GET /api/session` | 常に 200。`{"authenticated": true, "user": {"id": 1, "login": "octo", "avatar_url": "https://...", "owner": true}, "reauth_until": "2026-11-19T03:10:00Z", "reauth_method": "github"}` か `{"authenticated": false}`。`reauth_until` は再ログインなしで危険な操作ができる期限（ログインから 10 分）。`reauth_method` は期限を過ぎたときに要るもので、`github` か `passkey`。`passkey` では `reauth_until` は最後の確認から 10 分で、このセッションでまだ確認していなければ過ぎた時刻になる。`--insecure-no-auth` ではどちらも `null`。`owner` はオーナーなら `true`、メンバーなら `false`（`--insecure-no-auth` では `true`） |
 | `GET /auth/github/login?return_to=/apps/blog/env` | GitHub の認可画面へリダイレクト（ページ遷移で開く）。`return_to` はログイン後に戻るパス（省略時は `/`）。`/` で始まらないもの、`//` や `\` を含むものは無視して `/` に戻す |
 | `GET /auth/github/callback` | GitHub からの戻り先。成功すると Cookie を発行して `return_to` へ、拒否なら `/?login_error=<code>` へリダイレクト。`code` は `not_allowed`（オーナーでも、ロールを持つメンバーでもない）、`state_mismatch`（state の Cookie がないか、`state` と一致しない）、`github_error`（`code` がない、GitHub が断った、GitHub への問い合わせが上限に達している）、`not_configured`（GitHub App が未設定）。GitHub への問い合わせの上限は、クライアントのアドレスごとに 1 分あたり 10 回（IPv6 は /64 ごと）、全体で 1 分あたり 60 回。`state_mismatch` と `code` のないリクエストは上限に数えず、自分の上限を超えたアドレスのリクエストは全体の上限に数えない（ARCHITECTURE 10 章） |
 | `POST /auth/logout` | 204。セッションを破棄 |
@@ -92,7 +92,24 @@
 
 `--insecure-no-auth` のとき、`/api/sessions` は空の一覧、`/api/login-events` は空の履歴を返し、`reauth_required` は起きない。
 
-再ログイン（`403 reauth_required`）が要る操作: アプリの削除、本番アプリのデプロイ作成、`PUT /api/apps/{slug}/env`、`PUT`・`DELETE /api/apps/{slug}/env/{key}`、`PUT`・`DELETE /api/apps/{slug}/registry-credential`、volume のリストア、DB ダンプのダウンロード、DB のコピー（`POST /api/apps/{slug}/db-copies`）、ダンプからの復旧（`POST /api/apps/{slug}/db-restores`）、時点指定の復旧（`POST /api/apps/{slug}/pitr/restores`）、`PATCH /api/apps/{slug}` で `environment`・`relax_policy`・`repo_full_name`・`repo_url`・`repo_id`・`compose_source`・`compose_content` のいずれかを今と違う値にするもの、`access_protection` を `true` から `false` にするもの、`protection_exempt_paths` を今と違う一覧にするもの、本番アプリ（同じリクエストで変える値を含む）で `auto_deploy` を `true` にするものと、`auto_deploy` が `true` のまま追うブランチ（`auto_deploy_branch`、空なら `default_branch`）か `auto_deploy_workflow` を変えるもの（`POST /api/apps` で本番アプリを `auto_deploy: true` で作るのも同じ）。本番アプリで `dump_hook_service`・`dump_hook_command`・`load_hook_service`・`load_hook_command`・`post_load_service`・`post_load_command`・`pitr_service` のいずれかを今と違う値にするものも同じ（アプリのコンテナの中で動くコマンドの設定のため。staging アプリでは求めない）。`GET /api/apps/{slug}/env` は断らず、値を隠して返す（環境変数の節）。
+再ログイン（パスキーを登録したユーザーではパスキーでの確認。`403 reauth_required`）が要る操作: パスキーの登録と削除、アプリの削除、本番アプリのデプロイ作成、`PUT /api/apps/{slug}/env`、`PUT`・`DELETE /api/apps/{slug}/env/{key}`、`PUT`・`DELETE /api/apps/{slug}/registry-credential`、volume のリストア、DB ダンプのダウンロード、DB のコピー（`POST /api/apps/{slug}/db-copies`）、ダンプからの復旧（`POST /api/apps/{slug}/db-restores`）、時点指定の復旧（`POST /api/apps/{slug}/pitr/restores`）、`PATCH /api/apps/{slug}` で `environment`・`relax_policy`・`repo_full_name`・`repo_url`・`repo_id`・`compose_source`・`compose_content` のいずれかを今と違う値にするもの、`access_protection` を `true` から `false` にするもの、`protection_exempt_paths` を今と違う一覧にするもの、本番アプリ（同じリクエストで変える値を含む）で `auto_deploy` を `true` にするものと、`auto_deploy` が `true` のまま追うブランチ（`auto_deploy_branch`、空なら `default_branch`）か `auto_deploy_workflow` を変えるもの（`POST /api/apps` で本番アプリを `auto_deploy: true` で作るのも同じ）。本番アプリで `dump_hook_service`・`dump_hook_command`・`load_hook_service`・`load_hook_command`・`post_load_service`・`post_load_command`・`pitr_service` のいずれかを今と違う値にするものも同じ（アプリのコンテナの中で動くコマンドの設定のため。staging アプリでは求めない）。`GET /api/apps/{slug}/env` は断らず、値を隠して返す（環境変数の節）。
+
+## パスキー
+
+危険な操作の前の再ログインに代える、パスキー（ARCHITECTURE 10.13）。オーナーでも自分のものだけが対象。バイナリの値はすべて、パディングなしの base64url で渡す。
+
+パスキーの形: `{"id": "5d1e8a90c37b2f46", "name": "ノート PC", "created_at": "...", "last_used_at": null}`
+
+| メソッドとパス | 内容 |
+| --- | --- |
+| `GET /api/passkeys` | 一覧（古い順）。`{"passkeys": [パスキー, ...]}` |
+| `POST /api/passkeys/options` | 登録を始める。200 で `navigator.credentials.create()` に渡す値 `{"challenge", "rp_id", "user_handle", "user_name", "algorithms": [-7, -257], "exclude_credential_ids": [...], "timeout_ms": 300000}`。10 個あれば `409 too_many_passkeys` |
+| `POST /api/passkeys` | 登録する。ボディ `{"name": "...", "client_data_json", "authenticator_data", "public_key", "algorithm": -7}`。`public_key` は `getPublicKey()`、`algorithm` は `getPublicKeyAlgorithm()` の値。`name` は 1〜100 文字。201 でパスキー。このセッションは確認済みになる。検証できなければ `422 passkey_invalid`、登録済みなら `409 passkey_exists` |
+| `DELETE /api/passkeys/{id}` | 204。なければ `404 passkey_not_found` |
+| `POST /api/passkeys/confirm/options` | 確認を始める。200 で `navigator.credentials.get()` に渡す値 `{"challenge", "rp_id", "credential_ids": [...], "timeout_ms": 300000}`。登録がなければ `409 no_passkeys` |
+| `POST /api/passkeys/confirm` | 確認する。ボディ `{"credential_id", "client_data_json", "authenticator_data", "signature"}`。200 で `{"reauth_until": "..."}`。検証できなければ `422 passkey_invalid` |
+
+チャレンジは 5 分で切れ、1 回だけ使える。登録と削除には直近 10 分以内の確認（最初の登録ではログイン）が要り、なければ `403 reauth_required`。`--insecure-no-auth` では一覧は空で、登録と確認は `503 not_configured`。
 
 ## API トークン
 

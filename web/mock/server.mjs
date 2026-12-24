@@ -768,7 +768,8 @@ function envList(context) {
   const running = new Map((deployed ?? []).map((v) => [v.key, v.value]));
   // Below manage, a member sees the keys only (ARCHITECTURE 10.7).
   const forbidden = !atLeast(roleOf(context.scenario, app.slug), 'manage');
-  const hidden = forbidden || context.scenario === 'stale-login';
+  const hidden =
+    forbidden || context.scenario === 'stale-login' || passkeyNeeded(context);
   return {
     vars: vars.map(({ key, value }) => ({
       key,
@@ -2217,9 +2218,93 @@ route('DELETE', '/api/tokens/:id', (context) => {
   return { status: 204 };
 });
 
+// Passkeys (ARCHITECTURE 10.13). The mock believes any answer, so a real
+// passkey of the browser at hand works too.
+function passkeysOf({ state, scenario }) {
+  state.passkeys ??=
+    scenario === 'passkeys'
+      ? [
+          {
+            id: '5d1e8a90c37b2f46',
+            name: 'ノート PC',
+            created_at: ago(20 * DAY),
+            last_used_at: ago(3 * HOUR),
+          },
+          {
+            id: 'c2409f7be6135a8d',
+            name: 'セキュリティキー（予備）',
+            created_at: ago(20 * DAY),
+            last_used_at: null,
+          },
+        ]
+      : [];
+  return state.passkeys;
+}
+
+function passkeyNeeded(context) {
+  return (
+    passkeysOf(context).length > 0 &&
+    Date.now() >= (context.state.confirmedUntil ?? 0)
+  );
+}
+
+function confirmPasskey(context) {
+  context.state.confirmedUntil = Date.now() + 10 * 60 * 1000;
+  return new Date(context.state.confirmedUntil).toISOString();
+}
+
+const CHALLENGE = 'bW9jayBjaGFsbGVuZ2UgbW9jayBjaGFsbGVuZ2UgMTI';
+
+route('GET', '/api/passkeys', (context) => ({
+  passkeys: passkeysOf(context),
+}));
+route('POST', '/api/passkeys/options', (context) => ({
+  challenge: CHALLENGE,
+  rp_id: 'localhost',
+  user_handle: 'bW9jayB1c2Vy',
+  user_name: userOf(context.scenario).login,
+  algorithms: [-7, -257],
+  exclude_credential_ids: [],
+  timeout_ms: 300_000,
+}));
+route('POST', '/api/passkeys', (context) => {
+  const name = String(context.body.name ?? '').trim();
+  if (name === '' || name.length > 100) {
+    throw new HttpError(422, 'validation_failed', { name: 'is required' });
+  }
+  const passkey = {
+    id: Math.random().toString(16).slice(2, 18).padEnd(16, '0'),
+    name,
+    created_at: ago(0),
+    last_used_at: null,
+  };
+  passkeysOf(context).push(passkey);
+  confirmPasskey(context);
+  return { status: 201, json: passkey };
+});
+route('DELETE', '/api/passkeys/:id', (context) => {
+  const passkeys = passkeysOf(context);
+  if (!passkeys.some((p) => p.id === context.params.id)) {
+    throw notFound('passkey_not_found');
+  }
+  context.state.passkeys = passkeys.filter((p) => p.id !== context.params.id);
+  return { status: 204 };
+});
+route('POST', '/api/passkeys/confirm/options', () => ({
+  challenge: CHALLENGE,
+  rp_id: 'localhost',
+  credential_ids: [],
+  timeout_ms: 300_000,
+}));
+route('POST', '/api/passkeys/confirm', (context) => ({
+  reauth_until: confirmPasskey(context),
+}));
+
 /** What the API refuses without a recent login (ARCHITECTURE 10.3). */
 const NEEDS_RECENT_LOGIN = [
   ['POST', /^\/api\/tokens$/],
+  ['POST', /^\/api\/passkeys(\/options)?$/],
+  ['DELETE', /^\/api\/passkeys\/[^/]+$/],
   ['DELETE', /^\/api\/apps\/[^/]+$/],
   ['PUT', /^\/api\/apps\/[^/]+\/env(\/[^/]+)?$/],
   ['DELETE', /^\/api\/apps\/[^/]+\/env\/[^/]+$/],
@@ -2239,8 +2324,11 @@ async function handleApi(request, response, url, scenario) {
       avatar_url: '',
       owner: !isMember(scenario),
     };
-    const reauthUntil =
-      scenario === 'stale-login'
+    const state = stateOf(scenario);
+    const usesPasskey = passkeysOf({ state, scenario }).length > 0;
+    const reauthUntil = usesPasskey
+      ? new Date(state.confirmedUntil ?? 0).toISOString()
+      : scenario === 'stale-login'
         ? ago(3 * HOUR - 10 * 60 * 1000)
         : new Date(Date.now() + 7 * 60 * 1000).toISOString();
     return sendJson(
@@ -2248,16 +2336,28 @@ async function handleApi(request, response, url, scenario) {
       200,
       scenario === 'login'
         ? { authenticated: false }
-        : { authenticated: true, user, reauth_until: reauthUntil },
+        : {
+            authenticated: true,
+            user,
+            reauth_until: reauthUntil,
+            reauth_method: usesPasskey ? 'passkey' : 'github',
+          },
     );
   }
   if (
-    scenario === 'stale-login' &&
     NEEDS_RECENT_LOGIN.some(
       ([method, path]) => request.method === method && path.test(url.pathname),
     )
   ) {
-    throw new HttpError(403, 'reauth_required');
+    if (passkeyNeeded({ state: stateOf(scenario), scenario })) {
+      throw new HttpError(403, 'reauth_required', { method: 'passkey' });
+    }
+    if (
+      scenario === 'stale-login' &&
+      !passkeysOf({ state: stateOf(scenario), scenario }).length
+    ) {
+      throw new HttpError(403, 'reauth_required', { method: 'github' });
+    }
   }
   checkAccess(scenario, request.method, url.pathname);
   if (scenario === 'loading') {

@@ -621,19 +621,32 @@ export default class AppEnvTemplate extends Component<Signature> {
           <div class="pane-notices">
             <Banner
               @tone="warning"
-              @title="値の表示と編集には再ログインが必要です"
+              @title={{if
+                this.session.usesPasskey
+                "値の表示と編集にはパスキーでの確認が必要です"
+                "値の表示と編集には再ログインが必要です"
+              }}
               data-test-env-hidden
             >
               <:default>
-                秘密の値を守るため、直近 10
-                分以内にログインしていない間は、キーだけを表示しています。
+                {{#if this.session.usesPasskey}}
+                  秘密の値を守るため、直近 10
+                  分以内に確認していない間は、キーだけを表示しています。
+                {{else}}
+                  秘密の値を守るため、直近 10
+                  分以内にログインしていない間は、キーだけを表示しています。
+                {{/if}}
               </:default>
               <:actions>
                 <Button
                   @size="small"
                   data-test-env-reauth
                   {{on "click" this.reauthenticate}}
-                >GitHub で再ログイン</Button>
+                >{{if
+                    this.session.usesPasskey
+                    "パスキーで確認"
+                    "GitHub で再ログイン"
+                  }}</Button>
               </:actions>
             </Banner>
           </div>

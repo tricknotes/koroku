@@ -91,6 +91,37 @@
   }
 }
 
+/* パスキー (ARCHITECTURE 10.13). */
+
+.passkey-rows {
+  --row-columns: minmax(0, 1fr) 7rem 7rem 8rem;
+}
+
+.passkey-rows .row {
+  min-height: 2.75rem;
+}
+
+@media (width <= 56rem) {
+  .passkey-rows > .row-list-header {
+    display: none;
+  }
+
+  .passkey-rows .row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-1) var(--space-4);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .passkey-rows .token-name,
+  .passkey-rows .session-action {
+    grid-column: 1 / -1;
+  }
+
+  .passkey-rows .session-action {
+    justify-content: flex-start;
+  }
+}
+
 /* API トークン (ARCHITECTURE 10.5). */
 
 .token-rows {

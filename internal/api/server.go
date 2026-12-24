@@ -161,6 +161,8 @@ type Server struct {
 	callbackLimiter *callbackLimiter
 	// tokenLimiter bounds the requests of each API token.
 	tokenLimiter *tokenLimiter
+	// challenges are the open passkey dialogs (ARCHITECTURE 10.13).
+	challenges *challengeSet
 }
 
 // New builds a Server.
@@ -226,6 +228,7 @@ func New(opts Options) *Server {
 
 		callbackLimiter: newCallbackLimiter(),
 		tokenLimiter:    &tokenLimiter{},
+		challenges:      &challengeSet{},
 
 		pushDeployer: opts.PushDeployer,
 		// Pushes come a few at a time; the limit keeps a flood of signed or
@@ -287,6 +290,13 @@ func (s *Server) apiRoutes() []route {
 		{"GET /api/tokens", anyUser, s.handleListTokens},
 		{"POST /api/tokens", anyUser, s.handleCreateToken},
 		{"DELETE /api/tokens/{id}", anyUser, s.handleDeleteToken},
+		// Each user's own passkeys only, for the owner too.
+		{"GET /api/passkeys", anyUser, s.handleListPasskeys},
+		{"POST /api/passkeys/options", anyUser, s.handlePasskeyOptions},
+		{"POST /api/passkeys", anyUser, s.handleCreatePasskey},
+		{"DELETE /api/passkeys/{id}", anyUser, s.handleDeletePasskey},
+		{"POST /api/passkeys/confirm/options", anyUser, s.handleConfirmOptions},
+		{"POST /api/passkeys/confirm", anyUser, s.handleConfirm},
 
 		{"GET /api/members", ownerOnly, s.handleListMembers},
 		{"POST /api/members", ownerOnly, s.handleAddMember},

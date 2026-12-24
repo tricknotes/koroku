@@ -28,8 +28,9 @@ const (
 	// power over the host, so sessions are short and do not slide.
 	SessionLifetime = 7 * 24 * time.Hour
 	stateLifetime   = 10 * time.Minute
-	// ReauthWindow is how long after a login dangerous operations are
-	// allowed without logging in again (ARCHITECTURE 10.3).
+	// ReauthWindow is how long after a login, or for users with a passkey
+	// after a confirmation, dangerous operations are allowed without asking
+	// again (ARCHITECTURE 10.3, 10.13).
 	ReauthWindow = 10 * time.Minute
 	// touchInterval throttles last-seen updates: the console polls every
 	// few seconds and each update is a database write.
@@ -219,24 +220,61 @@ func (s *Server) validSession(ctx context.Context, tokenHash string) (store.Sess
 	return sess, true
 }
 
-// recentlyAuthenticated reports whether the request's session was issued
-// within ReauthWindow. Without authentication there is nothing to repeat.
-func (s *Server) recentlyAuthenticated(r *http.Request) bool {
+// reauthState returns until when a session may do dangerous operations, and
+// what the user has to do once that time has passed. For a user with a
+// passkey a GitHub login does not count: whoever took over the GitHub
+// session could log in again without being asked for anything (ARCHITECTURE
+// 10.13).
+func (s *Server) reauthState(ctx context.Context, sess store.Session) (until time.Time, method string, err error) {
+	has, err := s.store.HasPasskey(ctx, sess.GitHubUserID)
+	switch {
+	case err != nil:
+		return time.Time{}, "", err
+	case !has:
+		return sess.CreatedAt.Add(ReauthWindow), reauthGitHub, nil
+	case sess.ConfirmedAt == nil:
+		return sess.CreatedAt, reauthPasskey, nil
+	}
+	return sess.ConfirmedAt.Add(ReauthWindow), reauthPasskey, nil
+}
+
+// recentlyAuthenticated reports whether the request may do dangerous
+// operations now. Without authentication there is nothing to repeat.
+func (s *Server) recentlyAuthenticated(r *http.Request) (recent bool, method string, err error) {
 	if s.auth.InsecureNoAuth {
-		return true
+		return true, "", nil
 	}
 	sess, ok := sessionFrom(r)
-	return ok && s.clock.Now().Sub(sess.CreatedAt) < ReauthWindow
+	if !ok {
+		return false, reauthGitHub, nil
+	}
+	until, method, err := s.reauthState(r.Context(), sess)
+	if err != nil {
+		return false, "", err
+	}
+	return s.clock.Now().Before(until), method, nil
 }
 
 // requireRecentAuth refuses a dangerous operation unless the user logged in
-// within ReauthWindow, so that a stolen session cookie alone cannot delete
-// apps, read secrets or turn off safeguards. It reports whether to go on.
+// or used a passkey within ReauthWindow, so that a stolen session cookie
+// alone cannot delete apps, read secrets or turn off safeguards. It reports
+// whether to go on.
 func (s *Server) requireRecentAuth(w http.ResponseWriter, r *http.Request) bool {
-	if s.recentlyAuthenticated(r) {
+	recent, method, err := s.recentlyAuthenticated(r)
+	if err != nil {
+		s.internalError(w, r, err)
+		return false
+	}
+	if recent {
 		return true
 	}
-	writeError(w, http.StatusForbidden, "reauth_required", "log in again to do this")
+	message := "log in again to do this"
+	if method == reauthPasskey {
+		message = "confirm with a passkey to do this"
+	}
+	writeJSON(w, http.StatusForbidden, errorBody{Error: errorDetail{
+		Code: "reauth_required", Message: message, Details: map[string]any{"method": method},
+	}})
 	return false
 }
 
@@ -381,6 +419,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 			"authenticated": true,
 			"user":          map[string]any{"id": 0, "login": "local", "avatar_url": "", "owner": true},
 			"reauth_until":  nil,
+			"reauth_method": nil,
 		})
 		return
 	}
@@ -389,13 +428,19 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
 		return
 	}
+	until, method, err := s.reauthState(r.Context(), sess)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
 		"user": map[string]any{
 			"id": sess.GitHubUserID, "login": sess.Login, "avatar_url": sess.AvatarURL,
 			"owner": sess.GitHubUserID == s.auth.AllowedUserID,
 		},
-		"reauth_until": sess.CreatedAt.Add(ReauthWindow),
+		"reauth_until":  until,
+		"reauth_method": method,
 	})
 }
 

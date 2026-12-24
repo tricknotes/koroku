@@ -40,6 +40,8 @@ export const SCENARIOS = {
   'volumes-down': 'everything fine, but the volumes of an app cannot be listed',
   'stale-login':
     'everything fine, but the login is older than 10 minutes: secrets are hidden and dangerous operations ask to log in again',
+  passkeys:
+    'everything fine, and the user has two passkeys: secrets are hidden and dangerous operations ask for a passkey',
   'env-pending':
     'everything fine, but blog has saved variables that its running release does not have yet',
   'env-missing':

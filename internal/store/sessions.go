@@ -23,25 +23,31 @@ type Session struct {
 	LastSeenAt   time.Time
 	IP           string
 	UserAgent    string
+	// ConfirmedAt is when a passkey last confirmed the user in this session
+	// (ARCHITECTURE 10.13).
+	ConfirmedAt *time.Time
 }
 
-const sessionColumns = `token_hash, id, github_user_id, login, avatar_url, created_at, expires_at, last_seen_at, ip, user_agent`
+const sessionColumns = `token_hash, id, github_user_id, login, avatar_url, created_at, expires_at, last_seen_at, ip, user_agent, confirmed_at`
 
 func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	var (
 		sess                       Session
 		created, expires, lastSeen int64
+		confirmed                  sql.NullInt64
 	)
 	err := row.Scan(&sess.TokenHash, &sess.ID, &sess.GitHubUserID, &sess.Login, &sess.AvatarURL,
-		&created, &expires, &lastSeen, &sess.IP, &sess.UserAgent)
+		&created, &expires, &lastSeen, &sess.IP, &sess.UserAgent, &confirmed)
 	if err != nil {
 		return Session{}, err
 	}
 	sess.CreatedAt, sess.ExpiresAt, sess.LastSeenAt = fromMillis(created), fromMillis(expires), fromMillis(lastSeen)
+	sess.ConfirmedAt = fromNullMillis(confirmed)
 	return sess, nil
 }
 
-// CreateSession stores a new session. LastSeenAt defaults to CreatedAt.
+// CreateSession stores a new session, not confirmed by a passkey yet.
+// LastSeenAt defaults to CreatedAt.
 func (s *Store) CreateSession(ctx context.Context, sess Session) error {
 	if sess.ID == "" {
 		return errors.New("create session: empty id")
@@ -50,7 +56,7 @@ func (s *Store) CreateSession(ctx context.Context, sess Session) error {
 		sess.LastSeenAt = sess.CreatedAt
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO sessions (`+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
 		sess.TokenHash, sess.ID, sess.GitHubUserID, sess.Login, sess.AvatarURL,
 		toMillis(sess.CreatedAt), toMillis(sess.ExpiresAt), toMillis(sess.LastSeenAt),
 		sess.IP, sess.UserAgent)
