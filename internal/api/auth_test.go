@@ -19,8 +19,9 @@ const consoleURL = "https://console.dev.example.com"
 
 // Cookie names as sent for an HTTPS console.
 const (
-	secureSessionCookie = "__Host-" + sessionCookie
-	secureStateCookie   = "__Host-" + stateCookie
+	secureSessionCookie  = "__Host-" + sessionCookie
+	secureStateCookie    = "__Host-" + stateCookie
+	secureVerifierCookie = "__Host-" + verifierCookie
 )
 
 // fakeGitHub plays GitHub for login and repository listing.
@@ -30,6 +31,8 @@ type fakeGitHub struct {
 	exchangeErr error
 	redirectURI string
 	exchanges   int
+	// verifier is the PKCE verifier of the last login started.
+	verifier string
 
 	repos    []github.Repo
 	branches []github.Branch
@@ -48,13 +51,18 @@ func (f *fakeGitHub) Installations(context.Context) ([]github.Installation, erro
 	return f.installs, f.err
 }
 
-func (f *fakeGitHub) AuthorizeURL(state, redirectURI string) string {
+func (f *fakeGitHub) AuthorizeURL(state, verifier, redirectURI string) string {
+	f.verifier = verifier
 	return "https://github.example/login/oauth/authorize?state=" + url.QueryEscape(state) +
 		"&redirect_uri=" + url.QueryEscape(redirectURI)
 }
 
-func (f *fakeGitHub) ExchangeCode(_ context.Context, code, redirectURI string) (string, error) {
+func (f *fakeGitHub) ExchangeCode(_ context.Context, code, verifier, redirectURI string) (string, error) {
 	f.exchanges++
+	// GitHub compares hashes; the fake compares the verifiers themselves.
+	if verifier == "" || verifier != f.verifier {
+		return "", errors.New("bad code_verifier")
+	}
 	f.redirectURI = redirectURI
 	if f.exchangeErr != nil {
 		return "", f.exchangeErr
@@ -232,8 +240,10 @@ func TestLoginAsAllowedUser(t *testing.T) {
 	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" {
 		t.Errorf("cookie attributes = %+v", cookie)
 	}
-	if _, ok := b.cookies[secureStateCookie]; ok {
-		t.Error("the state cookie must be cleared after the callback")
+	for _, name := range []string{secureStateCookie, secureVerifierCookie} {
+		if _, ok := b.cookies[name]; ok {
+			t.Errorf("%s must be cleared after the callback", name)
+		}
 	}
 
 	session := b.do(http.MethodGet, "/api/session", "", nil)
@@ -314,6 +324,16 @@ func TestCallbackStateAndErrors(t *testing.T) {
 			b.do(http.MethodGet, "/auth/github/login", "", nil)
 			return "/auth/github/callback?code=code-owner"
 		}, "state_mismatch"},
+		"no verifier cookie": {func(b *browser) string {
+			b.do(http.MethodGet, "/auth/github/login", "", nil)
+			delete(b.cookies, secureVerifierCookie)
+			return "/auth/github/callback?code=code-owner&state=" + url.QueryEscape(b.cookies[secureStateCookie].Value)
+		}, "state_mismatch"},
+		"verifier of another login": {func(b *browser) string {
+			b.do(http.MethodGet, "/auth/github/login", "", nil)
+			b.cookies[secureVerifierCookie].Value = "another"
+			return "/auth/github/callback?code=code-owner&state=" + url.QueryEscape(b.cookies[secureStateCookie].Value)
+		}, "github_error"},
 		"user declined": {func(b *browser) string {
 			b.do(http.MethodGet, "/auth/github/login", "", nil)
 			return "/auth/github/callback?error=access_denied&state=" + url.QueryEscape(b.cookies[secureStateCookie].Value)

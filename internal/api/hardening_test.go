@@ -141,6 +141,7 @@ func TestOAuthCallbackIsRateLimited(t *testing.T) {
 		req.Header.Set("X-Forwarded-For", addr)
 		if stateCookie != "" {
 			req.AddCookie(&http.Cookie{Name: secureStateCookie, Value: stateCookie})
+			req.AddCookie(&http.Cookie{Name: secureVerifierCookie, Value: "chosen"})
 		}
 		return send(h, req).Header().Get("Location")
 	}

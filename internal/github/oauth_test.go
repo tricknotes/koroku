@@ -13,13 +13,16 @@ const (
 	testCode      = "fake-oauth-code-abcdef"
 	testUserToken = "ghu_fake_user_token_123456"
 	testCallback  = "https://console.example.test/auth/github/callback"
+	// The example pair of RFC 7636, appendix B.
+	testVerifier  = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+	testChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 )
 
 func TestAuthorizeURL(t *testing.T) {
 	f := newFakeGitHub(t)
 	c := f.client()
 
-	raw := c.AuthorizeURL("state &=/?#", testCallback)
+	raw := c.AuthorizeURL("state &=/?#", testVerifier, testCallback)
 	u, err := url.Parse(raw)
 	if err != nil {
 		t.Fatalf("AuthorizeURL returned an invalid URL: %v", err)
@@ -31,14 +34,17 @@ func TestAuthorizeURL(t *testing.T) {
 	if q.Get("client_id") != testClientID || q.Get("state") != "state &=/?#" || q.Get("redirect_uri") != testCallback {
 		t.Errorf("query = %v", q)
 	}
-	if len(q) != 3 || u.Fragment != "" {
+	if q.Get("code_challenge") != testChallenge || q.Get("code_challenge_method") != "S256" {
+		t.Errorf("PKCE parameters = %v", q)
+	}
+	if len(q) != 5 || u.Fragment != "" {
 		t.Errorf("unexpected parameters in %q", raw)
 	}
-	if strings.Contains(raw, testClientSecret) {
-		t.Error("the authorize URL must not carry the client secret")
+	if strings.Contains(raw, testClientSecret) || strings.Contains(raw, testVerifier) {
+		t.Error("the authorize URL must not carry the client secret or the code verifier")
 	}
 
-	if q := mustParseQuery(t, c.AuthorizeURL("s", "")); q.Has("redirect_uri") {
+	if q := mustParseQuery(t, c.AuthorizeURL("s", testVerifier, "")); q.Has("redirect_uri") {
 		t.Error("an empty redirect URI should be left out")
 	}
 }
@@ -68,6 +74,7 @@ func TestExchangeCode(t *testing.T) {
 			"client_id":     {testClientID},
 			"client_secret": {testClientSecret},
 			"code":          {testCode},
+			"code_verifier": {testVerifier},
 			"redirect_uri":  {testCallback},
 		}
 		if r.PostForm.Encode() != want.Encode() {
@@ -76,7 +83,7 @@ func TestExchangeCode(t *testing.T) {
 		writeJSON(w, http.StatusOK, map[string]string{"access_token": testUserToken, "token_type": "bearer", "scope": ""})
 	})
 
-	got, err := f.client().ExchangeCode(context.Background(), testCode, testCallback)
+	got, err := f.client().ExchangeCode(context.Background(), testCode, testVerifier, testCallback)
 	if err != nil {
 		t.Fatalf("ExchangeCode: %v", err)
 	}
@@ -92,12 +99,12 @@ func TestExchangeCodeErrorReportedWithStatus200(t *testing.T) {
 		writeJSON(w, http.StatusOK, map[string]string{
 			"error": "bad_verification_code",
 			// Echo the submitted values to prove they are scrubbed.
-			"error_description": "The code " + r.PostForm.Get("code") + " is incorrect or expired (" + r.PostForm.Get("client_secret") + ").",
+			"error_description": "The code " + r.PostForm.Get("code") + " is incorrect or expired (" + r.PostForm.Get("client_secret") + r.PostForm.Get("code_verifier") + ").",
 			"error_uri":         "https://docs.example.test/oauth-errors",
 		})
 	})
 
-	tok, err := f.client().ExchangeCode(context.Background(), testCode, testCallback)
+	tok, err := f.client().ExchangeCode(context.Background(), testCode, testVerifier, testCallback)
 	if err == nil || tok != "" {
 		t.Fatalf("expected an error, got token %q, err %v", tok, err)
 	}
@@ -111,7 +118,7 @@ func TestExchangeCodeErrorReportedWithStatus200(t *testing.T) {
 	if !errors.Is(err, ErrUnauthorized) {
 		t.Error("an OAuth error should match ErrUnauthorized")
 	}
-	assertNoLeak(t, err, testClientSecret, testCode)
+	assertNoLeak(t, err, testClientSecret, testCode, testVerifier)
 }
 
 func TestExchangeCodeFailuresDoNotLeakCredentials(t *testing.T) {
@@ -136,7 +143,7 @@ func TestExchangeCodeFailuresDoNotLeakCredentials(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeGitHub(t)
 			f.mux.HandleFunc("POST /login/oauth/access_token", handler)
-			_, err := f.client().ExchangeCode(context.Background(), testCode, testCallback)
+			_, err := f.client().ExchangeCode(context.Background(), testCode, testVerifier, testCallback)
 			assertNoLeak(t, err, testClientSecret, url.QueryEscape(testClientSecret), testCode, testUserToken)
 		})
 	}
@@ -145,14 +152,17 @@ func TestExchangeCodeFailuresDoNotLeakCredentials(t *testing.T) {
 		f := newFakeGitHub(t)
 		c := f.client()
 		f.srv.Close()
-		_, err := c.ExchangeCode(context.Background(), testCode, testCallback)
-		assertNoLeak(t, err, testClientSecret, testCode)
+		_, err := c.ExchangeCode(context.Background(), testCode, testVerifier, testCallback)
+		assertNoLeak(t, err, testClientSecret, testCode, testVerifier)
 	})
 
-	t.Run("empty code", func(t *testing.T) {
+	t.Run("empty code or verifier", func(t *testing.T) {
 		f := newFakeGitHub(t)
-		if _, err := f.client().ExchangeCode(context.Background(), "", testCallback); !errors.Is(err, ErrInvalidArgument) {
+		if _, err := f.client().ExchangeCode(context.Background(), "", testVerifier, testCallback); !errors.Is(err, ErrInvalidArgument) {
 			t.Errorf("err = %v, want ErrInvalidArgument", err)
+		}
+		if _, err := f.client().ExchangeCode(context.Background(), testCode, "", testCallback); !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("without a verifier: err = %v, want ErrInvalidArgument", err)
 		}
 		if n := len(f.seen()); n != 0 {
 			t.Errorf("%d requests were sent", n)

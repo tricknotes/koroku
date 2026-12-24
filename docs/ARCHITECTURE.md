@@ -133,7 +133,7 @@ koroku は、3〜5 個の Docker Compose アプリを、VPS 1 台の上で GitHu
 
 | 用途 | 方式 |
 | --- | --- |
-| UI ログイン | Web application flow でユーザーアクセストークンを得て `GET /user` の ID をオーナーとメンバーの ID と照合し（10.7）、自前のセッション Cookie を発行する。トークンは保存しない（[ユーザーアクセストークンの生成](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)） |
+| UI ログイン | Web application flow でユーザーアクセストークンを得て `GET /user` の ID をオーナーとメンバーの ID と照合し（10.7）、自前のセッション Cookie を発行する。PKCE を使う（10 章「OAuth のコールバック」）。トークンは保存しない（[ユーザーアクセストークンの生成](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)） |
 | リポジトリ・ブランチ・コミット・pull request の一覧 | installation access token で REST API を呼ぶ |
 | デプロイの反映 | installation access token で Deployments API を呼ぶ（5.1） |
 | clone | デプロイのたびに installation access token を発行し、HTTP パスワードとして使う。形式は `https://x-access-token:TOKEN@github.com/owner/repo.git`、有効期限は 1 時間（[installation としての認証](https://docs.github.com/en/enterprise-cloud@latest/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)） |
@@ -1980,7 +1980,7 @@ Heroku の Review Apps に当たるもの。staging アプリ（8.2）を親に�
 **管理 UI の保護の細則**
 
 - **アプリは管理 UI の兄弟サブドメインで動く**（`<slug>.<base>` と `console.<base>`）。ブラウザーから見ると same-site なので、`SameSite=Lax` はアプリからのリクエストを止めない。そのため次を重ねている。
-  - Cookie 名に `__Host-` プレフィックスを付ける（HTTPS のとき）。兄弟サブドメインのページは親ドメイン向けの Cookie を置けるが、`__Host-` 付きの Cookie はそのホスト自身からしか設定できないので、アプリがセッションやログイン用 state の Cookie を差し込んだり上書きしたりできない。
+  - Cookie 名に `__Host-` プレフィックスを付ける（HTTPS のとき）。兄弟サブドメインのページは親ドメイン向けの Cookie を置けるが、`__Host-` 付きの Cookie はそのホスト自身からしか設定できないので、アプリがセッションやログイン用の state と verifier の Cookie を差し込んだり上書きしたりできない。
   - 変更系リクエストは `Origin` の完全一致を要求する（5 章）。例外は GitHub の Webhook（`POST /webhooks/github`）だけで、署名で認証する（5.2）。加えて、ブラウザーが `Sec-Fetch-Site` で同一オリジン以外と申告した API リクエストは、参照系も含めて拒否する（応答は読めなくても、`docker system df` や restic の一覧を走らせる負荷はかけられるため）。
   - JSON 以外の Content-Type のボディは拒否する（`text/plain` などの POST は CORS のプリフライトなしで送れるため）。
 - **レスポンスヘッダー**: `Content-Security-Policy`（スクリプトは自サイトのファイルのみ。ビルド成果物にインラインスクリプトはない）、`Strict-Transport-Security`（HTTPS のとき）、`X-Frame-Options: DENY`、`Cross-Origin-Opener-Policy` / `Cross-Origin-Resource-Policy: same-origin`、`X-Content-Type-Options: nosniff`。
@@ -1988,8 +1988,9 @@ Heroku の Review Apps に当たるもの。staging アプリ（8.2）を親に�
 - **`--insecure-no-auth`**: `[caddy] enabled = true` のときは起動を拒否する。このモードでも、Host がループバック名でないリクエスト（DNS リバインディング対策）と、Origin が自分自身でない変更系リクエストは拒否する。ログインがない分、起動した本人のブラウザーが攻撃面になるため。
 - **設定ファイル**: 秘密（GitHub の client secret と Webhook の secret、ストレージの secret key）を含む `config.toml` が所有者以外から読める権限だと起動を拒否する。
 - **OAuth のコールバック**: GitHub への問い合わせは、クライアントのアドレスごとに 1 分あたり 10 回、全体で 1 分あたり 60 回までしか行わない（誰でも叩けるエンドポイントで、叩くたびに client secret 付きのリクエストが飛ぶため）。GitHub へ問い合わせる直前に数える。
-  - state の Cookie がない、Cookie と `state` パラメーターが一致しない、`code` がないリクエストは、数える前に断る。ログインを始めていないクライアントが回数を使い切って、本物のログインを失敗させないようにするため。
-  - Cookie と `state` を自分でそろえて送るクライアントは数に入る（state はそのブラウザーの中での照合で、koroku が発行した値かどうかは確かめない）。そのクライアントが 1 つのアドレスから全員の回数を使い切って、本物のログインを失敗させ続けないように、先にアドレスごとに数える。自分の上限を超えたアドレスのリクエストは、全体の回数に入れない。
+  - PKCE（S256）を使う。ログインを始めるたびに乱数の verifier を作り、state と同じ短命の Cookie に置いて、GitHub にはそのハッシュだけを渡す。`code` の引き換えには verifier が要るので、リダイレクトの URL から `code` が漏れても、ログインを始めたブラウザーの外では使えない。GitHub は PKCE を必須にはしていないが、強く勧めている（[ユーザーアクセストークンの生成](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)）。
+  - state か verifier の Cookie がない、state の Cookie と `state` パラメーターが一致しない、`code` がないリクエストは、数える前に断る。ログインを始めていないクライアントが回数を使い切って、本物のログインを失敗させないようにするため。
+  - 2 つの Cookie と `state` を自分でそろえて送るクライアントは数に入る（state はそのブラウザーの中での照合で、koroku が発行した値かどうかは確かめない）。そのクライアントが 1 つのアドレスから全員の回数を使い切って、本物のログインを失敗させ続けないように、先にアドレスごとに数える。自分の上限を超えたアドレスのリクエストは、全体の回数に入れない。
   - アドレスは 10.3 の「クライアントの IP」（Caddy が接続元で置き換えた値で、偽装できない）。IPv6 は /64 を 1 つのクライアントとして数える（1 台のホストが /64 の中のアドレスを自由に選べるため）。
   - 全体の上限は、client secret 付きで GitHub へ飛ぶリクエストの数を、小さな決まった数に抑えるために残す。60 回は 1 秒に 1 回にあたる。ログインするのはオーナーと数人のメンバーで、1 回のログインは 1 回の問い合わせなので、本物の利用は 1 分に数回もない。1 つのアドレスの上限の 6 倍なので、1 つや 2 つのアドレスからでは使い切れない。多くのアドレスを使えるクライアントは全体の上限を使い切れ、その間のログインは失敗する（1 分たてばまた通る）。これは防がない。
   - アドレスごとの回数はメモリに持ち、1 分たったものは捨てる。覚えるのは 1,024 アドレスまでで、それを超えた新しいアドレスのリクエストは断る（1 分のうちにそれだけのアドレスが来た時点で、全体の上限は使い切られている）。
