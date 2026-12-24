@@ -282,7 +282,7 @@ func TestAnonymousClient(t *testing.T) {
 	if _, err := c.RepoToken(ctx, "octo", "public"); !errors.Is(err, ErrNotConfigured) {
 		t.Errorf("RepoToken: %v, want ErrNotConfigured", err)
 	}
-	if _, err := c.ExchangeCode(ctx, "code", "https://example.com/cb"); !errors.Is(err, ErrNotConfigured) {
+	if _, err := c.ExchangeCode(ctx, "code", "verifier", "https://example.com/cb"); !errors.Is(err, ErrNotConfigured) {
 		t.Errorf("ExchangeCode: %v, want ErrNotConfigured", err)
 	}
 	if s := c.String(); s != "github.Client{anonymous}" {

@@ -23,7 +23,10 @@ const (
 	// Cookie names. Over HTTPS they carry the __Host- prefix (see cookieName).
 	sessionCookie = "koroku_session"
 	stateCookie   = "koroku_oauth_state"
-	returnCookie  = "koroku_oauth_return"
+	// verifierCookie holds the PKCE code verifier of the login started in
+	// this browser.
+	verifierCookie = "koroku_oauth_verifier"
+	returnCookie   = "koroku_oauth_return"
 	// SessionLifetime is how long a login lasts. The console has root-level
 	// power over the host, so sessions are short and do not slide.
 	SessionLifetime = 7 * 24 * time.Hour
@@ -40,8 +43,8 @@ const (
 
 // GitHub is the part of the GitHub App client the API uses.
 type GitHub interface {
-	AuthorizeURL(state, redirectURI string) string
-	ExchangeCode(ctx context.Context, code, redirectURI string) (string, error)
+	AuthorizeURL(state, verifier, redirectURI string) string
+	ExchangeCode(ctx context.Context, code, verifier, redirectURI string) (string, error)
 	User(ctx context.Context, userToken string) (github.User, error)
 	ListRepos(ctx context.Context) ([]github.Repo, error)
 	ListBranches(ctx context.Context, owner, repo string) ([]github.Branch, error)
@@ -415,13 +418,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	verifier, err := randomToken()
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	s.setCookie(w, stateCookie, state, stateLifetime)
+	s.setCookie(w, verifierCookie, verifier, stateLifetime)
 	if back := safeReturnPath(r.URL.Query().Get("return_to")); back != "/" {
 		s.setCookie(w, returnCookie, url.QueryEscape(back), stateLifetime)
 	} else {
 		s.clearCookie(w, returnCookie)
 	}
-	http.Redirect(w, r, s.auth.GitHub.AuthorizeURL(state, s.callbackURL()), http.StatusSeeOther)
+	http.Redirect(w, r, s.auth.GitHub.AuthorizeURL(state, verifier, s.callbackURL()), http.StatusSeeOther)
 }
 
 // handleCallback finishes the web application flow. The user access token
@@ -434,6 +443,8 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	cookie, err := r.Cookie(s.cookieName(stateCookie))
 	s.clearCookie(w, stateCookie)
+	verifier, verifierErr := r.Cookie(s.cookieName(verifierCookie))
+	s.clearCookie(w, verifierCookie)
 	state := query.Get("state")
 	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
 		loginErrorRedirect(w, r, "state_mismatch")
@@ -443,6 +454,11 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	if code == "" {
 		// The user declined, or GitHub reported an error.
 		loginErrorRedirect(w, r, "github_error")
+		return
+	}
+	if verifierErr != nil || verifier.Value == "" {
+		// Without the verifier GitHub refuses the code (RFC 7636).
+		loginErrorRedirect(w, r, "state_mismatch")
 		return
 	}
 	// Anyone can reach this endpoint with a made-up code and state; without
@@ -458,7 +474,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	token, err := s.auth.GitHub.ExchangeCode(ctx, code, s.callbackURL())
+	token, err := s.auth.GitHub.ExchangeCode(ctx, code, verifier.Value, s.callbackURL())
 	if err != nil {
 		s.log.Warn("github code exchange failed", "error", err)
 		loginErrorRedirect(w, r, "github_error")
