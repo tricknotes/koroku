@@ -860,9 +860,11 @@ func (s *Server) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		writeValidationError(w, errs)
 		return
 	}
-	// Saving variables needs a recent login (ARCHITECTURE 10.3); it is
-	// checked before anything is created.
-	if (len(body.Env) > 0 || enablesProductionAutoDeploy(store.App{}, app)) && !s.requireRecentAuth(w, r) {
+	// A new app brings its own code and may waive the policy check, and a
+	// staging app deploys without a recent login: the one asked for here is
+	// what stands between a stolen session cookie and the host
+	// (ARCHITECTURE 10.3).
+	if !s.requireRecentAuth(w, r) {
 		return
 	}
 	created, err := s.store.CreateAppWithEnv(r.Context(), app, s.cfg.Deploy.PortRangeStart, s.cfg.Deploy.PortRangeEnd, s.clock.Now(), sealEnv)

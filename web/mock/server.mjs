@@ -297,8 +297,7 @@ route('POST', '/api/apps', ({ state, body: { env, ...body }, scenario }) => {
     throw new HttpError(422, 'validation_failed', { slug: 'is invalid' });
   }
   if (state.apps.has(body.slug)) throw new HttpError(409, 'slug_taken');
-  // Variables saved with the app need a recent login (ARCHITECTURE 9.8).
-  if (env?.length && scenario === 'stale-login') {
+  if (scenario === 'stale-login') {
     throw new HttpError(403, 'reauth_required');
   }
   const app = newApp(body, 20000 + state.apps.size);
