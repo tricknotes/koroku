@@ -143,29 +143,3 @@ func TestCreateAppWithInvalidEnvCreatesNothing(t *testing.T) {
 		t.Errorf("PATCH with env: %d %s", rec.Code, rec.Body)
 	}
 }
-
-func TestCreateAppWithEnvNeedsRecentLogin(t *testing.T) {
-	srv, clk := newAuthServer(t, defaultGitHub())
-	b := newBrowser(t, srv.Handler())
-	b.login("code-owner")
-	origin := map[string]string{"Origin": consoleURL}
-	clk.Advance(ReauthWindow)
-
-	withEnv := `{"slug":"blog","web_port":3000,"repo_full_name":"octo/blog","env":[{"key":"SECRET_KEY_BASE","value":"x"}]}`
-	rec := b.do(http.MethodPost, "/api/apps", withEnv, origin)
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "reauth_required") {
-		t.Fatalf("create with env after the window: %d %s", rec.Code, rec.Body)
-	}
-	if rec := b.do(http.MethodGet, "/api/apps/blog", "", nil); rec.Code != http.StatusNotFound {
-		t.Errorf("the app was created without its variables: %d", rec.Code)
-	}
-	// Without variables creating needs no recent login.
-	for _, body := range []string{
-		`{"slug":"blog","web_port":3000,"repo_full_name":"octo/blog","env":[]}`,
-		`{"slug":"shop","web_port":3000,"repo_full_name":"octo/shop"}`,
-	} {
-		if rec := b.do(http.MethodPost, "/api/apps", body, origin); rec.Code != http.StatusCreated {
-			t.Errorf("create %s: %d %s", body, rec.Code, rec.Body)
-		}
-	}
-}

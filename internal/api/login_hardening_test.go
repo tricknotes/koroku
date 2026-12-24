@@ -118,6 +118,39 @@ func TestDangerousOperationsNeedRecentLogin(t *testing.T) {
 	}
 }
 
+// A stolen session cookie alone must not create an app: a new app can come
+// with any code and without the policy check, and staging deploys need no
+// recent login.
+func TestCreatingAnAppNeedsRecentLogin(t *testing.T) {
+	srv, clk := newAuthServer(t, defaultGitHub())
+	b := newBrowser(t, srv.Handler())
+	b.login("code-owner")
+	origin := map[string]string{"Origin": consoleURL}
+	bodies := map[string]string{
+		"plain":       `{"slug":"blog","web_port":3000,"repo_full_name":"octo/blog"}`,
+		"variables":   `{"slug":"blog","web_port":3000,"repo_full_name":"octo/blog","env":[{"key":"SECRET_KEY_BASE","value":"x"}]}`,
+		"auto deploy": `{"slug":"blog","web_port":3000,"repo_full_name":"octo/blog","environment":"production","auto_deploy":true}`,
+		"relaxed": `{"slug":"blog","web_port":3000,"repo_url":"https://github.com/someone/public.git","relax_policy":true,` +
+			`"compose_source":"inline","compose_content":"services: {web: {image: alpine, privileged: true, volumes: [\"/:/host\"]}}"}`,
+	}
+
+	clk.Advance(ReauthWindow)
+	for name, body := range bodies {
+		rec := b.do(http.MethodPost, "/api/apps", body, origin)
+		if rec.Code != http.StatusForbidden || errorCode(t, rec) != "reauth_required" {
+			t.Errorf("%s after the window: %d %s", name, rec.Code, rec.Body)
+		}
+		if rec := b.do(http.MethodGet, "/api/apps/blog", "", nil); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: the app was created: %d", name, rec.Code)
+		}
+	}
+
+	b.login("code-owner")
+	if rec := b.do(http.MethodPost, "/api/apps", bodies["relaxed"], origin); rec.Code != http.StatusCreated {
+		t.Errorf("after logging in again: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // The dump hook, the load hook and the command after a load run inside the
 // app's containers, so changing one on a production app needs a recent login
 // like running a command there does.
