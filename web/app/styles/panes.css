@@ -30,7 +30,6 @@
 }
 
 .pane-description {
-  max-width: 44rem;
   margin: 0 0 var(--space-3);
   color: var(--color-text-secondary);
   line-height: var(--leading-relaxed);
