@@ -59,7 +59,7 @@ plugins/koroku/       アプリのリポジトリを koroku 向けに整える S
 - 外部呼び出しには `context` でタイムアウトを付ける。エラーは文脈を付けて wrap する。
 - DB が唯一の正。Caddy 設定や override は常に DB から再生成できること。
 - API のエンドポイントは `internal/api/server.go` の `apiRoutes` の表に、必要な権限（全ユーザー / オーナーだけ / アプリのロールの段階）と一緒に登録する。ハンドラーの中で権限を判定するのは、1 つのルートの中で項目ごとに権限が分かれるもの（アプリ設定のオーナー専用の項目、DB のコピー元など）だけにする（ARCHITECTURE 10.7）。
-- UI の文言は日本語。コード、コメント、コミットメッセージは英語。
+- UI の文言は日本語。コード、コメント、コミットメッセージ、PR のタイトルは英語。
 - 文書、コード、コメント、UI に特定の事業者（VPS、DNS、オブジェクトストレージ）の名前や、運用者個人のドメイン・IP を書かない。条件で書き、例には `example.com` と `203.0.113.x` を使う。
 - デプロイされる側に見える振る舞い（ポリシー検査、override の生成、デプロイ手順、ヘルスチェック、env ファイル、バックアップ）を変えたら、`plugins/koroku/skills/prepare-app/`（`references/requirements.md` と `scripts/rehearse.sh`）も同じ PR で直し、`plugin.json` の `version` を上げる。利用者のリポジトリはこの Skill を頼りに koroku へ合わせるため。
 
