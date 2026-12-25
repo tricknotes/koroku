@@ -628,6 +628,37 @@ const SHOTS = [
     wait: '[data-test-field="promote_from"] option[value="blog-staging"]',
     fullPage: true,
   },
+  // Links between a production app and its staging app, on every tab
+  // (ARCHITECTURE 9.1).
+  {
+    name: 'paired-production',
+    path: '/apps/blog?scenario=healthy',
+    wait: '[data-test-paired-app]',
+  },
+  {
+    name: 'paired-production-phone',
+    path: '/apps/blog?scenario=healthy',
+    wait: '[data-test-paired-app]',
+    ...PHONE,
+    fullPage: false,
+  },
+  {
+    name: 'paired-staging',
+    path: '/apps/blog-staging?scenario=healthy',
+    wait: '[data-test-paired-app]',
+  },
+  {
+    name: 'paired-staging-phone',
+    path: '/apps/blog-staging?scenario=healthy',
+    wait: '[data-test-paired-app]',
+    ...PHONE,
+    fullPage: false,
+  },
+  {
+    name: 'paired-promotion',
+    path: '/apps/blog/deploy?scenario=healthy',
+    wait: '[data-test-promotion-source-link]',
+  },
   // Keyboard: Tab from the top of the page to the first history row.
   {
     name: 'deploy-focus-row',

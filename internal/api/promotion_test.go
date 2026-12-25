@@ -360,3 +360,68 @@ func TestPromoteNeedsRecentLogin(t *testing.T) {
 		t.Errorf("preview after the window = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// pairedOf reads an app as the given user and returns its pairs as
+// "slug environment".
+func pairedOf(t *testing.T, b *browser, slug string) []string {
+	t.Helper()
+	rec := b.do(http.MethodGet, "/api/apps/"+slug, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get %s: %d %s", slug, rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `"paired_apps":[`) {
+		t.Errorf("paired_apps of %s is not an array: %s", slug, rec.Body)
+	}
+	out := []string{}
+	for _, p := range decode[appJSON](t, rec).PairedApps {
+		out = append(out, p.Slug+" "+p.Environment)
+	}
+	return out
+}
+
+func TestPairedApps(t *testing.T) {
+	f := newRoleFixture(t)
+	ctx := context.Background()
+	st := f.srv.store
+	for _, slug := range []string{"blog-prod", "blog-eu"} {
+		body := `{"slug":"` + slug + `","web_port":3000,"repo_full_name":"octo/blog","environment":"production"}`
+		if rec := f.owner.do(http.MethodPost, "/api/apps", body, originHeader); rec.Code != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", slug, rec.Code, rec.Body)
+		}
+	}
+	check := func(who string, b *browser, slug string, want ...string) {
+		t.Helper()
+		if got := pairedOf(t, b, slug); !slices.Equal(got, want) {
+			t.Errorf("%s: paired apps of %s = %q, want %q", who, slug, got, want)
+		}
+	}
+	check("owner, unpaired", f.owner, "blog")
+
+	for _, slug := range []string{"blog-prod", "blog-eu"} {
+		if rec := f.owner.do(http.MethodPatch, "/api/apps/"+slug, `{"promote_from":"blog"}`, originHeader); rec.Code != http.StatusOK {
+			t.Fatalf("pair %s: %d %s", slug, rec.Code, rec.Body)
+		}
+	}
+	prod := f.app(t, "blog-prod")
+
+	const (
+		staging = "blog staging"
+		live    = "blog-prod production"
+		eu      = "blog-eu production"
+	)
+	check("owner", f.owner, "blog-prod", staging)
+	check("owner", f.owner, "blog", eu, live)
+	check("owner", f.owner, "shop")
+
+	// A member sees only the ends they have a role on.
+	check("viewer of blog", f.as[viewerID], "blog")
+	if err := st.SetAppRole(ctx, prod.ID, viewerID, store.RoleView); err != nil {
+		t.Fatal(err)
+	}
+	check("viewer of both", f.as[viewerID], "blog", live)
+	check("viewer of both", f.as[viewerID], "blog-prod", staging)
+	if err := st.SetAppRole(ctx, prod.ID, strangerID, store.RoleDeploy); err != nil {
+		t.Fatal(err)
+	}
+	check("member without a role on staging", f.as[strangerID], "blog-prod")
+}

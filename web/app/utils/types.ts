@@ -481,6 +481,8 @@ export interface App {
   protection_exempt_paths?: string[] | null;
   /** The staging app a production app promotes from; '' when none. */
   promote_from?: string;
+  /** The other ends of its promotion pairings the user has a role on (ARCHITECTURE 9.7). */
+  paired_apps?: PairedApp[];
   /** Deploy pushes to `auto_deploy_branch` (ARCHITECTURE 5.2). */
   auto_deploy?: boolean;
   /** The branch whose pushes deploy; '' follows `default_branch`. */
@@ -514,6 +516,11 @@ export interface App {
    * (empty when nothing does); null when unknown until the next deployment.
    */
   blue_green_problems?: BlueGreenProblem[] | null;
+}
+
+export interface PairedApp {
+  slug: string;
+  environment: Environment;
 }
 
 export interface ReviewSummary {

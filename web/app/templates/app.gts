@@ -31,9 +31,10 @@ import {
   APP_STATE_HINTS,
   APP_STATE_KINDS,
   APP_STATE_LABELS,
+  ENVIRONMENT_LABELS,
   deriveAppState,
 } from 'koroku-console/utils/status';
-import type { App } from 'koroku-console/utils/types';
+import type { App, PairedApp } from 'koroku-console/utils/types';
 
 /** How often the header re-reads the app while a detail page is open. */
 const POLL_INTERVAL = 5000;
@@ -70,6 +71,10 @@ function stateHint(app: App): string {
 /** Where the header link leads: the primary domain, or the assigned one. */
 function openUrl(app: App): string {
   return app.primary_url || app.url;
+}
+
+function environmentLabel(paired: PairedApp): string {
+  return ENVIRONMENT_LABELS[paired.environment] ?? paired.environment;
 }
 
 interface Signature {
@@ -289,8 +294,8 @@ export default class AppTemplate extends Component<Signature> {
                   /></a>
               {{/if}}
               {{#if @model.app.review}}
-                <span class="app-header-parent" data-test-app-parent>
-                  <span class="app-header-parent-label">親</span>
+                <span class="app-header-related" data-test-app-parent>
+                  <span class="app-header-related-label">親</span>
                   <LinkTo
                     @route="app.deploy"
                     @model={{@model.app.review.parent}}
@@ -300,6 +305,21 @@ export default class AppTemplate extends Component<Signature> {
                   <span class="app-header-parent-pr">PR #{{@model.app.review.pr_number}}</span>
                 </span>
               {{/if}}
+              {{#each @model.app.paired_apps key="slug" as |paired|}}
+                <span
+                  class="app-header-related"
+                  data-test-paired-app={{paired.slug}}
+                >
+                  <span class="app-header-related-label">{{environmentLabel
+                      paired
+                    }}</span>
+                  <LinkTo
+                    @route="app"
+                    @model={{paired.slug}}
+                    data-test-paired-app-link
+                  >{{paired.slug}}</LinkTo>
+                </span>
+              {{/each}}
             </div>
           </div>
           {{#if this.canDeploy}}

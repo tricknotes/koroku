@@ -133,6 +133,45 @@ func (s *Server) promoteFromSlug(ctx context.Context, app store.App) (string, er
 	return source.Slug, nil
 }
 
+// pairedAppJSON is an app at the other end of a promotion pairing.
+type pairedAppJSON struct {
+	Slug        string `json:"slug"`
+	Environment string `json:"environment"`
+}
+
+// pairedApps returns the app's promotion source and the apps promoting
+// from it, by slug. Apps the user has no role on are left out: a member
+// must not learn that they exist (ARCHITECTURE 10.7).
+func (s *Server) pairedApps(r *http.Request, app store.App) ([]pairedAppJSON, error) {
+	ctx := r.Context()
+	others, err := s.store.ListAppsPromotingFrom(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+	if app.PromoteFromAppID != nil {
+		source, err := s.store.GetAppByID(ctx, *app.PromoteFromAppID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		if err == nil {
+			others = append(others, source)
+		}
+	}
+	sort.Slice(others, func(i, j int) bool { return others[i].Slug < others[j].Slug })
+	out := []pairedAppJSON{}
+	for _, other := range others {
+		lvl, err := s.appLevel(r, other)
+		if err != nil {
+			return nil, err
+		}
+		if lvl < levelView {
+			continue
+		}
+		out = append(out, pairedAppJSON{Slug: other.Slug, Environment: other.Environment})
+	}
+	return out, nil
+}
+
 // handlePromote queues a promotion of {"promote_from_deployment": id}.
 func (s *Server) handlePromote(w http.ResponseWriter, r *http.Request, app store.App, sourceID int64) {
 	if s.promoter == nil {
