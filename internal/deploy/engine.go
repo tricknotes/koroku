@@ -201,6 +201,9 @@ type Engine struct {
 
 	// locks serializes deployments and manual operations per app.
 	locks appLocks
+	// linkChanges is held from reading the links between apps until Docker
+	// matches them. It is taken after an app's lock, never before.
+	linkChanges sync.Mutex
 
 	// admit makes "is a command running?" and "is a deployment queued?"
 	// one decision: a deployment is not accepted while a command runs on
@@ -320,6 +323,9 @@ type releaseMeta struct {
 	// of point-in-time recovery into; "" when it mounts none (ARCHITECTURE
 	// 10.9). A rollback is checked against what its release mounts.
 	WALService string `json:"wal_service,omitempty"`
+	// WebService is the public service the release was deployed with; ""
+	// for releases from before it was recorded.
+	WebService string `json:"web_service,omitempty"`
 }
 
 func (e *Engine) writeMeta(slug string, id int64, meta releaseMeta) error {

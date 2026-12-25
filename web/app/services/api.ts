@@ -31,6 +31,8 @@ import type {
   Domain,
   DomainList,
   EnvList,
+  AppLinkInput,
+  AppLinks,
   ErrorPage,
   RegistryCredential,
   RegistryCredentialInput,
@@ -522,6 +524,25 @@ export default class ApiService extends Service {
     return this.request<RegistryCredential>(
       'DELETE',
       `/api/apps/${seg(slug)}/registry-credential`,
+    );
+  }
+
+  // Links between apps
+
+  listLinks(slug: string): Promise<AppLinks> {
+    return this.request<AppLinks>('GET', `/api/apps/${seg(slug)}/links`);
+  }
+
+  createLink(slug: string, input: AppLinkInput): Promise<AppLinks> {
+    return this.request<AppLinks>('POST', `/api/apps/${seg(slug)}/links`, {
+      body: input,
+    });
+  }
+
+  deleteLink(slug: string, id: number): Promise<AppLinks> {
+    return this.request<AppLinks>(
+      'DELETE',
+      `/api/apps/${seg(slug)}/links/${id}`,
     );
   }
 

@@ -40,6 +40,8 @@ const (
 	actRegistryRemoved  = "registry.removed" // {"registry", "username"}
 	actErrorPageSet     = "error_page.set"   // {"created", "bytes"}
 	actErrorPageRemoved = "error_page.removed"
+	actLinkAdded        = "link.added"        // {"end": "caller", "name", "services"}; {"end": "target"} on the app called
+	actLinkRemoved      = "link.removed"      // the same
 	actVolumeRestored   = "backup.restored"   // {"snapshot_id"}
 	actDumpDownloaded   = "backup.downloaded" // {"snapshot_id"}
 	actDBCopyStarted    = "db_copy.started"   // {"copy_id", "source", "source_kind"}

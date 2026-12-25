@@ -118,6 +118,7 @@ func newEnv(t *testing.T) *env {
 		Tasks:    engine,
 		Waker:    engine,
 		Compose:  engine,
+		Links:    engine,
 		Refs:     deploy.GitRefResolver{Fetcher: fetcher},
 		// Authentication is covered by the API unit tests.
 		Auth: api.AuthOptions{InsecureNoAuth: true},

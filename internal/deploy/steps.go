@@ -110,7 +110,7 @@ func (e *Engine) execute(ctx context.Context, d store.Deployment, app store.App,
 	if err := writeFileAtomic(snapshotRelease, []byte(releaseContent), 0o600); err != nil {
 		return false, fmt.Errorf("write env snapshot: %w", err)
 	}
-	meta := releaseMeta{ComposeFile: composeFile, BlueGreen: blueGreen}
+	meta := releaseMeta{ComposeFile: composeFile, BlueGreen: blueGreen, WebService: app.WebService}
 	if err := e.writeMeta(app.Slug, d.ID, meta); err != nil {
 		return false, fmt.Errorf("write release metadata: %w", err)
 	}
@@ -261,6 +261,9 @@ func (e *Engine) execute(ctx context.Context, d store.Deployment, app store.App,
 		}
 		return false, &compose.PolicyError{Violations: policy.Violations}
 	}
+	if err := e.checkLinks(ctx, app, project, log); err != nil {
+		return false, err
+	}
 	log.Printf("Services: %v", project.ServiceNames())
 	meta.Services = project.ServiceNames()
 	// The coloured copies run the release's own image (or the public
@@ -330,7 +333,7 @@ func (e *Engine) execute(ctx context.Context, d store.Deployment, app store.App,
 	if err := e.writeLiveEnv(app.Slug, []byte(envContent), []byte(releaseContent)); err != nil {
 		return false, fmt.Errorf("write env file: %w", err)
 	}
-	if err := e.upRelease(ctx, app, d.ID, dockerConfig, e.deployRun(log)); err != nil {
+	if err := e.upRelease(ctx, app, d.ID, dockerConfig, e.deployRun(app, log)); err != nil {
 		line := e.logContainerOutput(ctx, app, log)
 		return true, withOutput(fmt.Errorf("start containers: %w", err), line)
 	}
@@ -544,6 +547,9 @@ func (e *Engine) revalidatedProject(ctx context.Context, app store.App, id int64
 	policy := compose.CheckPolicy(project, e.policyParams(app, dir, meta.BlueGreen, meta.WALService))
 	if !policy.OK() {
 		return compose.Project{}, &compose.PolicyError{Violations: policy.Violations}
+	}
+	if err := e.checkLinks(ctx, e.asReleased(app, id), project, nil); err != nil {
+		return compose.Project{}, err
 	}
 	return project, nil
 }
@@ -776,7 +782,7 @@ func (e *Engine) rollback(app store.App, log *deployLog) (restored bool) {
 	if current, err := e.opts.Store.GetAppByID(ctx, app.ID); err == nil {
 		app = current
 	}
-	if err := e.upRelease(ctx, app, prev, dockerConfig, e.deployRun(log)); err != nil {
+	if err := e.upRelease(ctx, app, prev, dockerConfig, e.deployRun(app, log)); err != nil {
 		log.Printf("Rollback failed: %v", err)
 		return false
 	}

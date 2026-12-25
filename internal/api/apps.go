@@ -962,6 +962,10 @@ func (s *Server) handleUpdateApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.checkIdleSleep(before, app, errs)
+	if err := s.checkLinkedSleep(r.Context(), before, app, errs); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
 	if app.ReviewAppsAllowed && !before.ReviewAppsAllowed {
 		// Only an app review apps can be made from is allowed them.
 		reason, err := s.reviewParentProblem(r.Context(), app)

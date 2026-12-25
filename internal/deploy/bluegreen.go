@@ -73,13 +73,13 @@ func (e *Engine) BlueGreenProblems(app store.App) (problems []compose.Violation,
 // into their log, manual operations keep it for the error.
 type composeRun func(ctx context.Context, inv compose.Invocation, dir string, sub ...string) error
 
-func (e *Engine) deployRun(log *deployLog) composeRun {
-	return func(ctx context.Context, inv compose.Invocation, dir string, sub ...string) error {
+func (e *Engine) deployRun(app store.App, log *deployLog) composeRun {
+	return e.linked(app, func(ctx context.Context, inv compose.Invocation, dir string, sub ...string) error {
 		if sub[0] == "up" {
 			return e.composePulling(ctx, inv, dir, log, sub...)
 		}
 		return e.compose(ctx, inv, dir, log, sub...)
-	}
+	}, log.Printf)
 }
 
 // releaseColor is the colour a blue/green release starts in when its public
@@ -215,6 +215,8 @@ func (e *Engine) upRelease(ctx context.Context, app store.App, id int64, dockerC
 		if err := e.opts.Store.SetAppWebColor(ctx, app.ID, color); err != nil {
 			return err
 		}
+		// Other apps reach the public service in this form from now on.
+		e.attachApp(ctx, app.ID, e.asReleased(app, id).WebService, e.logNote(app))
 	}
 	return nil
 }
@@ -289,7 +291,7 @@ func (e *Engine) deployBlueGreen(ctx context.Context, d store.Deployment, app st
 	}
 	e.logStopGraces(ctx, app, rel.project.WithoutServices(compose.ColoredNames(app.WebService)...), log)
 	// Copies left by an interrupted deploy hold the port.
-	if err := e.removeServices(ctx, app, staleColors(app), e.deployRun(log)); err != nil {
+	if err := e.removeServices(ctx, app, staleColors(app), e.deployRun(app, log)); err != nil {
 		return false, err
 	}
 	if err := e.opts.Store.SetDeploymentWebColor(ctx, d.ID, newColor); err != nil {
@@ -318,7 +320,7 @@ func (e *Engine) deployBlueGreen(ctx context.Context, d store.Deployment, app st
 	if err := e.writeLiveEnv(app.Slug, rel.env, rel.releaseEnv); err != nil {
 		return false, fmt.Errorf("write env file: %w", err)
 	}
-	run := e.deployRun(log)
+	run := e.deployRun(app, log)
 	inv := e.invocation(app, rel.id, rel.composeFile, true)
 	inv.DockerConfig = rel.dockerConfig
 	dir := e.ReleaseDir(app.Slug, rel.id)
@@ -393,7 +395,7 @@ func (e *Engine) startBlueGreenAlone(ctx context.Context, d store.Deployment, ap
 	if err := e.writeLiveEnv(app.Slug, rel.env, rel.releaseEnv); err != nil {
 		return false, fmt.Errorf("write env file: %w", err)
 	}
-	if err := e.upRelease(ctx, app, rel.id, rel.dockerConfig, e.deployRun(log)); err != nil {
+	if err := e.upRelease(ctx, app, rel.id, rel.dockerConfig, e.deployRun(app, log)); err != nil {
 		line := e.logContainerOutput(ctx, app, log)
 		return true, withOutput(fmt.Errorf("start containers: %w", err), line)
 	}
@@ -448,6 +450,10 @@ func (e *Engine) switchColor(ctx context.Context, app store.App, id int64, color
 			return fmt.Errorf("update routes: %w", err)
 		}
 	}
+	// Linked apps follow the requests from outside: the new colour gets
+	// their name now that it passed its check, and the old one keeps it
+	// until it is removed (ARCHITECTURE 6.4).
+	e.attachApp(ctx, app.ID, app.WebService, e.logNote(app))
 	return nil
 }
 
@@ -476,7 +482,7 @@ func (e *Engine) switchBack(app store.App, id int64, oldColor string, route bool
 // were not touched.
 func (e *Engine) undoNewColor(ctx context.Context, app store.App, newService string, log *deployLog) {
 	log.Printf("Removing %s; the previous release keeps serving.", newService)
-	if err := e.removeServices(ctx, app, []string{newService}, e.deployRun(log)); err != nil {
+	if err := e.removeServices(ctx, app, []string{newService}, e.deployRun(app, log)); err != nil {
 		log.Printf("Removing %s failed: %v", newService, err)
 	}
 	if app.CurrentDeploymentID == nil {
@@ -538,7 +544,7 @@ func (e *Engine) restoreOldRelease(app store.App, id int64, oldColor, newService
 		inv := e.invocation(app, prev, meta.ComposeFile, true)
 		inv.DockerConfig = dockerConfig
 		args := append([]string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", e.waitSeconds()}, compose.Services(names...)...)
-		if err := e.deployRun(log)(ctx, inv, e.ReleaseDir(app.Slug, prev), args...); err != nil {
+		if err := e.deployRun(app, log)(ctx, inv, e.ReleaseDir(app.Slug, prev), args...); err != nil {
 			log.Printf("Restoring the other services failed: %v", err)
 			return false
 		}
@@ -546,7 +552,7 @@ func (e *Engine) restoreOldRelease(app store.App, id int64, oldColor, newService
 		return true
 	}()
 	log.Printf("Removing %s.", newService)
-	if err := e.removeServices(ctx, app, []string{newService}, e.deployRun(log)); err != nil {
+	if err := e.removeServices(ctx, app, []string{newService}, e.deployRun(app, log)); err != nil {
 		log.Printf("Removing %s failed: %v", newService, err)
 	}
 	return restored
@@ -575,7 +581,7 @@ func (e *Engine) drain(ctx context.Context, app store.App, oldService, newServic
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opTimeout)
 	defer cancel()
-	run := e.deployRun(log)
+	run := e.deployRun(app, log)
 	project := e.projectOnly(app)
 	if err := run(ctx, project, "", "stop", "--", oldService); err != nil {
 		log.Printf("Stopping %s failed (it no longer receives requests): %v", oldService, err)

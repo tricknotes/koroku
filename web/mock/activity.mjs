@@ -47,6 +47,11 @@ function blogActivity() {
       ],
     }),
     entry(5 * HOUR, OCTO, 'error_page.set', { created: true, bytes: 812 }),
+    entry(5 * HOUR + 20 * MINUTE, OCTO, 'link.added', {
+      end: 'caller',
+      name: 'shop',
+      services: ['web', 'worker'],
+    }),
     entry(6 * HOUR, OCTO, 'registry.set', {
       registry: 'ghcr.io',
       username: 'octo-bot',

@@ -256,9 +256,9 @@ func (e *Engine) upCurrent(ctx context.Context, app store.App, services ...strin
 	if inv.DockerConfig, err = e.registryConfig(ctx, app, masker); err != nil {
 		return err
 	}
-	run := func(ctx context.Context, inv compose.Invocation, dir string, sub ...string) error {
+	run := e.linked(app, func(ctx context.Context, inv compose.Invocation, dir string, sub ...string) error {
 		return e.runComposeMasked(ctx, masker, inv, dir, sub...)
-	}
+	}, e.logNote(app))
 	if err := e.revalidate(ctx, app, *app.CurrentDeploymentID, meta.ComposeFile, inv.DockerConfig); err != nil {
 		return fmt.Errorf("the release cannot be started as it is (deploy the app again): %w", err)
 	}
@@ -354,9 +354,15 @@ func (e *Engine) Delete(ctx context.Context, app store.App, removeVolumes bool) 
 		e.removeUnusedPulledImages(ctx, pulled, app.Slug)
 	}
 
+	links, err := e.opts.Store.ListLinksOf(ctx, app.ID)
+	if err != nil {
+		return err
+	}
 	if err := e.opts.Store.DeleteApp(ctx, app.ID); err != nil {
 		return err
 	}
+	// The links went with the app's row.
+	e.removeLinkNetworks(ctx, links)
 	if err := os.RemoveAll(e.appDir(app.Slug)); err != nil {
 		e.opts.Logger.Warn("removing the app directory failed", "app", app.Slug, "error", err)
 	}

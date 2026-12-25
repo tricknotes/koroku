@@ -301,6 +301,24 @@ export function describeActivity(entry: ActivityEntry): ActivityText {
             ? [`大きさ: ${formatBytes(d['bytes'])}`]
             : [],
       };
+    case 'link.added':
+    case 'link.removed': {
+      const added = entry.action === 'link.added';
+      if (d['end'] === 'target') {
+        return {
+          summary: added
+            ? 'ほかのアプリからこのアプリへのリンクを追加'
+            : 'ほかのアプリからこのアプリへのリンクを削除',
+          details: [],
+        };
+      }
+      return {
+        summary: `アプリ間リンク ${str(d['name'])} を${added ? '追加' : '削除'}`,
+        details: Array.isArray(d['services'])
+          ? [`使うサービス: ${d['services'].map(str).join('、')}`]
+          : [],
+      };
+    }
     case 'error_page.removed':
       return { summary: 'エラーページを既定に戻した', details: [] };
     case 'backup.restored':
