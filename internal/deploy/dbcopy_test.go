@@ -674,19 +674,20 @@ func TestInterruptedCopiesFailAtStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.start()
+	// Recovery marks the copy failed in the database before it appends the
+	// log line, so wait for both rather than reading the log as soon as the
+	// status changes.
+	const want = "start the app from the console"
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		got, _ := h.store.GetDBCopy(context.Background(), c.ID)
-		if got.Status == store.CopyFailed {
+		data, _ := os.ReadFile(h.engine.CopyLogPath("blog-staging", c.ID))
+		if got.Status == store.CopyFailed && strings.Contains(string(data), want) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("copy = %+v", got)
+			t.Fatalf("copy = %+v, log = %q", got, data)
 		}
 		time.Sleep(5 * time.Millisecond)
-	}
-	data, _ := os.ReadFile(h.engine.CopyLogPath("blog-staging", c.ID))
-	if !strings.Contains(string(data), "start the app from the console") {
-		t.Errorf("log = %q", data)
 	}
 }
