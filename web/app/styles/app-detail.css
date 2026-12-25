@@ -99,8 +99,11 @@
   white-space: nowrap;
 }
 
-/* A review app's parent (ARCHITECTURE 9.9), on every tab. */
-.app-header-parent {
+/*
+ * On every tab: a review app's parent (ARCHITECTURE 9.9), and the other end
+ * of a promotion pairing (9.7).
+ */
+.app-header-related {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 0 var(--space-2);
@@ -110,11 +113,11 @@
   font-size: var(--text-sm);
 }
 
-.app-header-parent-label::after {
+.app-header-related-label::after {
   content: ":";
 }
 
-.app-header-parent a {
+.app-header-related a {
   overflow-wrap: anywhere;
   font-weight: var(--weight-semibold);
 }

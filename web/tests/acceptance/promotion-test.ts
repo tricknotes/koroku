@@ -131,6 +131,29 @@ module('Acceptance | promotion', function (hooks) {
       .includesText('blog-staging から昇格');
   });
 
+  test('the source app is plain text for those who cannot open it', async function (assert) {
+    serveApp({ paired_apps: [] });
+    await visit('/apps/blog/deploy');
+    assert.dom('[data-test-promotion-source]').includesText('blog-staging');
+    assert.dom('[data-test-promotion-source-link]').doesNotExist();
+  });
+
+  test('the source app is a link for those who can open it', async function (assert) {
+    serveApp({
+      paired_apps: [
+        {
+          slug: 'blog-staging',
+          environment: 'staging',
+        },
+      ],
+    });
+    await visit('/apps/blog/deploy');
+    assert
+      .dom('[data-test-promotion-source-link]')
+      .hasText('blog-staging')
+      .hasAttribute('href', '/apps/blog-staging');
+  });
+
   test("a promotion follows the production app's blue/green setting", async function (assert) {
     serveApp({ blue_green: true });
     await visit('/apps/blog/deploy');

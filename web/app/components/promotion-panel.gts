@@ -99,6 +99,12 @@ export default class PromotionPanel extends Component<Signature> {
     return this.promotion?.status === 'ready';
   }
 
+  /** Without a role on the source app its page answers 404. */
+  get canOpenSource(): boolean {
+    const slug = this.promotion?.source_app;
+    return (this.args.app.paired_apps ?? []).some((p) => p.slug === slug);
+  }
+
   get source(): Deployment | null {
     return this.promotion?.source_deployment ?? null;
   }
@@ -230,7 +236,16 @@ export default class PromotionPanel extends Component<Signature> {
             <dl class="promotion-releases">
               <div class="promotion-release" data-test-promotion-source>
                 <dt>
-                  <span class="mono">{{this.promotion.source_app}}</span>
+                  {{#if this.canOpenSource}}
+                    <LinkTo
+                      @route="app"
+                      @model={{this.promotion.source_app}}
+                      class="mono"
+                      data-test-promotion-source-link
+                    >{{this.promotion.source_app}}</LinkTo>
+                  {{else}}
+                    <span class="mono">{{this.promotion.source_app}}</span>
+                  {{/if}}
                   の稼働中
                 </dt>
                 <dd>

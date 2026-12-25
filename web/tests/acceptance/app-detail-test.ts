@@ -58,6 +58,56 @@ module('Acceptance | app detail', function (hooks) {
     assert.dom('[data-test-header-deploy]').hasText('デプロイ');
   });
 
+  test('paired staging and production apps link to each other on every tab', async function (assert) {
+    app = {
+      ...app,
+      environment: 'production',
+      paired_apps: [
+        {
+          slug: 'blog-staging',
+          environment: 'staging',
+        },
+      ],
+    };
+    const staging = makeApp({
+      slug: 'blog-staging',
+      paired_apps: [
+        {
+          slug: 'blog',
+          environment: 'production',
+        },
+        {
+          slug: 'blog-eu',
+          environment: 'production',
+        },
+      ],
+    });
+    fakes.api.on('GET', '/api/apps/blog-staging', () => staging);
+
+    for (const url of ['/apps/blog/settings', '/apps/blog']) {
+      await visit(url);
+      assert
+        .dom('[data-test-paired-app="blog-staging"]')
+        .includesText('ステージング')
+        .includesText('blog-staging');
+    }
+    assert
+      .dom('[data-test-paired-app] a')
+      .exists({ count: 1 })
+      .doesNotHaveAttribute('target');
+
+    await click('[data-test-paired-app-link]');
+    assert.strictEqual(currentURL(), '/apps/blog-staging');
+    assert.dom('[data-test-paired-app]').exists({ count: 2 });
+    assert.dom('[data-test-paired-app="blog"]').includesText('本番');
+  });
+
+  test('an app without a pair links to none', async function (assert) {
+    app = { ...app, paired_apps: [] };
+    await visit('/apps/blog');
+    assert.dom('[data-test-paired-app]').doesNotExist();
+  });
+
   test('a production app is marked prominently on every tab', async function (assert) {
     app = { ...app, environment: 'production' };
 

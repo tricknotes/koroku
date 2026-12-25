@@ -82,6 +82,7 @@ type appJSON struct {
 	AccessProtection     bool              `json:"access_protection"`
 	ProtectionExempt     []string          `json:"protection_exempt_paths"`
 	PromoteFrom          string            `json:"promote_from"`
+	PairedApps           []pairedAppJSON   `json:"paired_apps"`
 	AutoDeploy           bool              `json:"auto_deploy"`
 	AutoDeployBranch     string            `json:"auto_deploy_branch"`
 	AutoDeployWorkflow   string            `json:"auto_deploy_workflow"`
@@ -217,6 +218,9 @@ func (s *Server) appToJSON(r *http.Request, app store.App) (appJSON, error) {
 		return appJSON{}, err
 	}
 	out.PromoteFrom = promoteFrom
+	if out.PairedApps, err = s.pairedApps(r, app); err != nil {
+		return appJSON{}, err
+	}
 	if out.Review, err = s.reviewToJSON(r.Context(), app); err != nil {
 		return appJSON{}, err
 	}

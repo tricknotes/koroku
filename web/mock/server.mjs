@@ -1920,6 +1920,21 @@ function withReview(state, app) {
   return { ...app, review_apps: reviewSummary(state, app) };
 }
 
+/** Both ends of the promotion pairings, by slug (ARCHITECTURE 9.7). */
+function pairedApps(scenario, state, app) {
+  return [...state.apps.values()]
+    .filter(
+      (other) =>
+        (other.slug === app.promote_from || other.promote_from === app.slug) &&
+        roleOf(scenario, other.slug),
+    )
+    .sort((a, b) => (a.slug < b.slug ? -1 : 1))
+    .map((other) => ({
+      slug: other.slug,
+      environment: other.environment,
+    }));
+}
+
 /** Adds `role` to app JSON and leaves out the apps a member has none on. */
 function withRoles(scenario, result) {
   const state = stateOf(scenario);
@@ -1930,6 +1945,7 @@ function withRoles(scenario, result) {
     const hidden = role === 'view' || role === 'deploy';
     return {
       ...withReview(state, app),
+      paired_apps: pairedApps(scenario, state, app),
       compose_content: hidden ? null : (app.compose_content ?? ''),
       compose_content_hidden: hidden,
       role,

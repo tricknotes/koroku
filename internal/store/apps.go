@@ -570,7 +570,17 @@ func (s *Store) GetAppByID(ctx context.Context, id int64) (App, error) {
 
 // ListApps returns every app ordered by slug.
 func (s *Store) ListApps(ctx context.Context) ([]App, error) {
-	rows, err := s.ro.QueryContext(ctx, `SELECT `+appColumns+` FROM apps ORDER BY slug`)
+	return s.queryApps(ctx, `SELECT `+appColumns+` FROM apps ORDER BY slug`)
+}
+
+// ListAppsPromotingFrom returns the apps whose promotion source is the
+// given app, ordered by slug (ARCHITECTURE 9.7).
+func (s *Store) ListAppsPromotingFrom(ctx context.Context, appID int64) ([]App, error) {
+	return s.queryApps(ctx, `SELECT `+appColumns+` FROM apps WHERE promote_from_app_id = ? ORDER BY slug`, appID)
+}
+
+func (s *Store) queryApps(ctx context.Context, query string, args ...any) ([]App, error) {
+	rows, err := s.ro.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list apps: %w", err)
 	}
