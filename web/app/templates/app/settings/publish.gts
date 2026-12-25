@@ -6,6 +6,7 @@ import type Owner from '@ember/owner';
 import { pageTitle } from 'ember-page-title';
 import Banner from 'koroku-console/components/banner';
 import Button from 'koroku-console/components/button';
+import AppLinks from 'koroku-console/components/app-links';
 import DomainList from 'koroku-console/components/domain-list';
 import ErrorPagePanel from 'koroku-console/components/error-page-panel';
 import ErrorMessage from 'koroku-console/components/error-message';
@@ -367,6 +368,14 @@ export default class AppSettingsPublishTemplate extends Component<Signature> {
             </div>
           </fieldset>
         </form>
+
+        <AppLinks
+          id="settings-links"
+          tabindex="-1"
+          data-settings-section="links"
+          @context={{@model}}
+          {{focusSection (this.focuses "links")}}
+        />
 
         <ErrorPagePanel
           id="settings-error-page"

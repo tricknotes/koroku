@@ -561,6 +561,7 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
 | `registry.removed` | `{"registry", "username"}` |
 | `error_page.set` | `{"created", "bytes"}`。`created` は新しく設定したか、`bytes` は HTML の大きさ。同じ内容の保存し直しは残さない |
 | `error_page.removed` | `{}` |
+| `link.added`、`link.removed` | 呼ぶ側のアプリに `{"end": "caller", "name", "services"}`、相手のアプリに `{"end": "target"}`。もう一方のアプリの slug は書かない |
 | `backup.restored`、`backup.downloaded` | `{"snapshot_id"}` |
 | `db_copy.started` | `{"copy_id", "source", "source_kind"}`（受け側のアプリ） |
 | `db_copy.sent` | `{"source_kind"}`（送り側のアプリ。受け側は書かない） |
@@ -628,6 +629,41 @@ key は英字かアンダースコアで始まる英数字とアンダースコ�
 - `username` は空にできず、コロンと空白を含められない。`token` は空白を含められず、4096 バイトまで。エラーの本文にトークンは入れない。
 - `PUT` と `DELETE` は、直近 10 分以内のログインでなければ `403 reauth_required`。
 - 保存しただけでは何も起きず、次のデプロイ・ロールバック・起動から使う。
+
+### アプリ間リンク
+
+同じホストのほかのアプリの公開サービスを、決めた名前で呼べるようにする（ARCHITECTURE 6.4）。`{slug}` は呼ぶ側のアプリ。
+
+| メソッドとパス | 内容 |
+| --- | --- |
+| `GET /api/apps/{slug}/links` | 下の形。このアプリから呼ぶリンク（`calls`）と、このアプリを呼ぶリンク（`called_by`） |
+| `POST /api/apps/{slug}/links` | オーナーだけ、再ログインが要る。本文 `{"name": "logs", "app": "monitor", "services": ["web", "worker"]}`。`services` を省くと公開サービス。201 で `GET` と同じ形。すぐに反映される |
+| `DELETE /api/apps/{slug}/links/{id}` | オーナーだけ。200 で `GET` と同じ形。呼ぶ側のアプリからだけ消せる。なければ `404 link_not_found` |
+
+```json
+{
+  "calls": [
+    {
+      "id": 1,
+      "name": "logs",
+      "app": { "slug": "monitor", "environment": "production" },
+      "services": ["web", "worker"],
+      "url": "http://logs:5080",
+      "state": "connected",
+      "created_at": "2026-12-24T03:00:00Z"
+    }
+  ],
+  "called_by": []
+}
+```
+
+- `app` はもう一方のアプリ。そのアプリにロールのないメンバーには `null`（`called_by` では `services` も空）。
+- `url` は `calls` にだけある。
+- `state` は `connected`、`target_stopped`（相手の公開サービスが動いていない）、`caller_stopped`（呼ぶ側のサービスが動いていない）、`disconnected`（動いているのにつながっていない。5 分以内にもう一度つなぐ）、`unknown`（Docker から読めない）。
+- `POST` の `422 validation_failed` の `details` は `name`（形、重複）、`app`（ない、自分自身、休止する設定）、`services`（稼働中のリリースにない）。
+- 稼働中のリリースの検査（ARCHITECTURE 6.4 の `link_service`、`link_name`）に当たると `422 link_refused`。`details` は `{"app", "violations"}` で、`app` は当たったほうのアプリ。
+- 行は消したがネットワークを消せなかったときは `500 link_not_cut`。まだ届くかもしれず、5 分以内にもう一度試す。
+- リンクの相手になっているアプリの `idle_sleep` を有効にする `PATCH` は `422 validation_failed`（`details.idle_sleep`）。
 
 ### エラーページ
 

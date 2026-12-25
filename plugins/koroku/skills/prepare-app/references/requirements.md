@@ -186,6 +186,8 @@ staging と本番は同じリポジトリを別々の koroku アプリとして�
 | `foreign_image` | `build:` のないサービスの `image:` が `koroku-` で始まる（koroku がビルドしたイメージの名前）。同じアプリのサービスのイメージは除く | レジストリのイメージを指すか、`build:` を書く | 可 |
 | `foreign_container_name` | `koroku-` か `korokudrill-` で始まる `container_name`（koroku がアプリのコンテナに付ける名前の頭） | `container_name` を外す | 可 |
 | `unsupported_setting` | koroku が許可する設定の一覧にない設定と、許可していない値（下の「許可していない設定」） | 外す。開発用にだけ要るなら、手元用の別の Compose ファイルに移す | 可 |
+| `link_network` | `networks` の `name:` や `network_mode` が `korokulink_` で始まる名前を指す | 外す。ほかのアプリとは管理画面の「アプリ間リンク」でつなぐ | **不可** |
+| `link_service` / `link_name` | アプリ間リンクのあるアプリだけ: リンクにつなぐサービスの `container_name`・`hostname`・`network_mode`、リンクの名前と同じ名前のサービス（`aliases` なども） | 下の「ほかのアプリを呼ぶ」 | **不可** |
 | `blue_green` | 無停止デプロイを有効にしたアプリだけ: 公開サービスの `container_name`、`deploy.replicas`（か `scale`）が 2 以上、公開サービスがワンショット、ほかのサービスから公開サービスへの `depends_on` や `network_mode` / `ipc` / `pid` / `volumes_from` の `service:<公開サービス>`、`<公開サービス>-blue` / `<公開サービス>-green` という名前のサービス（`profiles` を付けたものも、`include:` / `extends.file` で読むファイルにあるものも）、公開サービスが `include:` した別ファイルにある | 下の「無停止デプロイ」 | **不可** |
 
 「検査を緩める」は 1 つのフラグでアプリ単位にしか切り替えられず、立てると上の保護がまとめて効かなくなる。勧めない。
@@ -390,6 +392,18 @@ koroku の画面から、稼働中のリリースと同じイメージ・環境�
   - `archive_mode`、`archive_command`、`archive_timeout` を Compose の `command`（`-c archive_mode=...`）で決めない。koroku が `ALTER SYSTEM` で書き、コマンドラインの値はそれより強いので、準備が失敗する。
   - koroku はコンテナの中で `psql -U "$POSTGRES_USER"` と `pg_basebackup` を、ローカルのソケットで実行する。公式イメージの既定の `pg_hba.conf` なら通る。独自の `pg_hba.conf` を置くなら、`local all` と `local replication` を `POSTGRES_USER` に許す。
   - コンテナの中の `/koroku/wal` は koroku が使う。その場所に volume を置かない。
+
+## ほかのアプリを呼ぶ（アプリ間リンク）
+
+アプリ同士は互いに見えない。同じホストのほかのアプリ（ログを集めるアプリ、共通の認証サービスなど）を呼ぶときは、Compose で外部ネットワークにつながず、オーナーが管理画面の設定 → 公開 →「アプリ間リンク」でつなぐ。名前と、それを使うサービスを選ぶと、そのサービスから `http://<名前>:<相手の公開サービスのポート>` で届く。リポジトリ側で守ること:
+
+- 相手の URL とトークンは環境変数で受け取る（`LOGS_URL: ${LOGS_URL:-}` など）。koroku は自動では渡さない。リンクの名前をコードに書かない。
+- 相手に届かなくても起動できるようにする。相手が止まっている間も、手元でも、名前は解決されない。送信の失敗は記録するか送り直し、リクエストの処理を止めない（タイムアウトを短くする）。
+- つなぐサービスに `container_name`、`hostname`、`network_mode` を書かない（検査 `link_service`）。
+- リンクの名前と同じ名前のサービスや `aliases` を作らない（検査 `link_name`）。リンクがあるアプリで、あとからその名前のサービスを足すとデプロイが拒否される。
+- 登録タスク、ワンオフのコマンド、レビューアプリからは届かない。デプロイのたびに動くワンショットのサービス（マイグレーションなど）は、リンクで選べば起動の前からつながる。
+- 選んだサービスには、相手のアプリからもすべてのポートで届く。DB を兼ねるサービスを選ばない。
+- 呼ばれる側になるアプリは、公開サービスで受ける。アクセスの保護は通らないので、受け口はアプリ自身で認証する。
 
 ## pull request ごとのレビューアプリ
 

@@ -74,6 +74,8 @@ type Options struct {
 	// Compose reads the Compose setup of an app for the configuration
 	// view (ARCHITECTURE 9.10). Optional.
 	Compose ComposeInspector
+	// Links links apps to each other (ARCHITECTURE 6.4). Optional.
+	Links LinkManager
 	// Copier copies databases into staging apps. Optional.
 	Copier DBCopier
 	// Drills runs restore drills (ARCHITECTURE 10.12). Optional.
@@ -136,6 +138,7 @@ type Server struct {
 	backups        Backups
 	volumes        AppVolumes
 	compose        ComposeInspector
+	links          LinkManager
 	copier         DBCopier
 	drills         Drills
 	pitr           PITR
@@ -207,6 +210,7 @@ func New(opts Options) *Server {
 		backups:      opts.Backups,
 		volumes:      opts.Volumes,
 		compose:      opts.Compose,
+		links:        opts.Links,
 		copier:       opts.Copier,
 		drills:       opts.Drills,
 		pitr:         opts.PITR,
@@ -335,6 +339,10 @@ func (s *Server) apiRoutes() []route {
 		// Every value of a variable is masked, as in the key list of env.
 		{"GET /api/apps/{slug}/compose", onApp(levelView), s.handleComposeView},
 		{"GET /api/apps/{slug}/containers", onApp(levelView), s.handleContainers},
+		// Links reach into another app, so only the owner makes them.
+		{"GET /api/apps/{slug}/links", onApp(levelView), s.handleListLinks},
+		{"POST /api/apps/{slug}/links", ownerOnly, s.handleCreateLink},
+		{"DELETE /api/apps/{slug}/links/{id}", ownerOnly, s.handleDeleteLink},
 		// Below manage, only the keys are returned.
 		{"GET /api/apps/{slug}/env", onApp(levelView), s.handleGetEnv},
 		{"PUT /api/apps/{slug}/env", onApp(levelManage), s.handlePutEnv},

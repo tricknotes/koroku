@@ -526,6 +526,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 		logger.Info("apps do not sleep while idle: Caddy writes no per-app access logs")
 	}
 	apiOpts.Compose = engine
+	apiOpts.Links = engine
 	// Restore drills (ARCHITECTURE 10.12). Without backups the service
 	// still answers the console, which says that backups are off.
 	drillOpts := drill.Options{
@@ -564,6 +565,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- st
 		}
 	}()
 	go engine.RunMaintenance(ctx)
+	// The networks of the links between apps (ARCHITECTURE 6.4).
+	go engine.RunLinks(ctx)
 	// Memory use history for the limit guidance (ARCHITECTURE 9.5).
 	go engine.NewMemorySampler().Run(ctx)
 	// Registered tasks with a schedule (ARCHITECTURE 9.6), read in the same

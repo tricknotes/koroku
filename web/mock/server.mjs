@@ -1005,6 +1005,113 @@ function errorPageJSON(context) {
   };
 }
 
+/** Links between apps (ARCHITECTURE 6.4): blog and its staging call shop. */
+function linksOf(context) {
+  const at = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const { state } = context;
+  state.links ??= ['blog', 'blog-staging']
+    .filter((slug) => state.apps.has(slug) && state.apps.has('shop'))
+    .map((from, i) => ({
+      id: i + 1,
+      from,
+      to: 'shop',
+      name: 'shop',
+      services: i === 0 ? ['web', 'worker'] : ['web'],
+      created_at: at,
+    }));
+  return state.links;
+}
+
+function linksJSON(context) {
+  const { slug } = appOf(context);
+  const { scenario, state } = context;
+  const stopped = (name) => Boolean(state.apps.get(name)?.stopped_at);
+  const show = (link, otherSlug) => {
+    const other = state.apps.get(otherSlug);
+    const visible = roleOf(scenario, otherSlug);
+    let linkState = 'connected';
+    if (stopped(link.to)) linkState = 'target_stopped';
+    else if (stopped(link.from)) linkState = 'caller_stopped';
+    return {
+      id: link.id,
+      name: link.name,
+      app: visible ? { slug: otherSlug, environment: other.environment } : null,
+      services: visible || link.from === slug ? link.services : [],
+      ...(link.from === slug
+        ? { url: `http://${link.name}:${other.web_port}` }
+        : {}),
+      state: linkState,
+      created_at: link.created_at,
+    };
+  };
+  const all = linksOf(context);
+  return {
+    calls: all.filter((l) => l.from === slug).map((l) => show(l, l.to)),
+    called_by: all.filter((l) => l.to === slug).map((l) => show(l, l.from)),
+  };
+}
+
+function recordLink(context, link, action) {
+  record(context, link.from, action, {
+    end: 'caller',
+    name: link.name,
+    services: link.services,
+  });
+  record(context, link.to, action, { end: 'target' });
+}
+
+route('GET', '/api/apps/:slug/links', linksJSON);
+route('POST', '/api/apps/:slug/links', (context) => {
+  const app = appOf(context);
+  if (context.scenario === 'stale-login') {
+    throw new HttpError(403, 'reauth_required');
+  }
+  const links = linksOf(context);
+  const { name, app: to, services: chosen } = context.body;
+  const target = context.state.apps.get(to);
+  const errors = {};
+  if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name ?? '')) {
+    errors.name = 'is not valid';
+  } else if (links.some((l) => l.from === app.slug && l.name === name)) {
+    errors.name = 'the app already has a link with this name';
+  }
+  if (!target || to === app.slug || target.idle_sleep) {
+    errors.app = 'cannot be linked';
+  }
+  if (Object.keys(errors).length) {
+    throw new HttpError(422, 'validation_failed', errors);
+  }
+  const own = services(app).map((s) => s.name);
+  if (own.includes(name)) {
+    throw new HttpError(422, 'link_refused', {
+      app: app.slug,
+      violations: [{ rule: 'link_name', service: name, message: '' }],
+    });
+  }
+  const link = {
+    id: Math.max(0, ...links.map((l) => l.id)) + 1,
+    from: app.slug,
+    to,
+    name,
+    services: chosen?.length ? chosen : [app.web_service],
+    created_at: new Date().toISOString(),
+  };
+  links.push(link);
+  recordLink(context, link, 'link.added');
+  return { status: 201, json: linksJSON(context) };
+});
+route('DELETE', '/api/apps/:slug/links/:id', (context) => {
+  const { slug } = appOf(context);
+  const links = linksOf(context);
+  const at = links.findIndex(
+    (l) => l.from === slug && l.id === Number(context.params.id),
+  );
+  if (at < 0) throw notFound('link_not_found');
+  const [link] = links.splice(at, 1);
+  recordLink(context, link, 'link.removed');
+  return linksJSON(context);
+});
+
 route('GET', '/api/apps/:slug/error-page', errorPageJSON);
 route('PUT', '/api/apps/:slug/error-page', (context) => {
   const { app, saved } = errorPageOf(context);

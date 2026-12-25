@@ -51,6 +51,10 @@ const MESSAGES: Record<string, string> = {
   app_not_found: 'アプリが見つかりません。',
   deployment_not_found: 'デプロイが見つかりません。',
   domain_not_found: 'ドメインが見つかりません。',
+  link_not_found: 'リンクが見つかりません。すでに削除されています。',
+  link_refused: '稼働中のリリースでは、このリンクを作れません。',
+  link_not_cut:
+    'リンクは削除しましたが、ネットワークを外せず、まだ届くかもしれません。5 分以内にもう一度試します。',
   error_page_not_found:
     'エラーページは設定されていません。ほかの画面で既定に戻されたかもしれません。',
   error_page_not_published:
@@ -208,6 +212,7 @@ const SPECIFIC_NOT_FOUND = new Set([
   'deployment_not_found',
   'domain_not_found',
   'error_page_not_found',
+  'link_not_found',
   'registry_credential_not_found',
   'repo_not_found',
   'snapshot_not_found',

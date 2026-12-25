@@ -1846,6 +1846,97 @@ SHOTS.push(
   },
 );
 
+// Links between apps on the publish page (ARCHITECTURE 6.4): the links of
+// blog, the apps that call shop, none, the form with its two warnings, a
+// refused name, deleting one, a member who may only look, and the callers
+// in the dialog that deletes shop.
+const LINKS = '[data-test-app-links]';
+const fillLink = (name, services = [], save = false) => `(() => {
+  const target = document.querySelector('[data-test-link-target]');
+  target.value = 'shop';
+  target.dispatchEvent(new Event('change', { bubbles: true }));
+  const name = document.querySelector('[data-test-link-name]');
+  name.value = '${name}';
+  name.dispatchEvent(new Event('input', { bubbles: true }));
+  for (const service of ${JSON.stringify(services)}) {
+    document.querySelector('[data-test-link-service="' + service + '"]').click();
+  }
+  if (${save}) document.querySelector('[data-test-link-save]').click();
+  setTimeout(() => document.querySelector('${LINKS}').scrollIntoView(), 200);
+})()`;
+SHOTS.push(
+  {
+    name: 'links',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: '[data-test-link]',
+    script: scrollTo(LINKS),
+  },
+  {
+    name: 'links-phone',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: '[data-test-link]',
+    script: scrollTo(LINKS),
+    ...PHONE,
+    fullPage: false,
+  },
+  {
+    name: 'links-incoming',
+    path: '/apps/shop/settings/publish?scenario=healthy',
+    wait: '[data-test-link-from]',
+    script: scrollTo(LINKS),
+  },
+  {
+    name: 'links-form',
+    path: '/apps/blog-staging/settings/publish?scenario=healthy',
+    wait: '[data-test-link]',
+    click: '[data-test-link-add]',
+    script: `setTimeout(() => ${fillLink('store', ['db'])}, 500)`,
+    then: '[data-test-link-database]',
+  },
+  {
+    name: 'links-form-phone',
+    path: '/apps/blog-staging/settings/publish?scenario=healthy',
+    wait: '[data-test-link]',
+    click: '[data-test-link-add]',
+    script: `setTimeout(() => ${fillLink('store', ['db'])}, 500)`,
+    then: '[data-test-link-database]',
+    ...PHONE,
+    fullPage: false,
+  },
+  {
+    name: 'links-refused',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: '[data-test-link]',
+    click: '[data-test-link-add]',
+    script: `setTimeout(() => ${fillLink('db', [], true)}, 500)`,
+    then: '[data-test-link-refusals]',
+    themes: ['light'],
+  },
+  {
+    name: 'links-delete-confirm',
+    path: '/apps/blog/settings/publish?scenario=healthy',
+    wait: '[data-test-link]',
+    click: '[data-test-link-delete]',
+    then: '[data-test-dialog]',
+    themes: ['light'],
+  },
+  {
+    name: 'links-member-view',
+    path: '/apps/shop/settings/publish?scenario=member',
+    wait: '[data-test-link-from]',
+    script: scrollTo(LINKS),
+    themes: ['light'],
+  },
+  {
+    name: 'links-delete-app',
+    path: '/apps/shop/settings/danger?scenario=healthy',
+    wait: '[data-test-delete]',
+    click: '[data-test-delete]',
+    then: '[data-test-delete-callers]',
+    themes: ['light'],
+  },
+);
+
 // The error page on the publish page of the settings (ARCHITECTURE 8.5):
 // set (blog), not set (blog-staging), the form with its preview, an empty
 // page refused, going back to the default, a host that cannot show pages,

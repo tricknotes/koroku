@@ -22,7 +22,7 @@ koroku deploys the Docker Compose apps in your GitHub repositories to a single V
 ## What it does
 
 - **Deploys**: pick a branch or commit, or push to GitHub, and koroku fetches, builds, starts and checks the app over HTTP. If the new version fails to start, it goes back to the last working one. Optionally, it replaces the public service with zero downtime.
-- **Guardrails**: risky settings such as `privileged` or mounting the Docker socket are refused before deploying, app ports are never exposed, and apps cannot see each other. Production apps ask for confirmation before deploys and deletion.
+- **Guardrails**: risky settings such as `privileged` or mounting the Docker socket are refused before deploying, app ports are never exposed, and apps cannot see each other unless the owner links them. Production apps ask for confirmation before deploys and deletion.
 - **URLs and TLS**: every app gets `https://<app>.<base domain>` with a certificate. Custom domains can be added.
 - **Data protection**: named volumes, database dumps and koroku itself are backed up daily to object storage and restorable from the console. Restore drills restore the newest backups into an isolated, throwaway place to prove they can come back, on demand or on a schedule you choose per app. You can recover even after losing the whole server.
 - **Fits a small server**: per-service memory limits, production kept alive first when memory runs out, and sleeping apps that get no traffic.

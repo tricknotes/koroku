@@ -14,6 +14,10 @@ import { setChecked } from 'koroku-console/utils/dom';
 import { canDeleteApp } from 'koroku-console/utils/roles';
 import type { App } from 'koroku-console/utils/types';
 
+function joined(slugs: string[]): string {
+  return [...new Set(slugs)].join('、');
+}
+
 interface Signature {
   Args: { model: AppContext };
 }
@@ -39,7 +43,21 @@ export default class AppSettingsDangerTemplate extends Component<Signature> {
     return canDeleteApp(this.app);
   }
 
+  /** The apps that reach this one over a link and lose it. */
+  @tracked callers: string[] = [];
+
+  private async loadCallers(): Promise<void> {
+    this.callers = [];
+    try {
+      const { called_by } = await this.api.listLinks(this.app.slug);
+      this.callers = called_by.map((l) => l.app?.slug ?? '別のアプリ');
+    } catch {
+      // The links are a side note here: deleting does not wait for them.
+    }
+  }
+
   requestDelete = () => {
+    void this.loadCallers();
     this.deleteError = null;
     this.deleteVolumes = false;
     this.confirmingDelete = true;
@@ -126,6 +144,12 @@ export default class AppSettingsDangerTemplate extends Component<Signature> {
           <strong>{{this.app.slug}}</strong>
           を削除します。元に戻せません。
         </p>
+        {{#if this.callers.length}}
+          <p data-test-delete-callers>
+            <strong>{{joined this.callers}}</strong>
+            がアプリ間リンクでこのアプリを呼んでいます。削除すると届かなくなります。
+          </p>
+        {{/if}}
         {{#if this.app.review}}
           <p data-test-delete-review>
             レビューアプリなので、volume

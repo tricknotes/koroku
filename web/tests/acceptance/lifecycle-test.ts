@@ -102,8 +102,8 @@ module('Acceptance | lifecycle', function (hooks) {
     await click('[data-test-settings-page-link="app.settings.publish"]');
     assert.deepEqual(
       (await requestsOfOneTick()).sort(),
-      ['/api/apps/blog', '/api/apps/blog/domains'],
-      'the header and the pending domain of the 公開 page are',
+      ['/api/apps/blog', '/api/apps/blog/domains', '/api/apps/blog/links'],
+      'the header, the pending domain and the links of the 公開 page are',
     );
 
     await click('[data-test-tab="env"]');

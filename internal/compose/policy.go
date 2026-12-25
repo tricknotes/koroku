@@ -40,6 +40,12 @@ const (
 	// RuleContainerName is a container_name in the names koroku and
 	// Compose give the containers of the apps.
 	RuleContainerName = "foreign_container_name"
+	// RuleLinkNetwork is a network of a link between apps named by a
+	// Compose file: only koroku attaches containers to those. RuleLinkService
+	// and RuleLinkName are the findings of CheckLinks (ARCHITECTURE 6.4).
+	RuleLinkNetwork = "link_network"
+	RuleLinkService = "link_service"
+	RuleLinkName    = "link_name"
 	// RuleUnsupported is a setting that is not on the list of the ones
 	// koroku allows (see schema.go), or a value of an allowed setting that
 	// no other rule names.
@@ -194,6 +200,9 @@ func CheckPolicy(p Project, params PolicyParams) PolicyResult {
 		}
 		if svc.NetworkMode == "host" {
 			add(name, RuleHostNetwork, "network_mode: host is not allowed", true)
+		}
+		if isLinkNetwork(svc.NetworkMode) {
+			add(name, RuleLinkNetwork, fmt.Sprintf("network_mode refers to %q, a network of a link between apps", svc.NetworkMode), false)
 		}
 		if svc.Pid == "host" {
 			add(name, RuleHostPID, "pid: host is not allowed", true)
@@ -412,6 +421,9 @@ func CheckPolicy(p Project, params PolicyParams) PolicyResult {
 		}
 	}
 	for name, network := range p.Networks {
+		if isLinkNetwork(network.Name) {
+			add("", RuleLinkNetwork, fmt.Sprintf("network %q refers to %q, a network of a link between apps", name, network.Name), false)
+		}
 		if params.ProjectName != "" && (network.External || !strings.HasPrefix(network.Name, params.ProjectName+"_")) {
 			add("", RuleForeignNetwork, fmt.Sprintf("network %q refers to %q, which does not belong to this app", name, network.Name), true)
 		}

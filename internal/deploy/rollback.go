@@ -169,7 +169,7 @@ func (e *Engine) executeRollback(ctx context.Context, d store.Deployment, app st
 			return false, err
 		}
 	}
-	if err := e.upRelease(ctx, app, src, dockerConfig, e.deployRun(log)); err != nil {
+	if err := e.upRelease(ctx, app, src, dockerConfig, e.deployRun(app, log)); err != nil {
 		line := e.logContainerOutput(ctx, app, log)
 		return true, withOutput(fmt.Errorf("start containers: %w", err), line)
 	}

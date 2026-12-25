@@ -335,6 +335,29 @@ export function serveConsole(
       deployments: state.deployments,
     }))
     .on('GET', `${app}/env`, () => ({ vars: state.env }))
+    .on('GET', `${app}/links`, {
+      calls: [
+        {
+          id: 1,
+          name: 'logs',
+          app: { slug: 'monitor', environment: 'production' },
+          services: ['web', 'worker'],
+          url: 'http://logs:5080',
+          state: 'connected',
+          created_at: '2026-12-20T03:00:00Z',
+        },
+      ],
+      called_by: [
+        {
+          id: 2,
+          name: 'blog',
+          app: null,
+          services: [],
+          state: 'target_stopped',
+          created_at: '2026-12-20T03:00:00Z',
+        },
+      ],
+    })
     .on('GET', `${app}/error-page`, {
       available: true,
       configured: false,

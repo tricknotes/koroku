@@ -523,6 +523,40 @@ export interface PairedApp {
   environment: Environment;
 }
 
+export type LinkState =
+  | 'connected'
+  | 'target_stopped'
+  | 'caller_stopped'
+  | 'disconnected'
+  | 'unknown';
+
+/** A link between two apps (ARCHITECTURE 6.4), as one of them shows it. */
+export interface AppLink {
+  id: number;
+  name: string;
+  /** The app at the other end; `null` for a member without a role on it. */
+  app: PairedApp | null;
+  /** The services of the calling app; empty when that app is hidden. */
+  services: string[];
+  /** What the calling services use; only on the calling app. */
+  url?: string;
+  state: LinkState;
+  created_at: string;
+}
+
+/** `GET /api/apps/{slug}/links`. */
+export interface AppLinks {
+  calls: AppLink[];
+  called_by: AppLink[];
+}
+
+/** The body of `POST /api/apps/{slug}/links`. */
+export interface AppLinkInput {
+  name: string;
+  app: string;
+  services: string[];
+}
+
 export interface ReviewSummary {
   count: number;
   /** Review apps whose latest deployment or copy of the data failed. */

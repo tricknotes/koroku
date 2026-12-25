@@ -89,9 +89,10 @@ type Service struct {
 	// run twice side by side, and the coloured copies join the networks
 	// of the public service under its name.
 	ContainerName string `json:"container_name"`
+	Hostname      string `json:"hostname"`
 	Scale         *int   `json:"scale"`
 	// Networks are the networks the service joins, by key; the values
-	// (aliases and addresses) are not read.
+	// (aliases and addresses) are only read for links (dnsNames).
 	Networks map[string]json.RawMessage `json:"networks"`
 
 	Logging *Logging `json:"logging"`
