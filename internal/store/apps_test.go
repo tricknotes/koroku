@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -35,6 +36,7 @@ func TestCreateAndGetApp(t *testing.T) {
 
 	in := newApp("blog")
 	in.ServiceMemoryLimits = map[string]string{"db": "1g"}
+	in.EnvExcludedServices = []string{"db"}
 	in.Environment = EnvironmentProduction
 	created, err := s.CreateApp(ctx, in, 20000, 20999, testNow)
 	if err != nil {
@@ -54,7 +56,7 @@ func TestCreateAndGetApp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetApp: %v", err)
 	}
-	if got.ServiceMemoryLimits["db"] != "1g" || got.RepoFullName != "octo/blog" {
+	if got.ServiceMemoryLimits["db"] != "1g" || got.RepoFullName != "octo/blog" || !slices.Equal(got.EnvExcludedServices, []string{"db"}) {
 		t.Errorf("GetApp = %+v", got)
 	}
 	if got.CloneURL() != "https://github.com/octo/blog.git" || got.ProjectName() != "koroku-blog" {
@@ -230,6 +232,7 @@ func TestListAndUpdateApp(t *testing.T) {
 	app.RelaxPolicy = true
 	app.MemoryLimit = "1g"
 	app.ServiceMemoryLimits = map[string]string{"worker": "256m"}
+	app.EnvExcludedServices = []string{"cache", "db"}
 	app.Slug = "renamed" // must be ignored
 	app.HostPort = 1     // must be ignored
 	if err := s.UpdateApp(ctx, app, later); err != nil {
@@ -241,6 +244,9 @@ func TestListAndUpdateApp(t *testing.T) {
 	}
 	if got.WebPort != 8080 || got.HealthcheckPath != "/up" || !got.RelaxPolicy || got.MemoryLimit != "1g" {
 		t.Errorf("update not applied: %+v", got)
+	}
+	if !slices.Equal(got.EnvExcludedServices, []string{"cache", "db"}) {
+		t.Errorf("EnvExcludedServices = %v", got.EnvExcludedServices)
 	}
 	if got.ServiceMemoryLimits["worker"] != "256m" || got.HostPort != 20001 || !got.UpdatedAt.Equal(later) {
 		t.Errorf("unexpected fields: %+v", got)

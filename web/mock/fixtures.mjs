@@ -40,6 +40,8 @@ export const SCENARIOS = {
   'volumes-down': 'everything fine, but the volumes of an app cannot be listed',
   'env-public':
     'everything fine, and two variables of blog are public: their values are shown as they are',
+  'env-excluded':
+    'everything fine, and the variables of blog are not passed to db and to a service it no longer has',
   'stale-login':
     'everything fine, but the login is older than 10 minutes: secrets are hidden and dangerous operations ask to log in again',
   'env-pending':
@@ -278,6 +280,7 @@ function app(slug, overrides = {}) {
     post_load_command: production ? '' : 'bin/rails db:anonymize',
     env_source: 'compose',
     env_example_path: '',
+    env_excluded_services: [],
     // Staging apps start protected (ARCHITECTURE 8.3).
     access_protection: !production,
     protection_exempt_paths: [],
@@ -1071,6 +1074,7 @@ export function newReviewApp(state, parent, pr, copyData, hostPort) {
         'post_load_service',
         'post_load_command',
         'protection_exempt_paths',
+        'env_excluded_services',
         'auto_deploy_workflow',
       ].map((key) => [key, parent[key]]),
     ),
@@ -1475,6 +1479,11 @@ function seedScenario(name) {
         env: new Map([['blog', saved]]),
         deployedEnv: new Map([['blog', saved]]),
       });
+    }
+    case 'env-excluded': {
+      const state = scenario(healthyApps());
+      state.apps.get('blog').env_excluded_services = ['db', 'search'];
+      return state;
     }
     case 'env-missing':
       return scenario(healthyApps(), {

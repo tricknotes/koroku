@@ -79,6 +79,7 @@ type appJSON struct {
 	PostLoadCommand      string            `json:"post_load_command"`
 	EnvSource            string            `json:"env_source"`
 	EnvExamplePath       string            `json:"env_example_path"`
+	EnvExcludedServices  []string          `json:"env_excluded_services"`
 	AccessProtection     bool              `json:"access_protection"`
 	ProtectionExempt     []string          `json:"protection_exempt_paths"`
 	PromoteFrom          string            `json:"promote_from"`
@@ -162,6 +163,7 @@ func (s *Server) appToJSON(r *http.Request, app store.App) (appJSON, error) {
 		PostLoadCommand:       app.PostLoadCommand,
 		EnvSource:             app.EnvSource,
 		EnvExamplePath:        app.EnvExamplePath,
+		EnvExcludedServices:   app.EnvExcludedServices,
 		AccessProtection:      app.AccessProtection,
 		ProtectionExempt:      app.ProtectionExemptPaths,
 		AutoDeploy:            app.AutoDeploy,
@@ -297,6 +299,7 @@ type appInput struct {
 	PostLoadCommand      *string            `json:"post_load_command"`
 	EnvSource            *string            `json:"env_source"`
 	EnvExamplePath       *string            `json:"env_example_path"`
+	EnvExcludedServices  *[]string          `json:"env_excluded_services"`
 	AccessProtection     *bool              `json:"access_protection"`
 	ProtectionExempt     *[]string          `json:"protection_exempt_paths"`
 	PromoteFrom          *string            `json:"promote_from"`
@@ -524,6 +527,15 @@ func (in appInput) apply(app *store.App, allowFileRepos bool) fieldErrors {
 	if in.EnvExamplePath != nil {
 		app.EnvExamplePath = strings.TrimSpace(*in.EnvExamplePath)
 	}
+	if in.EnvExcludedServices != nil {
+		app.EnvExcludedServices = []string{}
+		for _, name := range *in.EnvExcludedServices {
+			if name = strings.TrimSpace(name); name != "" && !slices.Contains(app.EnvExcludedServices, name) {
+				app.EnvExcludedServices = append(app.EnvExcludedServices, name)
+			}
+		}
+		slices.Sort(app.EnvExcludedServices)
+	}
 	if in.AccessProtection != nil {
 		app.AccessProtection = *in.AccessProtection
 	}
@@ -627,6 +639,11 @@ func (in appInput) apply(app *store.App, allowFileRepos bool) fieldErrors {
 			errs.add("service_memory_limits", fmt.Sprintf("%q is not a valid service name", name))
 		} else if !memoryPattern.MatchString(limit) {
 			errs.add("service_memory_limits", fmt.Sprintf("limit of %s must be a number with an optional unit (b, k, m, g)", name))
+		}
+	}
+	for _, name := range app.EnvExcludedServices {
+		if !servicePattern.MatchString(name) {
+			errs.add("env_excluded_services", fmt.Sprintf("%q is not a valid service name", truncateForError(name)))
 		}
 	}
 	for _, name := range app.BackupExcludeVolumes {

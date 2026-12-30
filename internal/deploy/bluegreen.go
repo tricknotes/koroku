@@ -229,8 +229,9 @@ type blueGreenRelease struct {
 	project      compose.Project
 	dockerConfig string
 	// env and releaseEnv are the contents of the env files it runs with.
-	env, releaseEnv    []byte
-	releaseEnvServices []string
+	env, releaseEnv []byte
+	// meta is the release's record.
+	meta releaseMeta
 }
 
 // blueGreenFailure is a failed blue/green deploy that cleaned up after
@@ -357,7 +358,9 @@ func (e *Engine) deployBlueGreen(ctx context.Context, d store.Deployment, app st
 	if len(otherNames) == 0 {
 		log.Printf("No other service.")
 	} else {
-		e.noteEnvChange(app, rel.env, otherNames, rel.releaseEnvServices, log)
+		e.noteEnvChange(ctx, app, recreation{
+			id: rel.id, meta: rel.meta, project: rel.project, env: rel.env, names: otherNames,
+		}, log)
 		args := append([]string{"up", "-d", "--pull", "missing", "--no-deps", "--wait", "--wait-timeout", e.waitSeconds()}, compose.Services(otherNames...)...)
 		if err := run(ctx, inv, dir, args...); err != nil {
 			line := e.logContainerOutput(ctx, app, log, otherNames...)

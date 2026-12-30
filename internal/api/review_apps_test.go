@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -91,6 +92,7 @@ func newReviewFixture(t *testing.T) *reviewFixture {
 	blog.LoadHookService, blog.LoadHookCommand = "db", "pg_restore"
 	blog.PostLoadService, blog.PostLoadCommand = "web", "bin/rails db:anonymize"
 	blog.ProtectionExemptPaths = []string{"/webhooks/"}
+	blog.EnvExcludedServices = []string{"db"}
 	blog.ReviewAppsAllowed = true
 	if err := f.srv.store.UpdateApp(ctx, blog, f.clk.Now()); err != nil {
 		t.Fatal(err)
@@ -129,7 +131,7 @@ func TestCreateReviewApp(t *testing.T) {
 	if !app.AutoDeploy || app.AutoDeployBranch != "search" || app.DefaultBranch != "search" ||
 		!app.AccessProtection || app.Environment != store.EnvironmentStaging || app.RepoFullName != "octo/blog" ||
 		app.LoadHookCommand != "pg_restore" || app.PostLoadCommand != "bin/rails db:anonymize" ||
-		len(app.ProtectionExemptPaths) != 1 {
+		len(app.ProtectionExemptPaths) != 1 || !slices.Equal(app.EnvExcludedServices, []string{"db"}) {
 		t.Errorf("settings = %+v", app)
 	}
 	// The variables and the registry login are the parent's, sealed anew.

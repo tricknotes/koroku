@@ -176,6 +176,7 @@ var settingFields = []settingField{
 	{name: "post_load_command", get: func(a store.App) any { return a.PostLoadCommand }},
 	{name: "env_source", get: func(a store.App) any { return a.EnvSource }},
 	{name: "env_example_path", get: func(a store.App) any { return a.EnvExamplePath }},
+	{name: "env_excluded_services", get: func(a store.App) any { return nonNilSlice(a.EnvExcludedServices) }},
 	{name: "access_protection", get: func(a store.App) any { return a.AccessProtection }},
 	{name: "protection_exempt_paths", get: func(a store.App) any { return nonNilSlice(a.ProtectionExemptPaths) }},
 	{name: "auto_deploy", get: func(a store.App) any { return a.AutoDeploy }},

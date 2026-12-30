@@ -15,7 +15,8 @@ import (
 // file: the public service (and its coloured copies in the blue/green
 // form), the one-shot services, the built services (their image is per
 // release) and the services whose definition follows the commit
-// (CommitServices). It is nil without a release env file.
+// (CommitServices), less those in EnvExcluded. It is nil without a release
+// env file.
 func (p OverrideParams) ReleaseEnvServices() []string {
 	if p.ReleaseEnvFile == "" {
 		return nil
@@ -30,6 +31,14 @@ func (p OverrideParams) ReleaseEnvServices() []string {
 		svc := p.Project.Services[name]
 		if svc.HasBuild() || p.Project.OneShot(name) || slices.Contains(p.CommitServices, name) {
 			set[name] = true
+		}
+	}
+	for _, name := range p.EnvExcluded {
+		delete(set, name)
+		if name == p.WebService {
+			for _, colored := range ColoredNames(name) {
+				delete(set, colored)
+			}
 		}
 	}
 	out := make([]string, 0, len(set))

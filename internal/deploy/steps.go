@@ -180,6 +180,8 @@ func (e *Engine) execute(ctx context.Context, d store.Deployment, app store.App,
 		return false, err
 	}
 	overrideParams.CommitServices = commitServices
+	overrideParams.EnvExcluded = e.envExcluded(app, repoProject, log)
+	meta.EnvExcludedServices = overrideParams.EnvExcluded
 	meta.ReleaseEnvServices = overrideParams.ReleaseEnvServices()
 	if service := app.PITRService; service != "" {
 		if _, ok := repoProject.Services[service]; !ok {
@@ -319,7 +321,7 @@ func (e *Engine) execute(ctx context.Context, d store.Deployment, app store.App,
 		return e.deployBlueGreen(ctx, d, app, blueGreenRelease{
 			id: d.ID, composeFile: composeFile, project: project, dockerConfig: dockerConfig,
 			env: []byte(envContent), releaseEnv: []byte(releaseContent),
-			releaseEnvServices: meta.ReleaseEnvServices,
+			meta: meta,
 		}, log)
 	}
 
@@ -329,7 +331,9 @@ func (e *Engine) execute(ctx context.Context, d store.Deployment, app store.App,
 	if err := e.endSleep(ctx, app, log); err != nil {
 		return false, err
 	}
-	e.noteEnvChange(app, []byte(envContent), e.keptServices(app, project), meta.ReleaseEnvServices, log)
+	e.noteEnvChange(ctx, app, recreation{
+		id: d.ID, meta: meta, project: project, env: []byte(envContent), names: e.keptServices(app, project),
+	}, log)
 	if err := e.writeLiveEnv(app.Slug, []byte(envContent), []byte(releaseContent)); err != nil {
 		return false, fmt.Errorf("write env file: %w", err)
 	}

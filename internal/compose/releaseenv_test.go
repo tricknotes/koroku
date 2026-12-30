@@ -116,3 +116,53 @@ func serviceBlock(out, name string) string {
 	}
 	return rest[:end]
 }
+
+// An excluded service gets neither env file, whatever koroku would give it
+// otherwise, and the key is left out so that an env_file of the repository
+// stays in effect.
+func TestEnvExcludedServicesReadNoEnvFile(t *testing.T) {
+	params := OverrideParams{
+		Project:    loadProject(t, "rails-postgres"),
+		WebService: "web", WebPort: 3000, HostPort: 20001,
+		EnvFile:        "/var/lib/koroku/apps/blog/env",
+		ReleaseEnvFile: "/var/lib/koroku/apps/blog/env.release",
+		DefaultMemory:  "512m",
+		EnvExcluded:    []string{"db", "gone", "worker"},
+	}
+	if got, want := params.ReleaseEnvServices(), []string{"migrate", "web"}; !slices.Equal(got, want) {
+		t.Errorf("ReleaseEnvServices = %v, want %v", got, want)
+	}
+	got, err := Override(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "rails-postgres.env-excluded.override.yaml", got)
+	for _, name := range []string{"db", "worker"} {
+		if block := serviceBlock(string(got), name); strings.Contains(block, "env") {
+			t.Errorf("%s block:\n%s", name, block)
+		}
+	}
+	for _, name := range []string{"migrate", "web"} {
+		if block := serviceBlock(string(got), name); !strings.Contains(block, "blog/env\"") || !strings.Contains(block, "env.release") {
+			t.Errorf("%s block:\n%s", name, block)
+		}
+	}
+}
+
+// Excluding the public service excludes its coloured copies.
+func TestEnvExcludedPublicServiceWithBlueGreen(t *testing.T) {
+	params := blueGreenParams(loadProject(t, "rails-postgres"))
+	params.EnvExcluded = []string{"web"}
+	if got, want := params.ReleaseEnvServices(), []string{"migrate", "worker"}; !slices.Equal(got, want) {
+		t.Errorf("ReleaseEnvServices = %v, want %v", got, want)
+	}
+	out, err := Override(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"web", "web-blue", "web-green"} {
+		if block := serviceBlock(string(out), name); block == "" || strings.Contains(block, "env_file") {
+			t.Errorf("%s block:\n%s", name, block)
+		}
+	}
+}

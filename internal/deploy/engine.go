@@ -313,6 +313,9 @@ type releaseMeta struct {
 	BlueGreen          bool     `json:"blue_green,omitempty"`
 	Services           []string `json:"services,omitempty"`
 	ReleaseEnvServices []string `json:"release_env_services,omitempty"`
+	// EnvExcludedServices are the services of the release that read neither
+	// env file, by the app setting (ARCHITECTURE 6).
+	EnvExcludedServices []string `json:"env_excluded_services,omitempty"`
 	// BlueGreenProblems are the findings of compose.CheckBlueGreen and
 	// compose.CheckColoredNames on the release's Compose file, recorded
 	// whether or not the app uses blue/green, so that its settings can

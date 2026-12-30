@@ -18,8 +18,14 @@ type OverrideParams struct {
 	WebService string
 	WebPort    int
 	HostPort   int
-	// EnvFile is the absolute path of the env file injected into every service.
+	// EnvFile is the absolute path of the env file injected into every
+	// service but EnvExcluded.
 	EnvFile string
+	// EnvExcluded are the services that get neither env file; they only see
+	// what the Compose file gives them, interpolated values included
+	// (ARCHITECTURE 6). A name the project does not have is ignored. The
+	// public service stands for its coloured copies.
+	EnvExcluded []string
 	// ReleaseEnvFile holds the commit variables. It is given only to
 	// ReleaseEnvServices, so that the other services keep their
 	// configuration from one deployment to the next (ARCHITECTURE 6).
@@ -117,7 +123,7 @@ func (p OverrideParams) ReleaseImages() []string {
 //   - replaces ports: the web service is published on loopback only
 //     (!override), every other service loses its published ports (!reset);
 //   - appends the app's env file, and the release env file for
-//     ReleaseEnvServices;
+//     ReleaseEnvServices, except to the services in EnvExcluded;
 //   - sets restart: unless-stopped unless the repository chose a policy
 //     (one-shot services such as migrations declare restart: "no");
 //   - applies a memory limit (see memoryLimit), raising memswap_limit with it
@@ -163,7 +169,10 @@ func Override(p OverrideParams) ([]byte, error) {
 	releaseEnv := p.ReleaseEnvServices()
 	for _, name := range p.Project.ServiceNames() {
 		svc := p.Project.Services[name]
-		envFiles := []string{p.EnvFile}
+		var envFiles []string
+		if !slices.Contains(p.EnvExcluded, name) {
+			envFiles = append(envFiles, p.EnvFile)
+		}
 		if slices.Contains(releaseEnv, name) {
 			envFiles = append(envFiles, p.ReleaseEnvFile)
 		}
@@ -234,7 +243,9 @@ func (p OverrideParams) writeService(b *strings.Builder, name string, svc Servic
 	} else {
 		b.WriteString("    ports: !reset []\n")
 	}
-	b.WriteString("    env_file:\n")
+	if len(form.envFiles) > 0 {
+		b.WriteString("    env_file:\n")
+	}
 	for _, file := range form.envFiles {
 		fmt.Fprintf(b, "      - %s\n", quote(file))
 	}

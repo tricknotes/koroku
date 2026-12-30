@@ -394,7 +394,19 @@
   margin-top: var(--space-4);
 }
 
-.env-source-form .option-group > legend {
+.env-services-form .option-group + .field {
+  margin-top: var(--space-4);
+}
+
+.env-services-notes {
+  margin-top: var(--space-4);
+}
+
+.env-services-notes > p + p {
+  margin-top: var(--space-2);
+}
+
+:is(.env-source-form, .env-services-form) .option-group > legend {
   margin-bottom: var(--space-2);
 }
 

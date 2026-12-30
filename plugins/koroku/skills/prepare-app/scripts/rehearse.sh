@@ -4,7 +4,7 @@
 # It mirrors what koroku does on the server: only files Git would commit are
 # used (no .git), an override replaces the web service's ports with a loopback
 # binding, drops every other published port, injects the env file into all
-# services, adds restart: unless-stopped, a memory limit, oom_score_adj and
+# services (less those given with --no-env), adds restart: unless-stopped, a memory limit, oom_score_adj and
 # (for production) a memory reservation, and then runs config -> build/pull
 # -> up --wait -> an HTTP check that accepts any status below 500. The policy
 # check is not reproduced here. The commit variables go to a second env file
@@ -37,6 +37,10 @@
 #   --port <port>        container port of the public service (required)
 #   --health <path>      health-check path (default: /)
 #   --env-file <path>    env file with test values (default: empty)
+#   --no-env <service>   keep the app's variables from this service, as unchecking
+#                        it under "環境変数を渡すサービス" in the app's settings
+#                        does: it gets neither env file, only what the Compose
+#                        file gives it (${VAR} included); repeatable
 #   --host-port <port>   loopback port to publish on (default: 28080)
 #   --memory <limit>     memory limit for services without one (default: 512m)
 #   --environment <env>  staging (default) or production, as in the app's
@@ -72,6 +76,7 @@ service="web"
 port=""
 health="/"
 env_src=""
+no_env=" "
 host_port="28080"
 memory="512m"
 environment="staging"
@@ -94,6 +99,7 @@ while [ $# -gt 0 ]; do
     --port) port="${2:?}"; shift 2 ;;
     --health) health="${2:?}"; shift 2 ;;
     --env-file) env_src="${2:?}"; shift 2 ;;
+    --no-env) no_env="$no_env${2:?} "; shift 2 ;;
     --host-port) host_port="${2:?}"; shift 2 ;;
     --memory) memory="${2:?}"; shift 2 ;;
     --environment) environment="${2:?}"; shift 2 ;;
@@ -321,6 +327,10 @@ echo "==> Normalizing $file"
 services="$("${base[@]}" config --services)" || die "docker compose config failed (see above)"
 printf '%s\n' "$services" | grep -qx -- "$service" ||
   die "service \"$service\" is not defined (services: $(printf '%s\n' "$services" | paste -sd ' ' -))"
+for name in $no_env; do
+  printf '%s\n' "$services" | grep -qx -- "$name" ||
+    die "--no-env: service \"$name\" is not defined (koroku ignores such a name)"
+done
 normalized="$("${base[@]}" config --no-env-resolution 2>/dev/null)" ||
   die "docker compose config --no-env-resolution failed"
 
@@ -464,11 +474,13 @@ web_networks="$(printf '%s\n' "${yaml[$service]}" | awk '
   on && /^      [^ ]/ { n = $1; sub(/:.*$/, "", n); gsub(/"/, "", n); print n; next }
   on && !/^      / { on = 0 }')"
 
-# env_lines app|release prints env_file; release adds env.release.
+# env_lines <service> app|release prints env_file; release adds
+# env.release. A service given with --no-env gets no env_file from koroku.
 env_lines() {
+  case "$no_env" in *" $1 "*) return ;; esac
   echo "    env_file:"
   echo "      - \"$env_file\""
-  if [ "$1" = release ]; then echo "      - \"$release_env\""; fi
+  if [ "$2" = release ]; then echo "      - \"$release_env\""; fi
 }
 
 # memory_lines <service> prints restart, the memory limit, oom_score_adj
@@ -551,7 +563,7 @@ write_override() {
         else
           echo "    ports: !reset []"
         fi
-        env_lines "$env_kind"
+        env_lines "$name" "$env_kind"
         memory_lines "$name"
         continue
       fi
@@ -561,7 +573,7 @@ write_override() {
       fi
       if has_build "$name"; then echo "    image: \"$(release_image "$name" "$r")\""; fi
       echo "    ports: !reset []"
-      env_lines "$env_kind"
+      env_lines "$name" "$env_kind"
       memory_lines "$name"
       [ "$name" = "$service" ] || continue
       for colour in blue green; do
@@ -580,7 +592,7 @@ write_override() {
         fi
         echo "    ports: !override"
         echo "      - \"127.0.0.1:$colour_port:$port\""
-        env_lines release
+        env_lines "$name" release
         if [ -n "$web_networks" ]; then
           echo "    networks:"
           for net in $web_networks; do

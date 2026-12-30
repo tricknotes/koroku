@@ -5,6 +5,7 @@ import { array, eq } from '@ember/helper';
 import type Owner from '@ember/owner';
 import Button from 'koroku-console/components/button';
 import ComposeEditor from 'koroku-console/components/compose-editor';
+import EnvServicesSettings from 'koroku-console/components/env-services-settings';
 import EnvSourceSettings from 'koroku-console/components/env-source-settings';
 import ErrorMessage from 'koroku-console/components/error-message';
 import FormField from 'koroku-console/components/form-field';
@@ -18,8 +19,10 @@ import type ApiService from 'koroku-console/services/api';
 import type AppContext from 'koroku-console/utils/app-context';
 import { inputValue, preventDefault, setValue } from 'koroku-console/utils/dom';
 import { can } from 'koroku-console/utils/roles';
+import Loadable from 'koroku-console/utils/loadable';
 import type SectionController from 'koroku-console/utils/section-controller';
 import SettingsEditor, {
+  ENV_SERVICES_FIELDS,
   ENV_SOURCE_FIELDS,
   GENERAL_SETTINGS_FIELDS,
 } from 'koroku-console/utils/settings-editor';
@@ -27,6 +30,7 @@ import type {
   App,
   ComposeSource,
   Environment,
+  ServiceStatus,
 } from 'koroku-console/utils/types';
 
 const KNOWN_FIELDS = new Set<string>(GENERAL_SETTINGS_FIELDS);
@@ -51,8 +55,9 @@ interface Signature {
 
 /**
  * The general settings (ARCHITECTURE 9.1): what is deployed (the source and
- * its Compose file), the environment, where the requirements check reads
- * from, and the container registry credential. The source and the
+ * its Compose file), the environment, which services receive the variables,
+ * where the requirements check reads from, and the container registry
+ * credential. The source and the
  * environment are saved together; the others on their own.
  */
 export default class AppSettingsGeneralTemplate extends Component<Signature> {
@@ -60,6 +65,12 @@ export default class AppSettingsGeneralTemplate extends Component<Signature> {
 
   editor: SettingsEditor;
   envSourceEditor: SettingsEditor;
+  envServicesEditor: SettingsEditor;
+
+  /** The services to choose from for the variables. */
+  services = new Loadable<ServiceStatus[]>(() =>
+    this.api.listServices(this.args.model.slug),
+  );
 
   constructor(owner: Owner, args: Signature['Args']) {
     super(owner, args);
@@ -73,6 +84,12 @@ export default class AppSettingsGeneralTemplate extends Component<Signature> {
       args.model,
       ENV_SOURCE_FIELDS,
     );
+    this.envServicesEditor = new SettingsEditor(
+      this.api,
+      args.model,
+      ENV_SERVICES_FIELDS,
+    );
+    void this.services.load();
   }
 
   /** The section a link led to: brought into view and focused. */
@@ -394,6 +411,12 @@ export default class AppSettingsGeneralTemplate extends Component<Signature> {
         </form>
       </div>
 
+      <EnvServicesSettings
+        @editor={{this.envServicesEditor}}
+        @services={{this.services}}
+        @focus={{this.focuses "env-services"}}
+      />
+
       <EnvSourceSettings
         @editor={{this.envSourceEditor}}
         @focus={{this.focuses "env-source"}}
@@ -410,7 +433,7 @@ export default class AppSettingsGeneralTemplate extends Component<Signature> {
     </div>
 
     <UnsavedSettingsGuard
-      @editors={{array this.editor this.envSourceEditor}}
+      @editors={{array this.editor this.envServicesEditor this.envSourceEditor}}
       @what="設定"
     />
     <SettingsConfirm @editor={{this.editor}} />

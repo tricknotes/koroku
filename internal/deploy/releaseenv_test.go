@@ -267,3 +267,138 @@ func TestBlueGreenTransitionKeepsTheOtherServices(t *testing.T) {
 		t.Errorf("log:\n%s", log)
 	}
 }
+
+// interpolatedDB makes the fake Compose put the app's DB_PASSWORD into the
+// definition of db, as `POSTGRES_PASSWORD: ${DB_PASSWORD}` would.
+func interpolatedDB(h *harness) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.servicesFor = func(cmd runner.Cmd) string {
+		password := ""
+		for i, a := range cmd.Args {
+			if a != "--env-file" {
+				continue
+			}
+			content, _ := os.ReadFile(cmd.Args[i+1])
+			if v, ok := envEntries(content)["DB_PASSWORD"]; ok {
+				password = v
+			}
+		}
+		return `{
+	"web": {"build": {"context": "."}, "ports": [{"target": 3000, "published": "3000", "protocol": "tcp"}]},
+	"db": {"image": "postgres:17", "environment": {"POSTGRES_PASSWORD": "` + password + `"}}
+}`
+	}
+}
+
+func (h *harness) excludeEnv(services ...string) {
+	h.t.Helper()
+	app, err := h.store.GetApp(context.Background(), "blog")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	app.EnvExcludedServices = services
+	if err := h.store.UpdateApp(context.Background(), app, app.UpdatedAt); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestServiceExcludedFromTheEnv(t *testing.T) {
+	h := newHarness(t, nil)
+	app := h.createApp("blog")
+	interpolatedDB(h)
+	h.setEnv(app, map[string]string{"GREETING": "hello", "DB_PASSWORD": "first-secret"})
+	h.start()
+	deploy := func(sha string) (store.Deployment, string) {
+		t.Helper()
+		d := h.deploy("blog", sha)
+		log := h.log("blog", d.ID)
+		if d.Status != store.StatusSucceeded {
+			t.Fatalf("deployment = %+v\n%s", d, log)
+		}
+		if strings.Contains(log, "-secret") {
+			t.Errorf("the log shows a value:\n%s", log)
+		}
+		return d, log
+	}
+	first, _ := deploy(shaA)
+	before := overrideBlock(t, h, first.ID, "db")
+
+	// The first deployment with the setting recreates the service, once.
+	h.excludeEnv("db", "gone")
+	d, log := deploy(shaB)
+	if db := overrideBlock(t, h, d.ID, "db"); strings.Contains(db, "env_file") {
+		t.Errorf("db:\n%s", db)
+	}
+	if web := overrideBlock(t, h, d.ID, "web"); !strings.Contains(web, h.engine.EnvFile("blog")) {
+		t.Errorf("web:\n%s", web)
+	}
+	if meta, err := h.engine.readMeta("blog", d.ID); err != nil || !slices.Equal(meta.EnvExcludedServices, []string{"db"}) {
+		t.Errorf("meta = %+v, %v", meta, err)
+	}
+	for _, want := range []string{
+		"Services that do not receive the app's variables: db",
+		"The setting that keeps the app's variables from gone has no effect",
+		"Recreating db because it no longer receives the app's variables",
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("no %q in the log:\n%s", want, log)
+		}
+	}
+
+	// A variable its definition does not refer to leaves it alone.
+	h.setEnv(app, map[string]string{"GREETING": "bye", "DB_PASSWORD": "first-secret"})
+	if _, log = deploy(shaC); strings.Contains(log, "Recreating") {
+		t.Errorf("log:\n%s", log)
+	}
+
+	// One it interpolates recreates it.
+	h.setEnv(app, map[string]string{"GREETING": "bye", "DB_PASSWORD": "other-secret"})
+	_, log = deploy(shaA)
+	if want := "Recreating db because its Compose definition refers to a variable that changed (changed: DB_PASSWORD)"; !strings.Contains(log, want) {
+		t.Errorf("log:\n%s", log)
+	}
+
+	// Turning the setting off gives it the variables again.
+	h.excludeEnv()
+	last, log := deploy(shaB)
+	if !strings.Contains(log, "Recreating db because it receives the app's variables again") {
+		t.Errorf("log:\n%s", log)
+	}
+	if after := overrideBlock(t, h, last.ID, "db"); after != before {
+		t.Errorf("db override:\n%s\n---\n%s", before, after)
+	}
+}
+
+// The other services of a blue/green release are recreated after the
+// switch, and the log explains it from the same record.
+func TestBlueGreenServiceExcludedFromTheEnv(t *testing.T) {
+	b := newBGHarness(t, true)
+	if d := b.deploy("blog", shaA); d.Status != store.StatusSucceeded {
+		t.Fatalf("first = %+v\n%s", d, b.log("blog", d.ID))
+	}
+	b.excludeEnv("db")
+	second := b.deploy("blog", shaB)
+	if log := b.log("blog", second.ID); second.Status != store.StatusSucceeded ||
+		!strings.Contains(log, "Recreating db because it no longer receives the app's variables") {
+		t.Fatalf("second = %+v\n%s", second, log)
+	}
+	app, err := b.store.GetApp(context.Background(), "blog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.setEnv(app, map[string]string{"GREETING": "hello"})
+	third := b.deploy("blog", shaC)
+	if log := b.log("blog", third.ID); third.Status != store.StatusSucceeded || strings.Contains(log, "Recreating db") {
+		t.Errorf("third = %+v\n%s", third, log)
+	}
+
+	// A rollback restores the setting its release was deployed with; the
+	// built worker, which every release recreates, is not explained.
+	back := b.rollback("blog", 1)
+	if log := b.log("blog", back.ID); back.Status != store.StatusSucceeded ||
+		!strings.Contains(log, "Recreating db because it receives the app's variables again") ||
+		strings.Contains(log, "Recreating worker") {
+		t.Errorf("rollback = %+v\n%s", back, log)
+	}
+}
