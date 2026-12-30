@@ -939,7 +939,7 @@ export default class AppEnvTemplate extends Component<Signature> {
                                 class="option-label"
                               >値を隠さない（公開）</span>
                               <span class="option-hint">
-                                いつも値が見えます。パスワードやトークンには使わないでください。
+                                いつも値が見え、ログでも伏せ字になりません。パスワードやトークンには使わないでください。
                               </span>
                             </span>
                           </label>

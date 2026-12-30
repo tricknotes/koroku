@@ -417,7 +417,9 @@ func (e *Engine) renderEnvVars(ctx context.Context, app store.App, commitSHA str
 		}
 		vars[row.Key] = string(plain)
 		fingerprints[row.Key] = e.opts.Box.Fingerprint(ad, plain)
-		masker.Add(string(plain))
+		if !row.Public {
+			masker.Add(string(plain))
+		}
 	}
 	// The provided variables are not the app's: they are not fingerprinted
 	// (ARCHITECTURE 9.2) and not masked (a commit or a URL is not a secret).

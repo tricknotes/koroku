@@ -408,6 +408,21 @@ func (h *harness) setEnv(app store.App, vars map[string]string) {
 	}
 }
 
+// makePublic marks saved variables of the app as public.
+func (h *harness) makePublic(app store.App, keys ...string) {
+	h.t.Helper()
+	rows, err := h.store.ListEnvVars(context.Background(), app.ID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	for i := range rows {
+		rows[i].Public = slices.Contains(keys, rows[i].Key)
+	}
+	if err := h.store.ReplaceEnvVars(context.Background(), app.ID, rows); err != nil {
+		h.t.Fatalf("ReplaceEnvVars: %v", err)
+	}
+}
+
 // start runs the worker in the background until the test ends.
 func (h *harness) start() {
 	h.t.Helper()
@@ -604,6 +619,29 @@ func TestDeploySucceeds(t *testing.T) {
 		if !strings.Contains(log, want) {
 			t.Errorf("log lacks %q:\n%s", want, log)
 		}
+	}
+}
+
+// TestDeployLogShowsPublicValues: only secrets are masked (ARCHITECTURE
+// 9.12), and a value that is also a secret's stays masked.
+func TestDeployLogShowsPublicValues(t *testing.T) {
+	h := newHarness(t, nil)
+	app := h.createApp("blog")
+	h.setEnv(app, map[string]string{
+		"BASE_URL": "https://blog.example.com", "TOKEN": "s3cr3t-token",
+		"DB_NAME": "shared-value", "DB_PASSWORD": "shared-value",
+	})
+	h.makePublic(app, "BASE_URL", "DB_NAME")
+	h.onCompose = func(_ context.Context, sub string, cmd runner.Cmd) error {
+		if sub == "build" {
+			_, _ = io.WriteString(cmd.Stdout, "url=https://blog.example.com/up token=s3cr3t-token db=shared-value\n")
+		}
+		return nil
+	}
+	h.start()
+	d := h.deploy("blog", shaA)
+	if log := h.log("blog", d.ID); !strings.Contains(log, "url=https://blog.example.com/up token=[MASKED] db=[MASKED]\n") {
+		t.Errorf("deploy log:\n%s", log)
 	}
 }
 

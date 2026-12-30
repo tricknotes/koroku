@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -48,7 +49,7 @@ func TestRenderEnvFile(t *testing.T) {
 	}
 }
 
-func TestParseEnvFileValuesRoundTrips(t *testing.T) {
+func TestParseEnvFileEntriesRoundTrips(t *testing.T) {
 	vars := map[string]string{
 		"PLAIN":      "abc-123_./:@%+=,",
 		"EMPTY":      "",
@@ -64,14 +65,12 @@ func TestParseEnvFileValuesRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]bool{}
-	for _, v := range ParseEnvFileValues(content) {
-		got[v] = true
+	got := map[string]string{}
+	for _, entry := range parseEnvFileEntries(content) {
+		got[entry[0]] = entry[1]
 	}
-	for key, value := range vars {
-		if !got[value] {
-			t.Errorf("value of %s (%q) not read back; got %q", key, value, ParseEnvFileValues(content))
-		}
+	if !maps.Equal(got, vars) {
+		t.Errorf("read back %q, want %q", got, vars)
 	}
 }
 

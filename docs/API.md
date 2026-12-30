@@ -132,7 +132,7 @@ curl -fsS -H "Authorization: Bearer $KOROKU_TOKEN" "$KOROKU_URL/api/apps"
 | `/api/apps/{slug}/tasks`、`/api/apps/{slug}/task-runs`、`/api/task-runs/{id}` | 登録タスクと実行の記録 |
 | `/api/task-runs/{id}/logs` | タスクの実行ログ（SSE、`?format=text` で全文） |
 | `/api/repos/{owner}/{repo}/branches`、`/api/repos/{owner}/{repo}/commits` | アプリのリポジトリのブランチとコミット |
-| `/api/apps/{slug}/compose`、`/api/apps/{slug}/containers` | Compose の構成とコンテナ（値は伏せてある） |
+| `/api/apps/{slug}/compose`、`/api/apps/{slug}/containers` | Compose の構成とコンテナ（秘匿の値は伏せてある） |
 | `/api/system` | ホストの状態 |
 
 - それ以外（環境変数の値 `GET /api/apps/{slug}/env`、DB ダンプのダウンロード、退避済みログの URL、セッション、トークンの管理、すべての変更系）は、トークンが有効でも `403 token_not_allowed`。
@@ -604,7 +604,7 @@ UI は知らない `action` をそのまま表示する。
 
 - 保存しただけでは反映されず、次のデプロイから効く。`pending` は稼働中のリリース（`current_deployment`）と比べた差で、`added` は稼働中にないキー、`changed` は値が違うキー、`null` は同じ。`removed` は削除したがまだ稼働中のリリースにあるキー（key 順）。
 - 稼働中のリリースがないか、比べるための記録がない古いリリースが稼働中なら `compared: false` で、`pending` はすべて `null`、`removed` は空（ARCHITECTURE 9.2）。
-- `public` は、値を隠さない変数の印（ARCHITECTURE 9.12）。切り替えてもデプロイは要らず、`pending` は変わらない。
+- `public` は、値を隠さない変数の印（ARCHITECTURE 9.12）。ログでも値をマスクしない。切り替えてもデプロイは要らず、`pending` は変わらない。
 - 変更系はすべて、直近 10 分以内のログインでなければ `403 reauth_required`。
 
 key は英字かアンダースコアで始まる英数字とアンダースコア。重複は 422。
@@ -921,7 +921,7 @@ blue/green のアプリ（ARCHITECTURE 7.2）では、公開サービスの名�
 | 422 | `validation_failed` | `task` と `service`/`command` の両方か、どちらもない。`service` がリリースの Compose にない、コマンドが空・長すぎる・改行を含む |
 | 422 | `policy_violation` | リリースのファイルがポリシー検査を通らなくなっている（再デプロイで直る） |
 
-**ログの行**: 先頭に `$ <コマンド>`、続いて `Running in service <service> of deployment #<id>.`。終わりに `Exited with code <N>.`、`Timed out after <時間>.`、`Canceled.`、`Failed to run: <理由>` のどれか。コマンドの出力は環境変数の値をマスクしてある。
+**ログの行**: 先頭に `$ <コマンド>`、続いて `Running in service <service> of deployment #<id>.`。終わりに `Exited with code <N>.`、`Timed out after <時間>.`、`Canceled.`、`Failed to run: <理由>` のどれか。コマンドの出力は秘匿の環境変数の値をマスクしてある。
 
 アプリの実行中（`running` の記録がある間）は、そのアプリへの `POST /api/apps/{slug}/deployments` も `409 busy` になる。push での自動デプロイだけは断らずに預かり、実行が終わってから積む（`pending_auto_deploy`、ARCHITECTURE 5.2）。起動・停止・再起動・削除・リストアも同じ。
 
@@ -1060,7 +1060,7 @@ GitHub 側の失敗は `404 repo_not_found`（リポジトリ・ref・ファイ�
 | メソッドとパス | 内容 |
 | --- | --- |
 | `GET /api/backups` | 全体の状況。`{"configured": true, "running": false, "last_success_at": "2026-11-18T18:00:40Z", "warning": false, "runs": [{"id": 12, "trigger": "scheduled", "status": "succeeded", "started_at": "...", "finished_at": "...", "error": ""}]}`。`warning` は 24 時間以上成功がないとき true。`problems` は直近の取得が成功しなかったアプリ（`[{"app": "shop", "status": "failed", "whole_run": false}]`。メンバーにはロールのあるアプリだけ）、`system_failed` は基盤の直近の取得が失敗したか（オーナーだけ。メンバーには `false`）。`drill_problems` は、全対象を戻した直近のリストアの訓練が成功しなかったアプリ（`[{"app": "shop", "status": "warning"}]`。`status` は `failed` / `warning`。ARCHITECTURE 10.12）。`next_run_at` は次回の定期実行の予定時刻（未設定なら `null`）。`trigger` は `scheduled` / `manual` / `pre_deploy`、`status` は `running` / `succeeded` / `failed`。日次の実行の間に取るダンプの実行（`trigger` が `interval`、ARCHITECTURE 10.8）は `runs` に入れない（各アプリの `backups/status` に出る） |
-| `GET /api/apps/{slug}/backups/status` | そのアプリのバックアップの状況（ARCHITECTURE 10.2）。`{"configured": true, "last_success_at": "...", "warning": false, "last_run": {"id": 12, "trigger": "scheduled", "started_at": "...", "finished_at": "...", "status": "failed", "whole_run": false, "error": "", "targets": [{"kind": "dump", "target": "db", "status": "failed", "error": "..."}]}}`。`last_run` はそのアプリの対象を含む直近の実行で、`targets` はそのアプリの分だけ。`targets` の `error` は、ストレージのアクセスキーと、そのアプリの環境変数の値をマスクしてある（ダンプフックの出力の末尾を含むため）。`status` は `succeeded` / `warning` / `failed`。`whole_run` は何も取る前に失敗した実行（`targets` は空）で、`error` はそのときの実行のメッセージ（オーナーにだけ。メンバーには空）。`last_success_at` はそのアプリの対象をすべて保存できた直近の時刻、`warning` はそれが 24 時間以上前（一度も実行に含まれていなければ `false`）。`last_run` は日次・手動・デプロイ前の実行で、そのあとに間隔のダンプ（`trigger` が `interval`）が取ったダンプの結果があれば、`targets` のダンプはそちらに置き換わる（間隔のダンプしかなければ、`last_run` はその実行）。`targets` の `finished_at` はその結果を出した実行の終了時刻、`duration_ms` はかかった時間（測っていなければ `0`）。`dump_warning` は、ダンプの間隔が 24 時間より短いアプリで、ダンプが間隔の 2 倍の時間保存されていないとき（停止中・休止中のアプリと、まだダンプのないアプリでは `false`）、`dump_slow` は直近のダンプが間隔の半分より長くかかったとき。未設定でも 200（`configured: false`） |
+| `GET /api/apps/{slug}/backups/status` | そのアプリのバックアップの状況（ARCHITECTURE 10.2）。`{"configured": true, "last_success_at": "...", "warning": false, "last_run": {"id": 12, "trigger": "scheduled", "started_at": "...", "finished_at": "...", "status": "failed", "whole_run": false, "error": "", "targets": [{"kind": "dump", "target": "db", "status": "failed", "error": "..."}]}}`。`last_run` はそのアプリの対象を含む直近の実行で、`targets` はそのアプリの分だけ。`targets` の `error` は、ストレージのアクセスキーと、そのアプリの秘匿の環境変数の値をマスクしてある（ダンプフックの出力の末尾を含むため）。`status` は `succeeded` / `warning` / `failed`。`whole_run` は何も取る前に失敗した実行（`targets` は空）で、`error` はそのときの実行のメッセージ（オーナーにだけ。メンバーには空）。`last_success_at` はそのアプリの対象をすべて保存できた直近の時刻、`warning` はそれが 24 時間以上前（一度も実行に含まれていなければ `false`）。`last_run` は日次・手動・デプロイ前の実行で、そのあとに間隔のダンプ（`trigger` が `interval`）が取ったダンプの結果があれば、`targets` のダンプはそちらに置き換わる（間隔のダンプしかなければ、`last_run` はその実行）。`targets` の `finished_at` はその結果を出した実行の終了時刻、`duration_ms` はかかった時間（測っていなければ `0`）。`dump_warning` は、ダンプの間隔が 24 時間より短いアプリで、ダンプが間隔の 2 倍の時間保存されていないとき（停止中・休止中のアプリと、まだダンプのないアプリでは `false`）、`dump_slow` は直近のダンプが間隔の半分より長くかかったとき。未設定でも 200（`configured: false`） |
 | `POST /api/backups` | 手動実行。202 で実行（`runs` の 1 件と同じ形）。実行中なら `409 busy` |
 | `GET /api/apps/{slug}/backups` | そのアプリのスナップショット。`{"snapshots": [{"id": "4bba301e", "time": "2026-11-18T18:00:12Z", "kind": "volume", "target": "pgdata"}]}`。`kind` は `volume` / `dump`、`target` は volume 名かダンプフックのサービス名。`size_bytes` は restic が記録していればその処理量、なければ `null` |
 | `POST /api/apps/{slug}/backups/restore` | ボディ `{"snapshot_id": "4bba301e"}`。volume のスナップショットをリストアする（アプリ停止 → 現在の中身を退避 → 復元 → 起動）。完了まで待って 200 で `{"restored": true}` |
@@ -1080,7 +1080,7 @@ GitHub 側の失敗は `404 repo_not_found`（リポジトリ・ref・ファイ�
 
 - `kind` は `volume` / `dump`、`target` は volume 名かダンプフックのサービス名。
 - `check` はどこまで確かめたか。`restored`（volume を書き出して検証した）/ `loaded`（隔離した環境でロードフックが流し込んだ）/ `read`（ダンプを読み出しただけ）/ 空（戻していない）。
-- `reason` は、そのまま戻せなかったときの理由。`no_snapshot`（スナップショットがない。失敗）/ `stale`（最新のスナップショットが古い。警告）/ `disk`（ディスクの空きが足りず、volume は戻しておらず、ダンプは流し込まずに読み出しだけ。警告）/ `memory`（メモリが足りず読み出しだけ。警告）/ `no_load_hook`（ロードフックがなく読み出しだけ）/ `not_deployed`（いまのリリースがなく読み出しだけ）/ `unsupported`（ロードフックのサービスが `secrets` か `configs` を使い、隔離して起動できないので読み出しだけ。警告）/ `error`（戻すか流し込むのに失敗した）/ 空。`message` はその詳細（英語。環境変数の値は伏せ字）。
+- `reason` は、そのまま戻せなかったときの理由。`no_snapshot`（スナップショットがない。失敗）/ `stale`（最新のスナップショットが古い。警告）/ `disk`（ディスクの空きが足りず、volume は戻しておらず、ダンプは流し込まずに読み出しだけ。警告）/ `memory`（メモリが足りず読み出しだけ。警告）/ `no_load_hook`（ロードフックがなく読み出しだけ）/ `not_deployed`（いまのリリースがなく読み出しだけ）/ `unsupported`（ロードフックのサービスが `secrets` か `configs` を使い、隔離して起動できないので読み出しだけ。警告）/ `error`（戻すか流し込むのに失敗した）/ 空。`message` はその詳細（英語。秘匿の環境変数の値は伏せ字）。
 
 `POST .../restore-drills` の断り方: リポジトリをほかのバックアップの操作が使っているか、`koroku` の起動の直後で、中断した訓練の後片付けが終わっていなければ `409 busy`、スナップショットがそのアプリの volume かダンプのものでなければ `404 snapshot_not_found`、まだ 1 回もバックアップを取っておらずリポジトリがなければ `409 no_backups`、volume もダンプフックもないアプリは `422 nothing_to_drill`、バックアップが未設定なら `503 not_configured`。
 

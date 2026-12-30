@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tricknotes/koroku/internal/compose"
@@ -235,20 +236,59 @@ func (e *Engine) startTask(ctx context.Context, app store.App, spec TaskSpec, re
 	return run, nil
 }
 
-// taskMasker hides the values a run's container can print: the saved
-// variables and the ones in the live env file, which may still hold values
-// deleted from the database since the last deployment.
+// taskMasker hides the secret values a run's container can print: the saved
+// ones and those in the live env file, which may still hold values deleted
+// from the database since the last deployment.
 func (e *Engine) taskMasker(ctx context.Context, app store.App) (*secrets.Masker, error) {
 	masker := secrets.NewMasker()
 	if _, _, err := e.renderEnv(ctx, app, "", masker); err != nil {
 		return nil, err
 	}
-	content, err := os.ReadFile(e.EnvFile(app.Slug))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("read env file: %w", err)
+	if err := e.maskEnvFiles(ctx, app, masker, e.EnvFile(app.Slug)); err != nil {
+		return nil, err
 	}
-	masker.Add(ParseEnvFileValues(string(content))...)
 	return masker, nil
+}
+
+// maskEnvFiles registers the values in env files koroku wrote with the
+// masker. A value is left out only while it is the saved value of a public
+// variable (ARCHITECTURE 9.12): an older value of the same name may date
+// from when the variable was a secret.
+func (e *Engine) maskEnvFiles(ctx context.Context, app store.App, masker *secrets.Masker, paths ...string) error {
+	rows, err := e.opts.Store.ListEnvVars(ctx, app.ID)
+	if err != nil {
+		return err
+	}
+	public := map[string]string{}
+	for _, row := range rows {
+		if !row.Public {
+			continue
+		}
+		plain, err := e.opts.Box.Open(row.ValueEncrypted, secrets.EnvVarContext(app.ID, row.Key))
+		if err != nil {
+			return fmt.Errorf("environment variable %s: %w", row.Key, err)
+		}
+		public[row.Key] = string(plain)
+	}
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read env file: %w", err)
+		}
+		for _, entry := range parseEnvFileEntries(string(content)) {
+			if strings.HasPrefix(entry[0], providedEnvPrefix) {
+				continue
+			}
+			if value, ok := public[entry[0]]; ok && value == entry[1] {
+				continue
+			}
+			masker.Add(entry[1])
+		}
+	}
+	return nil
 }
 
 // OutputMasker returns a masker for what a command in the app's containers

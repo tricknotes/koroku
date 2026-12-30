@@ -116,21 +116,10 @@ func quoteEnvValue(v string) string {
 	return `"` + replacer.Replace(v) + `"`
 }
 
-// ParseEnvFileValues reads back the values of an env file written by
-// RenderEnvFile. It is not a general dotenv parser: it understands the
-// three forms RenderEnvFile produces, and serves to mask the values a
-// container receives (ARCHITECTURE 9.6).
-func ParseEnvFileValues(content string) []string {
-	entries := parseEnvFileEntries(content)
-	values := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		values = append(values, entry[1])
-	}
-	return values
-}
-
-// parseEnvFileEntries is ParseEnvFileValues with the keys: pairs of key
-// and value in file order.
+// parseEnvFileEntries reads back the pairs of key and value of an env file
+// written by RenderEnvFile, in file order. It is not a general dotenv
+// parser: it understands the three forms RenderEnvFile produces, and serves
+// to mask the values a container receives (ARCHITECTURE 9.6).
 func parseEnvFileEntries(content string) [][2]string {
 	var entries [][2]string
 	for _, line := range strings.Split(content, "\n") {
