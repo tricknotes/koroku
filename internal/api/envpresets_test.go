@@ -89,7 +89,7 @@ func TestCreateAppWithEnv(t *testing.T) {
 	h := srv.Handler()
 	rec := request(t, h, http.MethodPost, "/api/apps",
 		`{"slug": "blog", "repo_full_name": "octo/blog", "web_port": 3000,
-		  "env": [{"key": "RAILS_ENV", "value": "production"}, {"key": "SECRET_KEY_BASE", "value": "s3cr3t-value"}]}`)
+		  "env": [{"key": "RAILS_ENV", "value": "production", "public": true}, {"key": "SECRET_KEY_BASE", "value": "s3cr3t-value"}]}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body)
 	}
@@ -101,7 +101,7 @@ func TestCreateAppWithEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := srv.store.ListEnvVars(t.Context(), app.ID)
-	if err != nil || len(rows) != 2 {
+	if err != nil || len(rows) != 2 || !rows[0].Public || rows[1].Public {
 		t.Fatalf("rows = %+v, %v", rows, err)
 	}
 	if bytes.Contains(rows[1].ValueEncrypted, []byte("s3cr3t-value")) {

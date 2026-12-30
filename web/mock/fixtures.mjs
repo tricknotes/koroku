@@ -38,6 +38,8 @@ export const SCENARIOS = {
   'backups-down':
     'everything fine, but the backup status, the Docker disk usage and the container breakdown cannot be read',
   'volumes-down': 'everything fine, but the volumes of an app cannot be listed',
+  'env-public':
+    'everything fine, and two variables of blog are public: their values are shown as they are',
   'stale-login':
     'everything fine, but the login is older than 10 minutes: secrets are hidden and dangerous operations ask to log in again',
   'env-pending':
@@ -1462,6 +1464,17 @@ function seedScenario(name) {
       state.domains.set(fresh.slug, []);
       state.snapshots = new Map([[fresh.slug, []]]);
       return state;
+    }
+    case 'env-public':
+    case 'stale-login': {
+      const saved = [
+        { key: 'BASE_URL', value: 'https://blog.example.org', public: true },
+        ...ENV_VARS.map((v) => ({ ...v, public: v.key === 'RAILS_ENV' })),
+      ];
+      return scenario(healthyApps(), {
+        env: new Map([['blog', saved]]),
+        deployedEnv: new Map([['blog', saved]]),
+      });
     }
     case 'env-missing':
       return scenario(healthyApps(), {

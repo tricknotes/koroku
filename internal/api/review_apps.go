@@ -357,7 +357,7 @@ func (s *Server) handleCreateReviewApp(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					return nil, err
 				}
-				out = append(out, store.EnvVar{Key: v.Key, ValueEncrypted: sealed})
+				out = append(out, store.EnvVar{Key: v.Key, ValueEncrypted: sealed, Public: v.Public})
 			}
 			return out, nil
 		},

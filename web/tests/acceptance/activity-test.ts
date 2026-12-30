@@ -30,6 +30,8 @@ const NO_ENV_CHANGE = {
   changed: [],
   removed: [],
   renamed: [],
+  made_public: [],
+  made_secret: [],
   replaced: false,
 };
 
@@ -51,6 +53,8 @@ module('Acceptance | activity', function (hooks) {
         ...NO_ENV_CHANGE,
         added: ['API_KEY'],
         renamed: [{ from: 'MAIL_FROM', to: 'SMTP_FROM' }],
+        made_public: ['BASE_URL'],
+        made_secret: ['TOKEN'],
         removed: ['OLD'],
       }),
       entry(8, 'app.settings_changed', {
@@ -102,6 +106,8 @@ module('Acceptance | activity', function (hooks) {
       .includesText('環境変数を変更')
       .includesText('追加: API_KEY')
       .includesText('名前の変更: MAIL_FROM → SMTP_FROM')
+      .includesText('公開に変更: BASE_URL')
+      .includesText('秘匿に変更: TOKEN')
       .includesText('削除: OLD');
     assert
       .dom(items[1])

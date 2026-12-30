@@ -61,7 +61,7 @@ function keysOnScreen(): string[] {
   return findAll('[data-test-env-key]').map((key) => key.textContent.trim());
 }
 
-type Var = { key: string; value: string };
+type Var = { key: string; value: string; public?: boolean };
 
 /**
  * A small stand-in for the API: the saved variables, what the running
@@ -74,6 +74,10 @@ class EnvServer {
   constructor(saved: Var[], deployed: Var[] | null) {
     this.saved = saved;
     this.deployed = deployed;
+  }
+
+  private isPublic(key: string): boolean {
+    return this.saved.find((v) => v.key === key)?.public ?? false;
   }
 
   private store(vars: Var[]): void {
@@ -107,19 +111,24 @@ class EnvServer {
     fakes.api
       .on('GET', base, () => this.list())
       .on('PUT', base, (call: FakeCall) => {
-        this.store((call.body as { vars: Var[] }).vars);
+        this.store(
+          (call.body as { vars: Var[] }).vars.map((v) => ({
+            ...v,
+            public: this.isPublic(v.key),
+          })),
+        );
         return this.list();
       });
     for (const from of KEYS) {
       fakes.api
         .on('PUT', `${base}/${from}`, (call: FakeCall) => {
-          const body = call.body as { key?: string; value?: string };
+          const body = call.body as Partial<Var>;
           const key = body.key ?? from;
           const old = this.saved.find((v) => v.key === from);
           const value = body.value ?? old?.value ?? '';
           this.store([
             ...this.saved.filter((v) => v.key !== from && v.key !== key),
-            { key, value },
+            { key, value, public: body.public ?? old?.public ?? false },
           ]);
           return this.list();
         })
@@ -203,6 +212,88 @@ module('Acceptance | environment variables', function (hooks) {
     await click('[data-test-env-toggle-all]');
     assert.dom('[data-test-env-value]').doesNotExist();
     assert.deepEqual(writes(), [], 'looking at values changes nothing');
+  });
+
+  test('a public value is shown as it is, a secret one is not', async function (assert) {
+    server.saved = [
+      { key: 'BASE_URL', value: 'https://blog.example.org', public: true },
+      ...INITIAL,
+    ];
+
+    await visit('/apps/blog/env');
+
+    assert.dom(row(1, '[data-test-env-public]')).hasText('公開');
+    assert
+      .dom(row(1, '[data-test-env-value]'))
+      .hasText('https://blog.example.org');
+    assert
+      .dom(row(1, '[data-test-env-reveal]'))
+      .doesNotExist('there is nothing to reveal');
+    assert.dom('[data-test-env-public]').exists({ count: 1 });
+    assert.dom('[data-test-env-masked]').exists({ count: 2 });
+    assert.false(pageHtml().includes('hunter2'));
+
+    await click('[data-test-env-toggle-all]');
+    assert.dom('[data-test-env-value]').exists({ count: 3 });
+    await click('[data-test-env-toggle-all]');
+    assert
+      .dom('[data-test-env-value]')
+      .exists({ count: 1 }, 'hiding all leaves the public one');
+  });
+
+  test('a variable is made public and secret again from its row', async function (assert) {
+    await visit('/apps/blog/env');
+
+    await click(row(2, '[data-test-env-edit]'));
+    assert.dom(row(2, '[data-test-env-public-input]')).isNotChecked();
+    await click(row(2, '[data-test-env-public-input]'));
+    await click(row(2, '[data-test-env-save]'));
+
+    assert.deepEqual(fakes.api.callsTo('PUT', `${ENV}/RAILS_ENV`)[0]?.body, {
+      value: 'production',
+      public: true,
+    });
+    assert.dom(row(2, '[data-test-env-value]')).hasText('production');
+    assert.dom(row(1, '[data-test-env-masked]')).exists();
+    assert
+      .dom('[data-test-env-announce]')
+      .hasText('RAILS_ENV を公開に変更しました。');
+    assert
+      .dom('[data-test-env-pending-banner]')
+      .doesNotExist('nothing to deploy');
+
+    await click(row(2, '[data-test-env-edit]'));
+    assert.dom(row(2, '[data-test-env-public-input]')).isChecked();
+    await click(row(2, '[data-test-env-public-input]'));
+    await click(row(2, '[data-test-env-cancel]'));
+    assert
+      .dom(row(2, '[data-test-env-value]'))
+      .exists('cancelled: still public');
+
+    await click(row(2, '[data-test-env-edit]'));
+    await click(row(2, '[data-test-env-public-input]'));
+    await click(row(2, '[data-test-env-save]'));
+    assert.dom(row(2, '[data-test-env-masked]')).exists();
+    assert
+      .dom('[data-test-env-announce]')
+      .hasText('RAILS_ENV を秘匿に変更しました。');
+  });
+
+  test('a new variable is a secret unless it is made public', async function (assert) {
+    await visit('/apps/blog/env');
+
+    await click('[data-test-env-add]');
+    assert.dom(row(3, '[data-test-env-public-input]')).isNotChecked();
+    await fillIn(row(3, '[data-test-env-key-input]'), 'APP_HOST');
+    await fillIn(row(3, '[data-test-env-value-input]'), 'blog.example.org');
+    await click(row(3, '[data-test-env-public-input]'));
+    await click(row(3, '[data-test-env-save]'));
+
+    assert.deepEqual(fakes.api.callsTo('PUT', `${ENV}/APP_HOST`)[0]?.body, {
+      value: 'blog.example.org',
+      public: true,
+    });
+    assert.dom(row(1, '[data-test-env-value]')).hasText('blog.example.org');
   });
 
   test('a value is copied without being revealed', async function (assert) {
@@ -837,7 +928,15 @@ module(
           makeApp({ current_deployment: running, latest_deployment: running }),
         )
         .on('GET', ENV, {
-          vars: [{ key: 'DATABASE_URL', value: null, pending: 'changed' }],
+          vars: [
+            { key: 'DATABASE_URL', value: null, pending: 'changed' },
+            {
+              key: 'RAILS_ENV',
+              value: 'production',
+              public: true,
+              pending: null,
+            },
+          ],
           removed: [],
           compared: true,
           values_hidden: true,
@@ -851,6 +950,11 @@ module(
         .dom('[data-test-env-pending]')
         .hasText('未反映（変更）', 'what differs is not a secret');
       assert.dom('[data-test-env-pending-banner]').exists();
+      assert.dom(row(1, '[data-test-env-masked]')).exists();
+      assert
+        .dom(row(2, '[data-test-env-value]'))
+        .hasText('production', 'a public value needs no recent login');
+      assert.dom('[data-test-copy]').exists({ count: 1 });
       assert.dom('[data-test-env-reveal]').doesNotExist();
       assert.dom('[data-test-env-edit]').doesNotExist();
       assert.dom('[data-test-env-remove]').doesNotExist();

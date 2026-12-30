@@ -21,7 +21,7 @@ import TabSection from 'koroku-console/components/tab-section';
 import type ApiService from 'koroku-console/services/api';
 import type SessionService from 'koroku-console/services/session';
 import type AppContext from 'koroku-console/utils/app-context';
-import { preventDefault, setValue } from 'koroku-console/utils/dom';
+import { preventDefault, setChecked, setValue } from 'koroku-console/utils/dom';
 import {
   formatDotenv,
   parseDotenv,
@@ -59,12 +59,15 @@ class EnvRow {
   readonly id = `env-${nextRowId++}`;
   @tracked key: string;
   @tracked value: string;
+  /** Not a secret: the value is shown as it is (ARCHITECTURE 9.12). */
+  @tracked public: boolean;
   @tracked pending: EnvPending | null;
   @tracked fresh: boolean;
   @tracked editing: boolean;
   @tracked draftKey: string;
   @tracked draftValue: string;
-  /** The value is shown as text. Until then it is not in the DOM at all. */
+  @tracked draftPublic: boolean;
+  /** A secret is shown as text. Until then it is not in the DOM at all. */
   @tracked revealed = false;
   /** Asking whether to delete, in place of the row's actions. */
   @tracked confirmingRemove = false;
@@ -79,11 +82,13 @@ class EnvRow {
   constructor(saved: EnvVar | null, draftKey = '') {
     this.key = saved?.key ?? '';
     this.value = saved?.value ?? '';
+    this.public = saved?.public ?? false;
     this.pending = saved?.pending ?? null;
     this.fresh = saved === null;
     this.editing = this.fresh;
     this.draftKey = draftKey || this.key;
     this.draftValue = this.value;
+    this.draftPublic = this.public;
     // A key given up front (added from the repository's list) leaves only
     // the value to type.
     this.focus = this.fresh ? (draftKey ? 'value' : 'key') : null;
@@ -104,7 +109,11 @@ class EnvRow {
   /** The drafts differ from what is saved. */
   get changed(): boolean {
     if (this.fresh) return this.trimmedKey !== '';
-    return this.trimmedKey !== this.key || this.draftValue !== this.value;
+    return (
+      this.trimmedKey !== this.key ||
+      this.draftValue !== this.value ||
+      this.draftPublic !== this.public
+    );
   }
 
   get valueRows(): number {
@@ -176,8 +185,8 @@ export default class AppEnvTemplate extends Component<Signature> {
   );
 
   /**
-   * The login is too old to see values (ARCHITECTURE 10.3): only the keys
-   * are listed, and nothing can be edited until the user logs in again.
+   * The login is too old to see secrets (ARCHITECTURE 10.3): their values
+   * are missing, and nothing can be edited until the user logs in again.
    */
   @tracked hidden = false;
   /**
@@ -239,6 +248,7 @@ export default class AppEnvTemplate extends Component<Signature> {
     const saved = list.vars.map((v) => {
       const row = byKey.get(v.key) ?? new EnvRow(v);
       row.value = v.value;
+      row.public = v.public ?? false;
       row.pending = v.pending ?? null;
       return row;
     });
@@ -338,17 +348,28 @@ export default class AppEnvTemplate extends Component<Signature> {
     return shortSha(this.args.model.app.current_deployment?.commit_sha);
   }
 
-  get allRevealed(): boolean {
-    const saved = this.rows.filter((row) => !row.fresh);
-    return saved.length > 0 && saved.every((row) => row.revealed);
+  /** The rows whose value is masked until it is revealed. */
+  get secretRows(): EnvRow[] {
+    return this.rows.filter((row) => !row.fresh && !row.public);
   }
+
+  get allRevealed(): boolean {
+    return (
+      this.secretRows.length > 0 && this.secretRows.every((row) => row.revealed)
+    );
+  }
+
+  /** A public variable whose value the server sent (not below manage). */
+  isPublic = (row: EnvRow): boolean => row.public && !this.forbidden;
+
+  isShown = (row: EnvRow): boolean => row.revealed || this.isPublic(row);
 
   get canAddFromRepo(): boolean {
     return !this.hidden && !this.isBulk;
   }
 
-  get hasSavedRows(): boolean {
-    return this.rows.some((row) => !row.fresh);
+  get hasSecretRows(): boolean {
+    return this.secretRows.length > 0;
   }
 
   get deployErrorMessage(): string {
@@ -407,6 +428,7 @@ export default class AppEnvTemplate extends Component<Signature> {
   edit = (row: EnvRow) => {
     row.draftKey = row.key;
     row.draftValue = row.value;
+    row.draftPublic = row.public;
     row.error = null;
     row.focus = 'value';
     row.editing = true;
@@ -422,14 +444,17 @@ export default class AppEnvTemplate extends Component<Signature> {
     row.error = null;
     row.draftKey = row.key;
     row.draftValue = row.value;
+    row.draftPublic = row.public;
   };
 
   save = async (row: EnvRow) => {
     if (!this.canSave(row)) return;
     const key = row.trimmedKey;
     const value = row.draftValue;
-    const change: { key?: string; value: string } = { value };
+    const change: { key?: string; value: string; public?: boolean } = { value };
     if (!row.fresh && key !== row.key) change.key = key;
+    if (row.draftPublic !== row.public) change.public = row.draftPublic;
+    const onlyPublic = !row.fresh && key === row.key && value === row.value;
     row.working = 'save';
     row.error = null;
     try {
@@ -445,7 +470,9 @@ export default class AppEnvTemplate extends Component<Signature> {
       row.revealed = false;
       this.apply(list);
       this.touch();
-      this.announcement = `${key} を保存しました。次のデプロイで反映されます。`;
+      this.announcement = onlyPublic
+        ? `${key} を${row.public ? '公開' : '秘匿'}に変更しました。`
+        : `${key} を保存しました。次のデプロイで反映されます。`;
     } catch (error) {
       row.error = error;
     } finally {
@@ -502,7 +529,7 @@ export default class AppEnvTemplate extends Component<Signature> {
 
   toggleAll = () => {
     const reveal = !this.allRevealed;
-    for (const row of this.rows) row.revealed = reveal;
+    for (const row of this.secretRows) row.revealed = reveal;
   };
 
   enterBulk = () => {
@@ -582,7 +609,7 @@ export default class AppEnvTemplate extends Component<Signature> {
           {{! Nothing to reveal or edit until the user logs in again. }}
         {{else if this.list.loaded}}
           {{#unless this.isBulk}}
-            {{#if this.hasSavedRows}}
+            {{#if this.hasSecretRows}}
               <Button
                 @size="small"
                 aria-pressed={{if this.allRevealed "true" "false"}}
@@ -621,12 +648,12 @@ export default class AppEnvTemplate extends Component<Signature> {
           <div class="pane-notices">
             <Banner
               @tone="warning"
-              @title="値の表示と編集には再ログインが必要です"
+              @title="秘匿の値の表示と、変数の編集には再ログインが必要です"
               data-test-env-hidden
             >
               <:default>
                 秘密の値を守るため、直近 10
-                分以内にログインしていない間は、キーだけを表示しています。
+                分以内にログインしていない間は、秘匿の変数はキーだけを表示しています。
               </:default>
               <:actions>
                 <Button
@@ -740,8 +767,8 @@ export default class AppEnvTemplate extends Component<Signature> {
               <p class="field-hint" id="env-bulk-hint">
                 1 行に 1 つ、<code>KEY=VALUE</code>
                 の形で書きます。<code>#</code>
-                で始まる行と空行は無視されます。空白や改行を含む値は引用符で囲みます。値はそのまま表示されています。<strong
-                >保存すると、ここに書いた内容で全体を置き換えます</strong>。
+                で始まる行と空行は無視されます。空白や改行を含む値は引用符で囲みます。値は秘匿のものもそのまま表示されています。<strong
+                >保存すると、ここに書いた内容で全体を置き換えます</strong>。いまあるキーの秘匿と公開の区別は変わらず、新しいキーは秘匿になります。
               </p>
               <div id="env-bulk-issues" aria-live="polite">
                 {{#if this.parsed.issues.length}}
@@ -831,6 +858,12 @@ export default class AppEnvTemplate extends Component<Signature> {
                             <span class="env-var-name" data-test-env-key>
                               {{row.key}}
                             </span>
+                            {{#if (this.isPublic row)}}
+                              <Badge
+                                title="値を隠さずに表示する変数です"
+                                data-test-env-public
+                              >公開</Badge>
+                            {{/if}}
                             {{#if row.pending}}
                               <Badge data-test-env-pending>
                                 {{row.pendingLabel}}
@@ -874,13 +907,30 @@ export default class AppEnvTemplate extends Component<Signature> {
                             {{on "keydown" (fn this.keydown row "value")}}
                             {{focusWhen row.focusValue}}
                           ></textarea>
+                          <label class="option env-var-public">
+                            <input
+                              type="checkbox"
+                              checked={{row.draftPublic}}
+                              disabled={{if row.working true}}
+                              data-test-env-public-input
+                              {{on "change" (setChecked row "draftPublic")}}
+                            />
+                            <span class="option-body">
+                              <span
+                                class="option-label"
+                              >値を隠さない（公開）</span>
+                              <span class="option-hint">
+                                いつも値が見えます。パスワードやトークンには使わないでください。
+                              </span>
+                            </span>
+                          </label>
                           <p
                             class="field-hint env-row-hint"
                             id="{{row.id}}-hint"
                           >
                             Ctrl+Enter（⌘+Enter）で保存、Esc で取り消し
                           </p>
-                        {{else if row.revealed}}
+                        {{else if (this.isShown row)}}
                           <span class="visually-hidden">値</span>
                           {{#if row.value}}
                             {{! No white space around the value: it is
@@ -908,7 +958,14 @@ export default class AppEnvTemplate extends Component<Signature> {
 
                       <div class="env-var-actions">
                         {{#if this.hidden}}
-                          {{! Keys only: no value to show, copy or edit. }}
+                          {{! Nothing to reveal or edit until the user logs in
+                              again. }}
+                          {{#if (this.isPublic row)}}
+                            <CopyButton
+                              @text={{row.value}}
+                              @label="{{row.key}} の値"
+                            />
+                          {{/if}}
                         {{else if row.confirmingRemove}}
                           <span class="env-confirm-text">削除しますか？</span>
                           <Button
@@ -955,17 +1012,19 @@ export default class AppEnvTemplate extends Component<Signature> {
                             {{on "click" (fn this.cancel row)}}
                           >キャンセル</Button>
                         {{else}}
-                          <button
-                            type="button"
-                            class="button button-ghost button-icon"
-                            aria-pressed={{if row.revealed "true" "false"}}
-                            aria-label="{{row.key}} の値を表示"
-                            title={{if row.revealed "値を隠す" "値を表示"}}
-                            data-test-env-reveal
-                            {{on "click" (fn this.toggleReveal row)}}
-                          >
-                            <Icon @name={{if row.revealed "eye-off" "eye"}} />
-                          </button>
+                          {{#unless row.public}}
+                            <button
+                              type="button"
+                              class="button button-ghost button-icon"
+                              aria-pressed={{if row.revealed "true" "false"}}
+                              aria-label="{{row.key}} の値を表示"
+                              title={{if row.revealed "値を隠す" "値を表示"}}
+                              data-test-env-reveal
+                              {{on "click" (fn this.toggleReveal row)}}
+                            >
+                              <Icon @name={{if row.revealed "eye-off" "eye"}} />
+                            </button>
+                          {{/unless}}
                           <CopyButton
                             @text={{row.value}}
                             @label="{{row.key}} の値"

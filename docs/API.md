@@ -92,7 +92,7 @@
 
 `--insecure-no-auth` のとき、`/api/sessions` は空の一覧、`/api/login-events` は空の履歴を返し、`reauth_required` は起きない。
 
-再ログイン（`403 reauth_required`）が要る操作: アプリの作成（`POST /api/apps`）、アプリの削除、本番アプリのデプロイ作成、`PUT /api/apps/{slug}/env`、`PUT`・`DELETE /api/apps/{slug}/env/{key}`、`PUT`・`DELETE /api/apps/{slug}/registry-credential`、volume のリストア、DB ダンプのダウンロード、DB のコピー（`POST /api/apps/{slug}/db-copies`）、ダンプからの復旧（`POST /api/apps/{slug}/db-restores`）、時点指定の復旧（`POST /api/apps/{slug}/pitr/restores`）、`PATCH /api/apps/{slug}` で `environment`・`relax_policy`・`repo_full_name`・`repo_url`・`repo_id`・`compose_source`・`compose_content` のいずれかを今と違う値にするもの、`access_protection` を `true` から `false` にするもの、`protection_exempt_paths` を今と違う一覧にするもの、本番アプリ（同じリクエストで変える値を含む）で `auto_deploy` を `true` にするものと、`auto_deploy` が `true` のまま追うブランチ（`auto_deploy_branch`、空なら `default_branch`）か `auto_deploy_workflow` を変えるもの。本番アプリで `dump_hook_service`・`dump_hook_command`・`load_hook_service`・`load_hook_command`・`post_load_service`・`post_load_command`・`pitr_service` のいずれかを今と違う値にするものも同じ（アプリのコンテナの中で動くコマンドの設定のため。staging アプリでは求めない）。`GET /api/apps/{slug}/env` は断らず、値を隠して返す（環境変数の節）。
+再ログイン（`403 reauth_required`）が要る操作: アプリの作成（`POST /api/apps`）、アプリの削除、本番アプリのデプロイ作成、`PUT /api/apps/{slug}/env`、`PUT`・`DELETE /api/apps/{slug}/env/{key}`、`PUT`・`DELETE /api/apps/{slug}/registry-credential`、volume のリストア、DB ダンプのダウンロード、DB のコピー（`POST /api/apps/{slug}/db-copies`）、ダンプからの復旧（`POST /api/apps/{slug}/db-restores`）、時点指定の復旧（`POST /api/apps/{slug}/pitr/restores`）、`PATCH /api/apps/{slug}` で `environment`・`relax_policy`・`repo_full_name`・`repo_url`・`repo_id`・`compose_source`・`compose_content` のいずれかを今と違う値にするもの、`access_protection` を `true` から `false` にするもの、`protection_exempt_paths` を今と違う一覧にするもの、本番アプリ（同じリクエストで変える値を含む）で `auto_deploy` を `true` にするものと、`auto_deploy` が `true` のまま追うブランチ（`auto_deploy_branch`、空なら `default_branch`）か `auto_deploy_workflow` を変えるもの。本番アプリで `dump_hook_service`・`dump_hook_command`・`load_hook_service`・`load_hook_command`・`post_load_service`・`post_load_command`・`pitr_service` のいずれかを今と違う値にするものも同じ（アプリのコンテナの中で動くコマンドの設定のため。staging アプリでは求めない）。`GET /api/apps/{slug}/env` は断らず、秘匿の値を隠して返す（環境変数の節）。
 
 ## API トークン
 
@@ -396,7 +396,7 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
 | メソッドとパス | 内容 |
 | --- | --- |
 | `GET /api/apps` | `{"apps": [アプリ, ...]}`（slug 順） |
-| `POST /api/apps` | 作成。必須は `slug`、`web_port`、リポジトリ（`repo_full_name` か `repo_url`）。ほかは既定値あり。201 でアプリ。`slug` は英小文字で始まる英小文字・数字・ハイフン 40 文字以内で、作成後は変えられない。`env`（`[{"key": "...", "value": "..."}]`）を付けると、環境変数もアプリと同じトランザクションで保存する（下記） |
+| `POST /api/apps` | 作成。必須は `slug`、`web_port`、リポジトリ（`repo_full_name` か `repo_url`）。ほかは既定値あり。201 でアプリ。`slug` は英小文字で始まる英小文字・数字・ハイフン 40 文字以内で、作成後は変えられない。`env`（`[{"key": "...", "value": "..."}]`。`public` も付けられる）を付けると、環境変数もアプリと同じトランザクションで保存する（下記） |
 | `GET /api/apps/{slug}` | アプリ |
 | `PATCH /api/apps/{slug}` | 送ったフィールドだけ更新。200 でアプリ |
 | `DELETE /api/apps/{slug}?volumes=true` | コンテナを止めて削除。`volumes=true` なら named volume も消す。204。オーナーだけ（レビューアプリは管理以上で、volume は常に消す）。レビューアプリが残っていれば `409 has_review_apps` |
@@ -552,7 +552,7 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
 | `app.settings_changed` | `{"changes": [{"field", "from", "to"}]}`。`field` は `PATCH /api/apps/{slug}` の項目名（`promote_from` は slug）。秘密の項目は `{"field", "secret": true}` |
 | `app.started`、`app.stopped`、`app.restarted` | `{}` |
 | `app.woken` | `{}`。休止中のアプリを `POST /api/apps/{slug}/wake` で起こした。リクエストで起きたときと、休止させたときは残さない |
-| `env.changed` | `{"added", "changed", "removed": [キー], "renamed": [{"from", "to"}], "replaced"}`。`replaced` は一括置換（`PUT /api/apps/{slug}/env`） |
+| `env.changed` | `{"added", "changed", "removed": [キー], "renamed": [{"from", "to"}], "made_public", "made_secret": [キー], "replaced"}`。`made_public` と `made_secret` は、前からあって秘匿と公開を切り替えた変数（この項目のない古い記録もある）。`replaced` は一括置換（`PUT /api/apps/{slug}/env`） |
 | `domain.added`、`domain.verified` | `{"hostname", "status"}`（操作のあとの状態） |
 | `domain.primary` | `{"hostname", "is_primary"}` |
 | `domain.forced` | `{"hostname", "force_active"}` |
@@ -581,17 +581,17 @@ UI は知らない `action` をそのまま表示する。
 
 | メソッドとパス | 内容 |
 | --- | --- |
-| `GET /api/apps/{slug}/env` | 下の形（`vars` は key 順。値は平文で返るので、UI は既定でマスク表示する）。直近 10 分以内のログインでなければ、値をすべて `null` にして `values_hidden: true` を返す。`manage` 未満のメンバーには常に値を `null` にし、`values_hidden: true` と `values_forbidden: true` を返す（ARCHITECTURE 10.7） |
-| `PUT /api/apps/{slug}/env` | `{"vars": [{"key": "...", "value": "..."}]}` で全件を置き換える。200 で保存後の一覧（`GET` と同じ形） |
-| `PUT /api/apps/{slug}/env/{key}` | 1 件を追加または変更する。名前が `KOROKU_` で始まる変数は koroku が書くので保存できない（422、`KOROKU_COMMIT_SHA` と `KOROKU_COMMIT_SHORT` を koroku が env ファイルに足す。ARCHITECTURE 6 章）。本文は `{"value": "..."}`。名前を変えるときは `{"key": "NEW_KEY"}` を足す（`value` を省くと値はそのまま）。名前の変更は 1 つのトランザクションで行う。200 で保存後の一覧。名前を変える元がなければ `404 env_var_not_found`、変えた先がすでにあれば `409 env_var_exists`。追加・変更で `value` がなければ 422 |
+| `GET /api/apps/{slug}/env` | 下の形（`vars` は key 順。値は平文で返るので、UI は `public` が `false` のものを既定でマスク表示する）。直近 10 分以内のログインでなければ、`public` が `false` の値を `null` にして `values_hidden: true` を返す。`manage` 未満のメンバーには、`public` によらず常に値を `null` にし、`values_hidden: true` と `values_forbidden: true` を返す（ARCHITECTURE 10.7） |
+| `PUT /api/apps/{slug}/env` | `{"vars": [{"key": "...", "value": "..."}]}` で全件を置き換える。各変数には `"public": true` か `false` を付けられる（省くと、いまあるキーは今の区別のまま、新しいキーは `false`）。200 で保存後の一覧（`GET` と同じ形） |
+| `PUT /api/apps/{slug}/env/{key}` | 1 件を追加または変更する。名前が `KOROKU_` で始まる変数は koroku が書くので保存できない（422、`KOROKU_COMMIT_SHA` と `KOROKU_COMMIT_SHORT` を koroku が env ファイルに足す。ARCHITECTURE 6 章）。本文は `{"value": "..."}`。名前を変えるときは `{"key": "NEW_KEY"}` を足す（`value` を省くと値はそのまま）。秘匿と公開を切り替えるときは `{"public": true}` か `false` を足す（省くと今の区別のまま、新しい変数は `false`。すでにある変数なら `value` を省ける）。名前の変更は 1 つのトランザクションで行う。200 で保存後の一覧。名前を変える元がなければ `404 env_var_not_found`、変えた先がすでにあれば `409 env_var_exists`。追加と、`public` を付けない変更で `value` がなければ 422 |
 | `DELETE /api/apps/{slug}/env/{key}` | 1 件を削除する。200 で保存後の一覧。なければ `404 env_var_not_found` |
 
 ```json
 {
   "vars": [
-    {"key": "DATABASE_URL", "value": "postgres://...", "pending": null},
-    {"key": "MAIL_FROM", "value": "noreply@example.com", "pending": "added"},
-    {"key": "SECRET_KEY_BASE", "value": "...", "pending": "changed"}
+    {"key": "DATABASE_URL", "value": "postgres://...", "public": false, "pending": null},
+    {"key": "MAIL_FROM", "value": "noreply@example.com", "public": true, "pending": "added"},
+    {"key": "SECRET_KEY_BASE", "value": "...", "public": false, "pending": "changed"}
   ],
   "removed": ["OLD_FLAG"],
   "compared": true,
@@ -602,6 +602,7 @@ UI は知らない `action` をそのまま表示する。
 
 - 保存しただけでは反映されず、次のデプロイから効く。`pending` は稼働中のリリース（`current_deployment`）と比べた差で、`added` は稼働中にないキー、`changed` は値が違うキー、`null` は同じ。`removed` は削除したがまだ稼働中のリリースにあるキー（key 順）。
 - 稼働中のリリースがないか、比べるための記録がない古いリリースが稼働中なら `compared: false` で、`pending` はすべて `null`、`removed` は空（ARCHITECTURE 9.2）。
+- `public` は、値を隠さない変数の印（ARCHITECTURE 9.12）。切り替えてもデプロイは要らず、`pending` は変わらない。
 - 変更系はすべて、直近 10 分以内のログインでなければ `403 reauth_required`。
 
 key は英字かアンダースコアで始まる英数字とアンダースコア。重複は 422。

@@ -30,7 +30,7 @@ const (
 	// actAppWoken: a sleeping app was woken from the console. Sleeps and
 	// wakes by requests are not recorded (ARCHITECTURE 8.4).
 	actAppWoken         = "app.woken"
-	actEnvChanged       = "env.changed"      // {"added", "changed", "removed": [keys], "renamed": [{"from", "to"}], "replaced"}
+	actEnvChanged       = "env.changed"      // {"added", "changed", "removed": [keys], "renamed": [{"from", "to"}], "made_public", "made_secret": [keys], "replaced"}
 	actDomainAdded      = "domain.added"     // {"hostname", "status"}
 	actDomainVerified   = "domain.verified"  // {"hostname", "status"}
 	actDomainPrimary    = "domain.primary"   // {"hostname", "is_primary"}
@@ -225,11 +225,15 @@ func settingChanges(before, after store.App, promoteBefore, promoteAfter string)
 
 // envChange is the details of env.changed: keys only, never values.
 type envChange struct {
-	Added    []string        `json:"added"`
-	Changed  []string        `json:"changed"`
-	Removed  []string        `json:"removed"`
-	Renamed  []envRenameJSON `json:"renamed"`
-	Replaced bool            `json:"replaced"`
+	Added   []string        `json:"added"`
+	Changed []string        `json:"changed"`
+	Removed []string        `json:"removed"`
+	Renamed []envRenameJSON `json:"renamed"`
+	// MadePublic and MadeSecret are the existing variables whose value is
+	// now shown, or no longer shown, in the console (ARCHITECTURE 9.12).
+	MadePublic []string `json:"made_public"`
+	MadeSecret []string `json:"made_secret"`
+	Replaced   bool     `json:"replaced"`
 }
 
 type envRenameJSON struct {
@@ -238,11 +242,22 @@ type envRenameJSON struct {
 }
 
 func newEnvChange() envChange {
-	return envChange{Added: []string{}, Changed: []string{}, Removed: []string{}, Renamed: []envRenameJSON{}}
+	return envChange{Added: []string{}, Changed: []string{}, Removed: []string{}, Renamed: []envRenameJSON{}, MadePublic: []string{}, MadeSecret: []string{}}
 }
 
 func (c envChange) empty() bool {
-	return len(c.Added) == 0 && len(c.Changed) == 0 && len(c.Removed) == 0 && len(c.Renamed) == 0
+	return len(c.Added) == 0 && len(c.Changed) == 0 && len(c.Removed) == 0 && len(c.Renamed) == 0 &&
+		len(c.MadePublic) == 0 && len(c.MadeSecret) == 0
+}
+
+// setPublic records that key went from before to after.
+func (c *envChange) setPublic(key string, before, after bool) {
+	switch {
+	case after && !before:
+		c.MadePublic = append(c.MadePublic, key)
+	case before && !after:
+		c.MadeSecret = append(c.MadeSecret, key)
+	}
 }
 
 // taskChanges compares the registered tasks before and after a

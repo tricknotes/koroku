@@ -51,7 +51,7 @@ func TestDangerousOperationsNeedRecentLogin(t *testing.T) {
 	if create.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", create.Code, create.Body)
 	}
-	if rec := b.do(http.MethodPut, "/api/apps/blog/env", `{"vars":[{"key":"SECRET","value":"s3cr3t"}]}`, origin); rec.Code != http.StatusOK {
+	if rec := b.do(http.MethodPut, "/api/apps/blog/env", `{"vars":[{"key":"BASE_URL","value":"https://blog.example.com","public":true},{"key":"SECRET","value":"s3cr3t"}]}`, origin); rec.Code != http.StatusOK {
 		t.Fatalf("env within the window: %d %s", rec.Code, rec.Body)
 	}
 	if rec := b.do(http.MethodGet, "/api/apps/blog/env", "", nil); !strings.Contains(rec.Body.String(), `"value":"s3cr3t"`) ||
@@ -65,6 +65,7 @@ func TestDangerousOperationsNeedRecentLogin(t *testing.T) {
 		{http.MethodDelete, "/api/apps/blog", ""},
 		{http.MethodPut, "/api/apps/blog/env", `{"vars":[]}`},
 		{http.MethodPut, "/api/apps/blog/env/SECRET", `{"value":"x"}`},
+		{http.MethodPut, "/api/apps/blog/env/SECRET", `{"public":true}`},
 		{http.MethodDelete, "/api/apps/blog/env/SECRET", ""},
 		{http.MethodPatch, "/api/apps/blog", `{"environment":"production"}`},
 		{http.MethodPatch, "/api/apps/blog", `{"relax_policy":true}`},
@@ -83,6 +84,7 @@ func TestDangerousOperationsNeedRecentLogin(t *testing.T) {
 	env := b.do(http.MethodGet, "/api/apps/blog/env", "", nil)
 	if env.Code != http.StatusOK || strings.Contains(env.Body.String(), "s3cr3t") ||
 		!strings.Contains(env.Body.String(), `{"key":"SECRET","value":null,`) ||
+		!strings.Contains(env.Body.String(), `{"key":"BASE_URL","value":"https://blog.example.com","public":true,`) ||
 		!strings.Contains(env.Body.String(), `"values_hidden":true`) {
 		t.Errorf("env after the window: %d %s", env.Code, env.Body)
 	}

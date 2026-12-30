@@ -112,6 +112,8 @@ function envDetails(details: Record<string, unknown>): string[] {
   const added = list(details['added']);
   const changed = list(details['changed']);
   const removed = list(details['removed']);
+  const madePublic = list(details['made_public']);
+  const madeSecret = list(details['made_secret']);
   const renamed = Array.isArray(details['renamed'])
     ? (details['renamed'] as Record<string, unknown>[])
     : [];
@@ -120,6 +122,8 @@ function envDetails(details: Record<string, unknown>): string[] {
   for (const rename of renamed) {
     lines.push(`名前の変更: ${str(rename['from'])} → ${str(rename['to'])}`);
   }
+  if (madePublic.length) lines.push(`公開に変更: ${madePublic.join(', ')}`);
+  if (madeSecret.length) lines.push(`秘匿に変更: ${madeSecret.join(', ')}`);
   if (removed.length) lines.push(`削除: ${removed.join(', ')}`);
   return lines;
 }
