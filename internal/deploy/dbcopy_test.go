@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tricknotes/koroku/internal/runner"
+	"github.com/tricknotes/koroku/internal/secrets"
 	"github.com/tricknotes/koroku/internal/store"
 )
 
@@ -320,6 +321,20 @@ func TestCopyStreamsTheDumpIntoTheLoadHook(t *testing.T) {
 	}
 	if strings.Contains(log, "COPY posts") {
 		t.Errorf("the dump itself must not be logged")
+	}
+}
+
+func TestMaskEnvLeavesPublicValues(t *testing.T) {
+	h := newHarness(t, nil)
+	app := h.createApp("blog")
+	h.setEnv(app, map[string]string{"BASE_URL": "https://blog.example.com", "TOKEN": "s3cr3t-token"})
+	h.makePublic(app, "BASE_URL")
+	masker := secrets.NewMasker()
+	if err := h.engine.maskEnv(context.Background(), app, masker); err != nil {
+		t.Fatal(err)
+	}
+	if got := masker.Mask("https://blog.example.com s3cr3t-token"); got != "https://blog.example.com [MASKED]" {
+		t.Errorf("masked = %q", got)
 	}
 }
 

@@ -122,6 +122,31 @@ func TestRunTaskUsesTheCurrentRelease(t *testing.T) {
 	}
 }
 
+// TestTaskLogShowsPublicValues: a value in the live env file is shown only
+// while it is the saved value of a public variable. ROTATED was a secret when
+// the release was deployed.
+func TestTaskLogShowsPublicValues(t *testing.T) {
+	h, app := deployedApp(t)
+	h.setEnv(app, map[string]string{"BASE_URL": "https://blog.example.com", "ROTATED": "public-now", "TOKEN": "s3cr3t-token"})
+	h.makePublic(app, "BASE_URL", "ROTATED")
+	if err := os.WriteFile(h.engine.EnvFile("blog"),
+		[]byte("BASE_URL='https://blog.example.com'\nROTATED='was-a-secret'\nTOKEN='s3cr3t-token'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.onRun(func(_ context.Context, cmd runner.Cmd) error {
+		_, _ = io.WriteString(cmd.Stdout, "https://blog.example.com public-now was-a-secret s3cr3t-token\n")
+		return nil
+	})
+	run, err := h.engine.RunTask(context.Background(), app, TaskSpec{Service: "web", Command: "env"})
+	if err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+	h.waitTask(run.ID)
+	if log := h.taskLog("blog", run.ID); !strings.Contains(log, "https://blog.example.com public-now [MASKED] [MASKED]\n") {
+		t.Errorf("task log:\n%s", log)
+	}
+}
+
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestRunTaskRecordsTheExitCode(t *testing.T) {

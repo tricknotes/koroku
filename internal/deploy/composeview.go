@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -166,7 +165,7 @@ func (e *Engine) keptReleases(ctx context.Context, app store.App) ([]ComposeRele
 	return out, nil
 }
 
-// viewMasker holds the values the view must never show: the saved
+// viewMasker holds the values the view must never show: the saved secret
 // variables and those in the live env file and in the release's
 // snapshot, which may still hold values deleted from the database since.
 // The variables koroku provides are left out; they are not secrets, and a
@@ -176,19 +175,8 @@ func (e *Engine) viewMasker(ctx context.Context, app store.App, id int64) (*secr
 	if _, _, err := e.renderEnv(ctx, app, "", masker); err != nil {
 		return nil, err
 	}
-	for _, path := range []string{e.EnvFile(app.Slug), filepath.Join(e.stateDir(app.Slug, id), "env")} {
-		content, err := os.ReadFile(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read env file: %w", err)
-		}
-		for _, entry := range parseEnvFileEntries(string(content)) {
-			if !strings.HasPrefix(entry[0], providedEnvPrefix) {
-				masker.Add(entry[1])
-			}
-		}
+	if err := e.maskEnvFiles(ctx, app, masker, e.EnvFile(app.Slug), filepath.Join(e.stateDir(app.Slug, id), "env")); err != nil {
+		return nil, err
 	}
 	return masker, nil
 }

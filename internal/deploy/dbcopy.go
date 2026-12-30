@@ -629,7 +629,8 @@ func (e *Engine) composeToLog(ctx context.Context, log *deployLog, dir string, a
 	return nil
 }
 
-// maskEnv registers the values of the app's variables with the masker.
+// maskEnv registers the values of the app's secret variables with the masker
+// (ARCHITECTURE 9.12).
 func (e *Engine) maskEnv(ctx context.Context, app store.App, masker *secrets.Masker) error {
 	if e.opts.Box == nil {
 		return nil
@@ -639,6 +640,9 @@ func (e *Engine) maskEnv(ctx context.Context, app store.App, masker *secrets.Mas
 		return err
 	}
 	for _, row := range rows {
+		if row.Public {
+			continue
+		}
 		plain, err := e.opts.Box.Open(row.ValueEncrypted, secrets.EnvVarContext(app.ID, row.Key))
 		if err != nil {
 			return fmt.Errorf("environment variable %s of %s: %w", row.Key, app.Slug, err)

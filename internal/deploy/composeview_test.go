@@ -157,6 +157,28 @@ func TestComposeViewOfTheCurrentRelease(t *testing.T) {
 	}
 }
 
+// TestComposeViewShowsPublicValues: a label that repeats a public value is
+// shown; the values of environment are masked whatever they are.
+func TestComposeViewShowsPublicValues(t *testing.T) {
+	h := newViewHarness(t)
+	h.makePublic(h.app, "API_KEY")
+	h.script = func(cmd runner.Cmd) (string, error, bool) {
+		if hasArgs(cmd, "--no-interpolate") {
+			return strings.Replace(viewConfigJSON, `"note": "`+envFileSecret, `"url": "`+savedSecret+`", "note": "`+envFileSecret, 1), nil, true
+		}
+		return "", nil, false
+	}
+	view, err := h.engine.ComposeView(context.Background(), h.app, 0)
+	if err != nil || view.Config == nil {
+		t.Fatalf("ComposeView: %+v, %v", view, err)
+	}
+	for _, want := range []string{"url: " + savedSecret, `note: "[MASKED]"`, `API_KEY: "[MASKED]"`} {
+		if !strings.Contains(*view.Config, want) {
+			t.Errorf("config lacks %q:\n%s", want, *view.Config)
+		}
+	}
+}
+
 func TestComposeViewOfAKeptRelease(t *testing.T) {
 	h := newViewHarness(t)
 	h.script = func(cmd runner.Cmd) (string, error, bool) {

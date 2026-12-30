@@ -45,7 +45,7 @@ koroku は GitHub リポジトリの Docker Compose アプリをデプロイす�
 | `koroku-status.sh runtime <slug> [--service web] [--lines N]` | 実行ログの最後の N 行（既定 100）。`--service _access` はアクセスログ（1 行 1 リクエストの JSON。ヘッダーは入らない）。`[koroku] The log of this service reached ...` の行は、そのサービスが 1 日のログの上限に届き、日付が変わるまで行が残らないことを、`[koroku] The disk of the host is ...` の行は、ホストのディスクがほぼ埋まっていて行が残っていないことを示す（どちらもアプリの出力ではない） |
 | `koroku-status.sh env <slug> [--ref <branch>\|--sha <sha>]` | 必要な環境変数と設定済みかどうか（値は出ない） |
 | `koroku-status.sh containers <slug>` | コンテナの状態、メモリ上限、`oom_score_adj` と、稼働中のリリースとの違いの印 |
-| `koroku-status.sh compose <slug> [--deployment <id>]` | koroku の override と、重ねた結果の Compose（`${VAR}` は補間しない。環境変数の値は伏せてある） |
+| `koroku-status.sh compose <slug> [--deployment <id>]` | koroku の override と、重ねた結果の Compose（`${VAR}` は補間しない。秘匿の環境変数の値は伏せてある） |
 | `koroku-status.sh memory <slug> [--range 24h\|7d\|14d] [--service web]` | サービスごとのメモリの推移（既定は直近 24 時間）。上限、期間内のピークと上限に対する割合、自動の再起動の回数、上限の目安（`near_limit` はピークが上限の 90% 以上、`generous` は 30% 未満）、1 時間ごと（7d は 6 時間、14d は 12 時間）の最大を MiB で、最後に期間内に終わったデプロイを出す |
 
 エラーの意味: `the token was refused` はトークンの期限切れ・失効・打ち間違い（作り直してもらう）。`not available with a read-only token` はトークンで読めない API。`rate limited` は 1 分あたりの回数の上限（1 分待つ）。
