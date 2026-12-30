@@ -464,7 +464,10 @@ export default class ApiService extends Service {
     );
   }
 
-  /** Replaces every variable (the `.env` editor). */
+  /**
+   * Replaces every variable (the `.env` editor). Saved keys stay public or
+   * secret as they are.
+   */
   async putEnv(slug: string, vars: EnvVar[]): Promise<EnvList> {
     return envList(
       await this.request<EnvListJson>('PUT', `/api/apps/${seg(slug)}/env`, {
@@ -475,12 +478,13 @@ export default class ApiService extends Service {
 
   /**
    * Adds or changes one variable; `change.key` renames it. Without
-   * `change.value` a renamed variable keeps its value.
+   * `change.value` a renamed variable keeps its value, and without
+   * `change.public` it stays public or secret (a new one is a secret).
    */
   async putEnvVar(
     slug: string,
     key: string,
-    change: { key?: string; value?: string },
+    change: { key?: string; value?: string; public?: boolean },
   ): Promise<EnvList> {
     return envList(
       await this.request<EnvListJson>(
@@ -1019,7 +1023,13 @@ declare module '@ember/service' {
 
 interface EnvListJson {
   vars:
-    { key: string; value: string | null; pending?: EnvPending | null }[] | null;
+    | {
+        key: string;
+        value: string | null;
+        public?: boolean;
+        pending?: EnvPending | null;
+      }[]
+    | null;
   removed?: string[] | null;
   compared?: boolean;
   values_hidden?: boolean;
@@ -1031,6 +1041,7 @@ function envList(json: EnvListJson): EnvList {
     vars: (json.vars ?? []).map((v) => ({
       key: v.key,
       value: v.value ?? '',
+      public: v.public === true,
       pending: v.pending ?? null,
     })),
     removed: json.removed ?? [],

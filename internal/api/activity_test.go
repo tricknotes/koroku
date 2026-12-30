@@ -130,12 +130,12 @@ func TestActivityRecordsWhoDidWhat(t *testing.T) {
 		envDetails = append(envDetails, string(b))
 	}
 	wantEnv := []string{
-		`{"added":["SECRET"],"changed":[],"removed":[],"renamed":[],"replaced":false}`,
-		`{"added":[],"changed":["SECRET"],"removed":[],"renamed":[],"replaced":false}`,
-		`{"added":[],"changed":[],"removed":[],"renamed":[{"from":"SECRET","to":"TOKEN"}],"replaced":false}`,
-		`{"added":[],"changed":[],"removed":["TOKEN"],"renamed":[],"replaced":false}`,
-		`{"added":["KEEP"],"changed":[],"removed":[],"renamed":[],"replaced":false}`,
-		`{"added":["API_KEY"],"changed":[],"removed":[],"renamed":[],"replaced":true}`,
+		`{"added":["SECRET"],"changed":[],"made_public":[],"made_secret":[],"removed":[],"renamed":[],"replaced":false}`,
+		`{"added":[],"changed":["SECRET"],"made_public":[],"made_secret":[],"removed":[],"renamed":[],"replaced":false}`,
+		`{"added":[],"changed":[],"made_public":[],"made_secret":[],"removed":[],"renamed":[{"from":"SECRET","to":"TOKEN"}],"replaced":false}`,
+		`{"added":[],"changed":[],"made_public":[],"made_secret":[],"removed":["TOKEN"],"renamed":[],"replaced":false}`,
+		`{"added":["KEEP"],"changed":[],"made_public":[],"made_secret":[],"removed":[],"renamed":[],"replaced":false}`,
+		`{"added":["API_KEY"],"changed":[],"made_public":[],"made_secret":[],"removed":[],"renamed":[],"replaced":true}`,
 	}
 	if !slices.Equal(envDetails, wantEnv) {
 		t.Errorf("env details =\n%s\nwant\n%s", strings.Join(envDetails, "\n"), strings.Join(wantEnv, "\n"))

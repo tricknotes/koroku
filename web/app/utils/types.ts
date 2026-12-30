@@ -746,6 +746,8 @@ export type EnvPending = 'added' | 'changed';
 export interface EnvVar {
   key: string;
   value: string;
+  /** Not a secret: the value is shown as it is (ARCHITECTURE 9.12). */
+  public?: boolean;
   /** Saved but not deployed yet; `null` when the release has it as is. */
   pending?: EnvPending | null;
 }
@@ -789,7 +791,7 @@ export interface EnvList {
   removed: string[];
   /** There is a running release the saved variables were compared with. */
   compared: boolean;
-  /** The session is too old to see values: only the keys are real. */
+  /** The session is too old to see secrets: their values are ''. */
   valuesHidden: boolean;
   /** The user's role never shows values (below manage). */
   valuesForbidden: boolean;

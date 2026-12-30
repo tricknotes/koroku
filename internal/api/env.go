@@ -20,6 +20,9 @@ const (
 type envVarJSON struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
+	// Public nil keeps what the variable of that key already is; a new
+	// variable is a secret.
+	Public *bool `json:"public"`
 }
 
 type envBody struct {
@@ -36,8 +39,9 @@ type envListJSON struct {
 	// or it predates the fingerprints (ARCHITECTURE 9.2).
 	Compared bool `json:"compared"`
 	// ValuesHidden is true when the session is too old to see secrets
-	// (ARCHITECTURE 10.3), or the user's role does not allow seeing them
-	// (ValuesForbidden, ARCHITECTURE 10.7); the keys are still listed.
+	// (ARCHITECTURE 10.3): only public variables carry their value. It is
+	// also true when the user's role does not allow seeing any value
+	// (ValuesForbidden, ARCHITECTURE 10.7). The keys are always listed.
 	ValuesHidden    bool `json:"values_hidden"`
 	ValuesForbidden bool `json:"values_forbidden"`
 }
@@ -45,16 +49,21 @@ type envListJSON struct {
 type envVarOutJSON struct {
 	Key   string  `json:"key"`
 	Value *string `json:"value"`
+	// Public says that the value is not a secret (ARCHITECTURE 9.12).
+	Public bool `json:"public"`
 	// Pending is "added" or "changed" when the saved variable differs from
 	// the running release, nil otherwise.
 	Pending *string `json:"pending"`
 }
 
 // envVarPutJSON is the body of PUT /api/apps/{slug}/env/{key}. Key renames
-// the variable; Value nil keeps the value of the one being renamed.
+// the variable. Value may be nil when the request renames an existing
+// variable or sets Public on one: it keeps its value. Public nil keeps what
+// the variable is; a new one is a secret.
 type envVarPutJSON struct {
-	Key   *string `json:"key"`
-	Value *string `json:"value"`
+	Key    *string `json:"key"`
+	Value  *string `json:"value"`
+	Public *bool   `json:"public"`
 }
 
 var (
@@ -62,8 +71,8 @@ var (
 	pendingChanged = "changed"
 )
 
-// handleGetEnv returns the decrypted variables. The UI masks them by default.
-// Without a recent login only the keys are returned.
+// handleGetEnv returns the decrypted variables. The UI masks the secret ones
+// by default. Without a recent login their values are left out.
 func (s *Server) handleGetEnv(w http.ResponseWriter, r *http.Request) {
 	app, ok := s.loadApp(w, r)
 	if !ok {
@@ -105,8 +114,8 @@ func (s *Server) writeEnv(w http.ResponseWriter, r *http.Request, app store.App)
 			s.internalError(w, r, fmt.Errorf("env var %s of app %s: %w", row.Key, app.Slug, err))
 			return
 		}
-		v := envVarOutJSON{Key: row.Key}
-		if !out.ValuesHidden {
+		v := envVarOutJSON{Key: row.Key, Public: row.Public}
+		if !forbidden && (row.Public || !out.ValuesHidden) {
 			value := string(plain)
 			v.Value = &value
 		}
@@ -163,6 +172,15 @@ func (s *Server) handlePutEnv(w http.ResponseWriter, r *http.Request) {
 	if len(in.Vars) > maxEnvVars {
 		errs.add("vars", fmt.Sprintf("at most %d variables are allowed", maxEnvVars))
 	}
+	previous, err := s.store.ListEnvVars(r.Context(), app.ID)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	wasPublic := make(map[string]bool, len(previous))
+	for _, row := range previous {
+		wasPublic[row.Key] = row.Public
+	}
 	seen := map[string]bool{}
 	rows := make([]store.EnvVar, 0, len(in.Vars))
 	for _, v := range in.Vars {
@@ -180,15 +198,14 @@ func (s *Server) handlePutEnv(w http.ResponseWriter, r *http.Request) {
 			s.internalError(w, r, err)
 			return
 		}
-		rows = append(rows, store.EnvVar{Key: v.Key, ValueEncrypted: sealed})
+		public := wasPublic[v.Key]
+		if v.Public != nil {
+			public = *v.Public
+		}
+		rows = append(rows, store.EnvVar{Key: v.Key, ValueEncrypted: sealed, Public: public})
 	}
 	if len(errs) > 0 {
 		writeValidationError(w, errs)
-		return
-	}
-	previous, err := s.store.ListEnvVars(r.Context(), app.ID)
-	if err != nil {
-		s.internalError(w, r, err)
 		return
 	}
 	if err := s.store.ReplaceEnvVars(r.Context(), app.ID, rows); err != nil {
@@ -201,6 +218,13 @@ func (s *Server) handlePutEnv(w http.ResponseWriter, r *http.Request) {
 	}
 	change := s.envReplaceChange(app, previous, next)
 	change.Replaced = true
+	for _, row := range rows {
+		if before, existed := wasPublic[row.Key]; existed {
+			change.setPublic(row.Key, before, row.Public)
+		}
+	}
+	sort.Strings(change.MadePublic)
+	sort.Strings(change.MadeSecret)
 	if !change.empty() {
 		s.recordActivity(r, app.ID, actEnvChanged, change)
 	}
@@ -276,7 +300,7 @@ func (s *Server) handlePutEnvVar(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case in.Value != nil:
 		value = *in.Value
-	case rename:
+	case rename || (current != nil && in.Public != nil):
 		plain, err := s.box.Open(current.ValueEncrypted, secrets.EnvVarContext(app.ID, from))
 		if err != nil {
 			s.internalError(w, r, fmt.Errorf("env var %s of app %s: %w", from, app.Slug, err))
@@ -304,7 +328,15 @@ func (s *Server) handlePutEnvVar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	public := current != nil && current.Public
+	if in.Public != nil {
+		public = *in.Public
+	}
+
 	change := newEnvChange()
+	if current != nil {
+		change.setPublic(key, current.Public, public)
+	}
 	switch {
 	case rename:
 		change.Renamed = append(change.Renamed, envRenameJSON{From: from, To: key})
@@ -323,7 +355,7 @@ func (s *Server) handlePutEnvVar(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	v := store.EnvVar{Key: key, ValueEncrypted: sealed}
+	v := store.EnvVar{Key: key, ValueEncrypted: sealed, Public: public}
 	if rename {
 		err = s.store.RenameEnvVar(r.Context(), app.ID, from, v)
 	} else {

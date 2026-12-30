@@ -10,12 +10,15 @@ import (
 type EnvVar struct {
 	Key            string
 	ValueEncrypted []byte
+	// Public marks a value that is not a secret (ARCHITECTURE 9.12). It is
+	// encrypted like the others.
+	Public bool
 }
 
 // ListEnvVars returns the env vars of an app ordered by key.
 func (s *Store) ListEnvVars(ctx context.Context, appID int64) ([]EnvVar, error) {
 	rows, err := s.ro.QueryContext(ctx,
-		`SELECT key, value_encrypted FROM env_vars WHERE app_id = ? ORDER BY key`, appID)
+		`SELECT key, value_encrypted, public FROM env_vars WHERE app_id = ? ORDER BY key`, appID)
 	if err != nil {
 		return nil, fmt.Errorf("list env vars: %w", err)
 	}
@@ -23,7 +26,7 @@ func (s *Store) ListEnvVars(ctx context.Context, appID int64) ([]EnvVar, error) 
 	var vars []EnvVar
 	for rows.Next() {
 		var v EnvVar
-		if err := rows.Scan(&v.Key, &v.ValueEncrypted); err != nil {
+		if err := rows.Scan(&v.Key, &v.ValueEncrypted, &v.Public); err != nil {
 			return nil, fmt.Errorf("list env vars: %w", err)
 		}
 		vars = append(vars, v)
@@ -49,8 +52,8 @@ func (s *Store) ReplaceEnvVars(ctx context.Context, appID int64, vars []EnvVar) 
 	}
 	for _, v := range sorted {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO env_vars (app_id, key, value_encrypted) VALUES (?, ?, ?)`,
-			appID, v.Key, v.ValueEncrypted); err != nil {
+			`INSERT INTO env_vars (app_id, key, value_encrypted, public) VALUES (?, ?, ?, ?)`,
+			appID, v.Key, v.ValueEncrypted, v.Public); err != nil {
 			if isUniqueViolation(err) {
 				return fmt.Errorf("env var %q: %w", v.Key, ErrConflict)
 			}
@@ -63,12 +66,12 @@ func (s *Store) ReplaceEnvVars(ctx context.Context, appID int64, vars []EnvVar) 
 	return nil
 }
 
-// PutEnvVar adds an env var or replaces the value of an existing one.
+// PutEnvVar adds an env var or replaces an existing one.
 func (s *Store) PutEnvVar(ctx context.Context, appID int64, v EnvVar) error {
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO env_vars (app_id, key, value_encrypted) VALUES (?, ?, ?)
-		 ON CONFLICT (app_id, key) DO UPDATE SET value_encrypted = excluded.value_encrypted`,
-		appID, v.Key, v.ValueEncrypted); err != nil {
+		`INSERT INTO env_vars (app_id, key, value_encrypted, public) VALUES (?, ?, ?, ?)
+		 ON CONFLICT (app_id, key) DO UPDATE SET value_encrypted = excluded.value_encrypted, public = excluded.public`,
+		appID, v.Key, v.ValueEncrypted, v.Public); err != nil {
 		return fmt.Errorf("put env var: %w", err)
 	}
 	return nil
@@ -93,8 +96,8 @@ func (s *Store) RenameEnvVar(ctx context.Context, appID int64, from string, v En
 		return fmt.Errorf("env var %q: %w", from, ErrNotFound)
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO env_vars (app_id, key, value_encrypted) VALUES (?, ?, ?)`,
-		appID, v.Key, v.ValueEncrypted); err != nil {
+		`INSERT INTO env_vars (app_id, key, value_encrypted, public) VALUES (?, ?, ?, ?)`,
+		appID, v.Key, v.ValueEncrypted, v.Public); err != nil {
 		if isUniqueViolation(err) {
 			return fmt.Errorf("env var %q: %w", v.Key, ErrConflict)
 		}

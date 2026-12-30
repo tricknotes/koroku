@@ -43,7 +43,7 @@ module('Acceptance | roles', function (hooks) {
     // The values never come for a role below manage.
     if (role === 'view' || role === 'deploy') {
       fakes.api.on('GET', '/api/apps/blog/env', () => ({
-        vars: state.env.map(({ key }) => ({ key, value: null })),
+        vars: state.env.map(({ key }) => ({ key, value: null, public: true })),
         removed: [],
         compared: false,
         values_hidden: true,
@@ -91,6 +91,10 @@ module('Acceptance | roles', function (hooks) {
     assert.dom('[data-test-env-add]').doesNotExist();
     assert.dom('[data-test-env-edit]').doesNotExist();
     assert.dom('[data-test-env-key]').exists({ count: 2 }, 'the keys show');
+    assert
+      .dom('[data-test-env-masked]')
+      .exists({ count: 2 }, 'not even public values are shown');
+    assert.dom('[data-test-env-public]').doesNotExist();
 
     await visit('/apps/blog/settings/publish?section=domains');
     assert.dom('[data-test-domains]').exists('the domains can be read');

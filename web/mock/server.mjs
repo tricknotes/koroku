@@ -703,6 +703,8 @@ function envChange(change) {
     changed: [],
     removed: [],
     renamed: [],
+    made_public: [],
+    made_secret: [],
     replaced: false,
     ...change,
   };
@@ -769,9 +771,10 @@ function envList(context) {
   const forbidden = !atLeast(roleOf(context.scenario, app.slug), 'manage');
   const hidden = forbidden || context.scenario === 'stale-login';
   return {
-    vars: vars.map(({ key, value }) => ({
+    vars: vars.map(({ key, value, public: shown = false }) => ({
       key,
-      value: hidden ? null : value,
+      value: forbidden || (hidden && !shown) ? null : value,
+      public: shown,
       pending: !deployed
         ? null
         : !running.has(key)
@@ -793,7 +796,11 @@ route('GET', '/api/apps/:slug/env', envList);
 route('PUT', '/api/apps/:slug/env', (context) => {
   const app = appOf(context);
   const before = new Map(savedEnv(context).map((v) => [v.key, v.value]));
-  const vars = context.body.vars ?? [];
+  const wasPublic = new Map(savedEnv(context).map((v) => [v.key, v.public]));
+  const vars = (context.body.vars ?? []).map((v) => ({
+    ...v,
+    public: v.public ?? wasPublic.get(v.key) ?? false,
+  }));
   storeEnv(context, vars);
   const after = new Map(vars.map((v) => [v.key, v.value]));
   record(
@@ -827,21 +834,23 @@ route('PUT', '/api/apps/:slug/env/:key', (context) => {
   if (value === undefined) {
     throw new HttpError(422, 'validation_failed', { value: 'is required' });
   }
+  const was = current?.public ?? false;
+  const shown = context.body.public ?? was;
   storeEnv(context, [
     ...vars.filter((v) => v.key !== from && v.key !== key),
-    { key, value },
+    { key, value, public: shown },
   ]);
   record(
     context,
     context.params.slug,
     'env.changed',
-    envChange(
-      key !== from
-        ? { renamed: [{ from, to: key }] }
-        : current
-          ? { changed: [key] }
-          : { added: [key] },
-    ),
+    envChange({
+      renamed: key !== from ? [{ from, to: key }] : [],
+      added: current ? [] : [key],
+      changed: current && current.value !== value ? [key] : [],
+      made_public: current && shown && !was ? [key] : [],
+      made_secret: current && !shown && was ? [key] : [],
+    }),
   );
   return envList(context);
 });

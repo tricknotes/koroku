@@ -366,9 +366,10 @@ func TestMembersSeeOnlyTheirApps(t *testing.T) {
 	}
 }
 
+// Not even a public value is for the roles below manage.
 func TestEnvValuesNeedManage(t *testing.T) {
 	f := newRoleFixture(t)
-	if rec := f.owner.do(http.MethodPut, "/api/apps/blog/env/SECRET", `{"value":"hunter2"}`, originHeader); rec.Code != http.StatusOK {
+	if rec := f.owner.do(http.MethodPut, "/api/apps/blog/env/SECRET", `{"value":"hunter2","public":true}`, originHeader); rec.Code != http.StatusOK {
 		t.Fatalf("put env: %d %s", rec.Code, rec.Body)
 	}
 	for member, wantValue := range map[int64]bool{viewerID: false, deployerID: false, managerID: true} {

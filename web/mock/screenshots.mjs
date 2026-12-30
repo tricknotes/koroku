@@ -918,7 +918,33 @@ function appTabShots() {
 
     // Environment variables
     { name: 'env-masked', path: '/apps/blog/env?scenario=healthy', wait: ENV },
-    // Without a recent login: keys only, and a way to log in again.
+    // Public variables next to secret ones, and the choice in the form.
+    {
+      name: 'env-public',
+      path: '/apps/blog/env?scenario=env-public',
+      wait: '[data-test-env-public]',
+    },
+    {
+      name: 'env-public-phone',
+      path: '/apps/blog/env?scenario=env-public',
+      wait: '[data-test-env-public]',
+      ...PHONE,
+    },
+    {
+      name: 'env-public-editing',
+      path: '/apps/blog/env?scenario=env-public',
+      wait: '[data-test-env-public]',
+      clicks: ['[data-test-env-row]:nth-child(1) [data-test-env-edit]'],
+    },
+    {
+      name: 'env-public-editing-phone',
+      path: '/apps/blog/env?scenario=env-public',
+      wait: '[data-test-env-public]',
+      clicks: ['[data-test-env-row]:nth-child(1) [data-test-env-edit]'],
+      ...PHONE,
+      themes: ['light'],
+    },
+    // Without a recent login: no secret values, and a way to log in again.
     {
       name: 'env-hidden',
       path: '/apps/blog/env?scenario=stale-login',

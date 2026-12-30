@@ -508,8 +508,8 @@ func (s *Store) createApp(ctx context.Context, app App, portStart, portEnd int, 
 		}
 		for _, v := range vars {
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO env_vars (app_id, key, value_encrypted) VALUES (?, ?, ?)`,
-				id, v.Key, v.ValueEncrypted); err != nil {
+				`INSERT INTO env_vars (app_id, key, value_encrypted, public) VALUES (?, ?, ?, ?)`,
+				id, v.Key, v.ValueEncrypted, v.Public); err != nil {
 				if isUniqueViolation(err) {
 					return App{}, fmt.Errorf("env var %q: %w", v.Key, ErrConflict)
 				}

@@ -17,6 +17,7 @@ type envListOut struct {
 	Vars []struct {
 		Key     string  `json:"key"`
 		Value   *string `json:"value"`
+		Public  bool    `json:"public"`
 		Pending *string `json:"pending"`
 	} `json:"vars"`
 	Removed  []string `json:"removed"`
@@ -40,6 +41,17 @@ func (l envListOut) pending() map[string]string {
 		}
 	}
 	return out
+}
+
+// public lists the keys that are public.
+func (l envListOut) public() string {
+	var keys []string
+	for _, v := range l.Vars {
+		if v.Public {
+			keys = append(keys, v.Key)
+		}
+	}
+	return strings.Join(keys, ",")
 }
 
 func (l envListOut) keys() string {
@@ -106,6 +118,75 @@ func TestEnvVarPutAndDelete(t *testing.T) {
 
 	if other := decode[envListOut](t, request(t, h, http.MethodGet, "/api/apps/shop/env", "")); len(other.Vars) != 0 {
 		t.Errorf("another app's env changed: %+v", other)
+	}
+}
+
+func TestEnvPublic(t *testing.T) {
+	srv := newTestServer(t, nil)
+	h := srv.Handler()
+	createApp(t, h, "blog")
+	put := func(path, body string) envListOut {
+		t.Helper()
+		rec := request(t, h, http.MethodPut, "/api/apps/blog/env"+path, body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PUT %s %s: %d %s", path, body, rec.Code, rec.Body)
+		}
+		return decode[envListOut](t, rec)
+	}
+
+	// Everything is a secret until the request says otherwise.
+	got := put("", `{"vars": [{"key": "BASE_URL", "value": "https://a.example.com"}, {"key": "TOKEN", "value": "t"}]}`)
+	if got.public() != "" {
+		t.Errorf("public by default: %s", got.public())
+	}
+	if got = put("/NEW", `{"value": "1"}`); got.public() != "" {
+		t.Errorf("a new variable is public: %s", got.public())
+	}
+
+	// The value may be left out: it stays.
+	deployWithEnv(t, srv, "blog", map[string]string{"BASE_URL": "https://a.example.com", "TOKEN": "t", "NEW": "1"})
+	got = put("/BASE_URL", `{"public": true}`)
+	if v, _ := got.value("BASE_URL"); got.public() != "BASE_URL" || v != "https://a.example.com" {
+		t.Errorf("after making it public: %+v", got)
+	}
+	if len(got.pending()) != 0 {
+		t.Errorf("being public is nothing to deploy: %v", got.pending())
+	}
+
+	// Changing the value, renaming and replacing everything keep it.
+	if got = put("/BASE_URL", `{"value": "https://b.example.com"}`); got.public() != "BASE_URL" {
+		t.Errorf("after a change: %s", got.public())
+	}
+	if got = put("/BASE_URL", `{"key": "APP_URL"}`); got.public() != "APP_URL" {
+		t.Errorf("after a rename: %s", got.public())
+	}
+	got = put("", `{"vars": [{"key": "APP_URL", "value": "x"}, {"key": "TOKEN", "value": "t"}, {"key": "OTHER", "value": "o"}]}`)
+	if got.public() != "APP_URL" {
+		t.Errorf("after replacing everything: %s", got.public())
+	}
+	got = put("", `{"vars": [{"key": "APP_URL", "value": "x", "public": false}, {"key": "TOKEN", "value": "t", "public": true}]}`)
+	if got.public() != "TOKEN" {
+		t.Errorf("after replacing with explicit values: %s", got.public())
+	}
+	if got = put("/TOKEN", `{"public": false}`); got.public() != "" {
+		t.Errorf("after making it a secret: %s", got.public())
+	}
+
+	// There is no value to keep for a variable that does not exist.
+	if rec := request(t, h, http.MethodPut, "/api/apps/blog/env/MISSING", `{"public": true}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("public without a value on a missing key: %d %s", rec.Code, rec.Body)
+	}
+
+	// The activity says which variables became public or secret.
+	raw := request(t, h, http.MethodGet, "/api/apps/blog/activity?limit=100", "").Body.String()
+	for _, want := range []string{
+		`"made_public":["BASE_URL"],"made_secret":[]`,
+		`"made_public":["TOKEN"],"made_secret":["APP_URL"]`,
+		`"made_public":[],"made_secret":["TOKEN"]`,
+	} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the activity lacks %s: %s", want, raw)
+		}
 	}
 }
 

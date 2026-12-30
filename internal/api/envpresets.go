@@ -135,7 +135,7 @@ func (s *Server) sealCreateEnv(vars []envVarJSON, errs fieldErrors) func(appID i
 			if err != nil {
 				return nil, fmt.Errorf("sealing %s: %w", v.Key, err)
 			}
-			rows = append(rows, store.EnvVar{Key: v.Key, ValueEncrypted: sealed})
+			rows = append(rows, store.EnvVar{Key: v.Key, ValueEncrypted: sealed, Public: v.Public != nil && *v.Public})
 		}
 		return rows, nil
 	}

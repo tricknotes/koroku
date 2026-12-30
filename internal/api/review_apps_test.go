@@ -99,7 +99,7 @@ func newReviewFixture(t *testing.T) *reviewFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.srv.store.ReplaceEnvVars(ctx, blog.ID, []store.EnvVar{{Key: "SECRET_KEY_BASE", ValueEncrypted: sealed}}); err != nil {
+	if err := f.srv.store.ReplaceEnvVars(ctx, blog.ID, []store.EnvVar{{Key: "SECRET_KEY_BASE", ValueEncrypted: sealed, Public: true}}); err != nil {
 		t.Fatal(err)
 	}
 	token, _ := f.srv.box.Seal([]byte("ghp_token"), secrets.RegistryTokenContext(blog.ID))
@@ -134,7 +134,7 @@ func TestCreateReviewApp(t *testing.T) {
 	}
 	// The variables and the registry login are the parent's, sealed anew.
 	vars, _ := f.srv.store.ListEnvVars(ctx, app.ID)
-	if len(vars) != 1 {
+	if len(vars) != 1 || !vars[0].Public {
 		t.Fatalf("vars = %+v", vars)
 	}
 	if plain, err := f.srv.box.Open(vars[0].ValueEncrypted, secrets.EnvVarContext(app.ID, "SECRET_KEY_BASE")); err != nil || string(plain) != "s3cret" {

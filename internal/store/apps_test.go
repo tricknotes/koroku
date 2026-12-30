@@ -137,7 +137,7 @@ func TestCreateAppWithEnv(t *testing.T) {
 	var sealedFor int64
 	created, err := s.CreateAppWithEnv(ctx, newApp("blog"), 20000, 20999, testNow, func(id int64) ([]EnvVar, error) {
 		sealedFor = id
-		return []EnvVar{{Key: "RAILS_ENV", ValueEncrypted: []byte("sealed-1")}, {Key: "SECRET_KEY_BASE", ValueEncrypted: []byte("sealed-2")}}, nil
+		return []EnvVar{{Key: "RAILS_ENV", ValueEncrypted: []byte("sealed-1"), Public: true}, {Key: "SECRET_KEY_BASE", ValueEncrypted: []byte("sealed-2")}}, nil
 	})
 	if err != nil {
 		t.Fatalf("CreateAppWithEnv: %v", err)
@@ -146,7 +146,7 @@ func TestCreateAppWithEnv(t *testing.T) {
 		t.Errorf("env was sealed for app %d, created %d", sealedFor, created.ID)
 	}
 	vars, err := s.ListEnvVars(ctx, created.ID)
-	if err != nil || len(vars) != 2 || vars[0].Key != "RAILS_ENV" || string(vars[1].ValueEncrypted) != "sealed-2" {
+	if err != nil || len(vars) != 2 || vars[0].Key != "RAILS_ENV" || !vars[0].Public || vars[1].Public || string(vars[1].ValueEncrypted) != "sealed-2" {
 		t.Errorf("ListEnvVars = %+v, %v", vars, err)
 	}
 
