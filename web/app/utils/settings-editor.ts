@@ -46,6 +46,10 @@ export const ENV_SOURCE_FIELDS: (keyof AppPatch)[] = [
   'env_example_path',
 ];
 
+export const ENV_SERVICES_FIELDS: (keyof AppPatch)[] = [
+  'env_excluded_services',
+];
+
 /**
  * The edit state of one group of settings: a `SettingsForm` of the app,
  * saved with only the fields of that group (ARCHITECTURE 9.1). Every group

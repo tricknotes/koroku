@@ -343,6 +343,7 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
   "service_memory_reservations": { "worker": "0" },
   "env_source": "compose",
   "env_example_path": "",
+  "env_excluded_services": [],
   "access_protection": true,
   "protection_exempt_paths": ["/webhooks/"],
   "promote_from": "",
@@ -383,6 +384,7 @@ ARCHITECTURE 8.3。管理 UI の画面からは呼ばない。ブラウザーの
 - `memory_limit` が空なら基盤の既定値。書式は数字 + 単位 `b` `k` `m` `g`（例 `512m`）。
 - メモリの予約（ARCHITECTURE 6.2）: `memory_reservation`（全体）と `service_memory_reservations`（サービスごと）は、`environment` が `production` のアプリにだけ効く。空なら各サービスのメモリ上限の半分、`0` なら予約しない。書式はメモリ上限と同じで、`0` 以外は 6 MiB 以上。保存の時点で分かる上限（サービスごとの上限、なければ `memory_limit`、なければ基盤の既定値）を超えると `422 validation_failed`（`details.memory_reservation` か `details.service_memory_reservations`）。ただし、予約を送らずに上限（`memory_limit` か `service_memory_limits`）だけを変えたときは断らず、新しい上限を超える保存済みの予約をその上限まで下げて保存する（応答のアプリに下げた値が入る）。サービスごとの値に空文字は使えない（既定に戻すにはキーを消す）。どちらも、環境の切り替えと同じく次のデプロイから反映される。
 - 必要な環境変数の読み取り方（ARCHITECTURE 9.4）: `env_source` は `compose`（既定。Compose ファイルの `${VAR}`）/ `dotenv`（`.env.example`）/ `off`。`env_example_path` は `dotenv` で読むファイルのパスで、空なら `.env.example`。
+- 環境変数を渡さないサービス（ARCHITECTURE 6 章）: `env_excluded_services` は、アプリの環境変数を `env_file` で渡さない Compose のサービス名の配列（既定は空で、全サービスに渡す）。前後の空白と重複は除き、名前順に返す。サービス名として使えない文字があれば `422 validation_failed`（`details.env_excluded_services`）。Compose ファイルにない名前も保存でき、デプロイでは無視する。`POST` と `PATCH` で送れ、変えられるのは管理以上のロール。次のデプロイから反映される。
 - アクセスの保護（ARCHITECTURE 8.3）: `access_protection` が `true` なら、アプリのホスト名（自動割当と有効な独自ドメイン）を開けるのは管理 UI にログインした本人だけになる。`POST` で省略すると `environment` が `staging` なら `true`、`production` なら `false`。`protection_exempt_paths` は保護を外すパスの前方一致の一覧（既定は空）。各要素は `/` で始まり、英数字と `. _ ~ - / @ : +` だけからなる 200 文字以内で、20 件まで。`/` そのもの、`/.koroku` で始まるもの、`.` や `..` の区切り、`//` は `422 validation_failed`（`details.protection_exempt_paths`）。重複は 1 つにまとめる。保護が外れるのは、送られた URI が登録したとおりの綴り（大文字・小文字も同じ）で始まり、パスに `.` や `..` の区切り、`//`、`\`、パーセントエンコードした `.`・`/`・`\` を含まないリクエストだけで、ほかはログインの確認に回る。どちらも変えると Caddy の設定を投入し直す。
 - リポジトリの ID（ARCHITECTURE 5「リポジトリは ID で確かめる」）: `repo_id` は GitHub のリポジトリの数値の ID（`GET /api/repos` の `id`）。`POST` と `PATCH` で送れ、アプリの JSON には含まれない。正の整数でなければ `422 validation_failed`（`details.repo_id`）。GitHub App で取得するアプリ（`repo_full_name` があり `repo_url` が空）のデプロイは、取得の前に、`repo_full_name` がこの ID のリポジトリを指すことを確かめる。送らずに作ったアプリには、最初のデプロイが読めた ID を記録する。`PATCH` で `repo_full_name` か `repo_url` を変えて `repo_id` を送らなければ、保存してある ID は消え、次のデプロイが記録し直す。
 - `promote_from` は昇格元の staging アプリの slug（ARCHITECTURE 9.7）。空なら組み合わせなし。`PATCH` で設定できるのは、自分が `production`（同じリクエストで変える値を含む）で、相手が同じリポジトリの `staging` アプリのときだけ。違えば 422 `validation_failed`（`details.promote_from`）。空文字で外す。
@@ -809,6 +811,10 @@ blue/green のアプリ（ARCHITECTURE 7.2）では、`start` 以降が `start`�
 | 行 | 意味 |
 | --- | --- |
 | `Recreating <サービス> because the app's env file changed (<変数の名前>, ...); requests may fail while it restarts.` | `start` の手順（blue/green のデプロイでは `services`）で、稼働中のリリースから env ファイルの変数（並べた名前のもの。値は書かない）が変わったため、コミットの変数を読まないサービス（DB など）も作り直す（ARCHITECTURE 6 章「コミットの変数を渡すサービス」） |
+| `Services that do not receive the app's variables: <サービス, ...>` | `prepare` の手順で、アプリ設定（`env_excluded_services`）により env ファイルを渡さないサービス |
+| `The setting that keeps the app's variables from <サービス, ...> has no effect: the Compose file defines no such service.` | `prepare` の手順で、`env_excluded_services` の名前が Compose ファイルにないため無視した |
+| `Recreating <サービス> because it no longer receives the app's variables; ...` / `Recreating <サービス> because it receives the app's variables again; ...` | 起動の手順（1 行目と同じ）で、`env_excluded_services` を変えた最初のデプロイなので作り直す |
+| `Recreating <サービス> because its Compose definition refers to a variable that changed (changed: <変数の名前>, ...); ...` | 起動の手順（1 行目と同じ）で、変数を渡さないサービスの Compose の定義が補間する変数が変わったため作り直す。並ぶのは変わった変数のすべて（値は書かない） |
 | `Services that follow the commit: <サービス, ...>` | `prepare` の手順で、リポジトリの Compose の定義（補間した `image:` や `environment` など）がコミットの変数で変わるサービス（`env.release` を読むので毎回作り直す） |
 | `Container registry credential: set for this app` | `prepare` の手順で、アプリのコンテナレジストリの認証（ARCHITECTURE 6.1）をこのデプロイで使うことを示す |
 | `The registry refused access (unauthorized or denied). ...` | `build`・`pull`・`start` の手順が、レジストリにイメージの取得を拒否されて失敗した。認証を設定したアプリには、レジストリ・ユーザー名・トークンの期限と `read:packages` を確かめる案内が、設定していないアプリには設定を促す案内が続く。デプロイの `error` は `the registry refused access to an image; ...` で始まる |

@@ -472,6 +472,7 @@ func (s *Server) reviewAppSettings(parent store.App, pr github.PullRequest) stor
 		PostLoadCommand:       parent.PostLoadCommand,
 		EnvSource:             parent.EnvSource,
 		EnvExamplePath:        parent.EnvExamplePath,
+		EnvExcludedServices:   parent.EnvExcludedServices,
 		AccessProtection:      true,
 		ProtectionExemptPaths: parent.ProtectionExemptPaths,
 		AutoDeploy:            true,

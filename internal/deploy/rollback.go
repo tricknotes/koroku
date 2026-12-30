@@ -149,7 +149,7 @@ func (e *Engine) executeRollback(ctx context.Context, d store.Deployment, app st
 		// the serving one, like a deployment (ARCHITECTURE 7.2).
 		return e.deployBlueGreen(ctx, d, app, blueGreenRelease{
 			id: src, composeFile: meta.ComposeFile, project: project, dockerConfig: dockerConfig,
-			env: env, releaseEnv: releaseEnv, releaseEnvServices: meta.ReleaseEnvServices,
+			env: env, releaseEnv: releaseEnv, meta: meta,
 		}, log)
 	}
 

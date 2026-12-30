@@ -176,3 +176,101 @@ func TestCommitVariablesOptIn(t *testing.T) {
 		t.Errorf("log:\n%s", log)
 	}
 }
+
+// TestExcludedServiceKeepsItsContainer: a service the app's variables are
+// kept from (ARCHITECTURE 6) receives only what its Compose definition
+// interpolates, and a deploy recreates it only when that changes.
+func TestExcludedServiceKeepsItsContainer(t *testing.T) {
+	t.Parallel()
+	s := newBGStack(t)
+	ctx := context.Background()
+	repo := newRepo(t, "")
+	repo.write("compose.yaml", `services:
+  web:
+    image: busybox:1.37
+    stop_signal: SIGKILL
+    command: ["sh", "-c", "mkdir -p /www && echo ok > /www/index.html && exec httpd -f -p 8080 -h /www"]
+  db:
+    image: busybox:1.37
+    stop_signal: SIGKILL
+    command: ["sleep", "infinity"]
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+`)
+	sha := repo.commit("version 1")
+	portStart, portEnd := portRange(t)
+	app, err := s.db.CreateApp(ctx, store.App{
+		Slug: s.slug, RepoURL: repo.url(), DefaultBranch: "main",
+		WebService: "web", WebPort: 8080, HealthcheckPath: "/",
+	}, portStart, portEnd, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := "koroku-" + s.slug
+	setEnv := func(vars map[string]string) {
+		t.Helper()
+		var rows []store.EnvVar
+		for key, value := range vars {
+			sealed, err := s.opts.Box.Seal([]byte(value), secrets.EnvVarContext(app.ID, key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, store.EnvVar{Key: key, ValueEncrypted: sealed})
+		}
+		if err := s.db.ReplaceEnvVars(ctx, app.ID, rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deploy := func() string {
+		t.Helper()
+		d := s.wait(s.enqueue(sha).ID)
+		if d.Status != store.StatusSucceeded {
+			t.Fatalf("deployment: %+v\n%s", d, s.log(d.ID))
+		}
+		return s.log(d.ID)
+	}
+
+	setEnv(map[string]string{"GREETING": "hello", "DB_PASSWORD": "one"})
+	deploy()
+	created := s.containerCreated("db")
+	if env := containerEnv(t, project, "db"); !strings.Contains(env, "GREETING=hello") {
+		t.Errorf("by default the service receives every variable:\n%s", env)
+	}
+
+	// The first deploy with the setting recreates it without the variables.
+	current := s.reload()
+	current.EnvExcludedServices = []string{"db"}
+	if err := s.db.UpdateApp(ctx, current, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	log := deploy()
+	if after := s.containerCreated("db"); after == created {
+		t.Errorf("the setting had no effect on the container\n%s", log)
+	} else {
+		created = after
+	}
+	env := containerEnv(t, project, "db")
+	if strings.Contains(env, "GREETING") || strings.Contains(env, "KOROKU_") || strings.Contains(env, "DB_PASSWORD") {
+		t.Errorf("the excluded service received the app's variables:\n%s", env)
+	}
+	if !strings.Contains(env, "POSTGRES_PASSWORD=one") {
+		t.Errorf("the interpolated value is missing:\n%s", env)
+	}
+
+	// An unrelated variable reaches the public service and leaves it alone.
+	setEnv(map[string]string{"GREETING": "bye", "DB_PASSWORD": "one"})
+	log = deploy()
+	if after := s.containerCreated("db"); after != created || strings.Contains(log, "Recreating db") {
+		t.Errorf("an unrelated variable recreated the service: %q -> %q\n%s", created, after, log)
+	}
+	if env := containerEnv(t, project, "web"); !strings.Contains(env, "GREETING=bye") {
+		t.Errorf("web env:\n%s", env)
+	}
+
+	// The variable it interpolates recreates it, and the log says so.
+	setEnv(map[string]string{"GREETING": "bye", "DB_PASSWORD": "two"})
+	log = deploy()
+	if after := s.containerCreated("db"); after == created || !strings.Contains(log, "Recreating db because its Compose definition refers to a variable that changed (changed: DB_PASSWORD)") {
+		t.Errorf("the interpolated variable: %q -> %q\n%s", created, after, log)
+	}
+}

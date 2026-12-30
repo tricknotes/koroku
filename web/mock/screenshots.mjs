@@ -2731,6 +2731,19 @@ for (const [suffix, extra] of [
       ...extra,
     },
     {
+      name: `menus-env-services${suffix}`,
+      path: '/apps/blog/settings?section=env-services&scenario=env-excluded',
+      wait: '[data-test-env-service="search"]',
+      settle: 800,
+      ...extra,
+    },
+    {
+      name: `menus-env-services-line${suffix}`,
+      path: '/apps/blog/env?scenario=env-excluded',
+      wait: '[data-test-env-services-line]',
+      ...extra,
+    },
+    {
       name: `menus-header-menu${suffix}`,
       path: '/apps/blog?scenario=healthy',
       wait: '[data-test-action-menu]',

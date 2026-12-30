@@ -2,7 +2,7 @@ import Component from '@glimmer/component';
 import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
 import { on } from '@ember/modifier';
-import { concat, fn } from '@ember/helper';
+import { concat, fn, hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import type Owner from '@ember/owner';
 import { modifier } from 'ember-modifier';
@@ -226,6 +226,11 @@ export default class AppEnvTemplate extends Component<Signature> {
 
   get slug(): string {
     return this.args.model.slug;
+  }
+
+  /** Services the variables are not passed to (ARCHITECTURE 6). */
+  get excludedServices(): string {
+    return (this.args.model.app.env_excluded_services ?? []).join('、');
   }
 
   /**
@@ -636,6 +641,20 @@ export default class AppEnvTemplate extends Component<Signature> {
           コンテナに渡す環境変数です。1
           件ずつ保存できます。保存しただけでは反映されず、<strong
           >次のデプロイで反映されます</strong>。
+        </p>
+        <p class="env-services-line" data-test-env-services-line>
+          {{#if this.excludedServices}}
+            <span class="mono">{{this.excludedServices}}</span>
+            以外のすべてのサービスに渡します。
+          {{else}}
+            すべてのサービスに渡します。
+          {{/if}}
+          <LinkTo
+            @route="app.settings.index"
+            @model={{this.slug}}
+            @query={{hash section="env-services"}}
+            data-test-env-services-link
+          >渡すサービスの設定</LinkTo>
         </p>
 
         {{#if this.forbidden}}

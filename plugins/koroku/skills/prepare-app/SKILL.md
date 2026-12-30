@@ -24,8 +24,8 @@ koroku は VPS 1 台で動く個人用の PaaS で、GitHub リポジトリの D
 
 - **公開サービスは 1 つ**（既定名 `web`）。コンテナ内で `0.0.0.0:<port>` の平文 HTTP を待ち受ける。TLS は前段の Caddy が終端する。
 - **ポートの公開は koroku が決める**。公開サービスの `ports` は置き換えられ、ほかのサービスの `ports` は消される。サービス同士はサービス名（`db:5432`）で通信する。
-- **環境変数は koroku の画面で設定し、全サービスに注入される**。ただし koroku が足すコミットの変数（`KOROKU_COMMIT_SHA`、`KOROKU_COMMIT_SHORT`）は、公開サービス、ワンショット、`build:` を持つサービス、Compose でその変数を補間するサービスにだけ入る。DB などの `image:` だけのサービスで読みたければ `environment: { KOROKU_COMMIT_SHA: ${KOROKU_COMMIT_SHA} }` と書く（[references/requirements.md](references/requirements.md) の「コミットの変数を受け取るサービス」）。リポジトリの `.env` は `${VAR}` の補間に使われない。Compose の `environment:` に直書きした値は koroku の値より強いので、本番で変えたい値は `${VAR:-既定値}` の形にする。
-- **アプリが必要とする環境変数は Compose ファイルに `${VAR}` で宣言する**。koroku は Compose ファイルの `${VAR}` を読み、環境変数の画面とデプロイの前に、未設定のものを知らせる。必須の変数は `${VAR:?説明}`、任意の変数は `${VAR:-既定値}`（空でよければ `${VAR:-}`）と書く。koroku は env ファイルで全変数を全サービスに注入するので、アプリのコードが直接読むだけの変数は Compose に現れず、koroku からは見えない。新しく使い始めた変数も、ここに足すまで知らされない。
+- **環境変数は koroku の画面で設定し、既定では全サービスに注入される**（DB などは koroku の設定で外せる。外すなら、要る変数を `environment` に `${...}` で書いておく。[references/requirements.md](references/requirements.md) の「環境変数を渡さないサービス」）。ただし koroku が足すコミットの変数（`KOROKU_COMMIT_SHA`、`KOROKU_COMMIT_SHORT`）は、公開サービス、ワンショット、`build:` を持つサービス、Compose でその変数を補間するサービスにだけ入る。DB などの `image:` だけのサービスで読みたければ `environment: { KOROKU_COMMIT_SHA: ${KOROKU_COMMIT_SHA} }` と書く（[references/requirements.md](references/requirements.md) の「コミットの変数を受け取るサービス」）。リポジトリの `.env` は `${VAR}` の補間に使われない。Compose の `environment:` に直書きした値は koroku の値より強いので、本番で変えたい値は `${VAR:-既定値}` の形にする。
+- **アプリが必要とする環境変数は Compose ファイルに `${VAR}` で宣言する**。koroku は Compose ファイルの `${VAR}` を読み、環境変数の画面とデプロイの前に、未設定のものを知らせる。必須の変数は `${VAR:?説明}`、任意の変数は `${VAR:-既定値}`（空でよければ `${VAR:-}`）と書く。koroku は env ファイルで全変数をサービスに注入するので、アプリのコードが直接読むだけの変数は Compose に現れず、koroku からは見えない。新しく使い始めた変数も、ここに足すまで知らされない。
 - **環境ごとの値はビルド時ではなく実行時に読む**。koroku は staging のリリースを本番へ昇格するとき、ビルド定義（補間後の `build.args` を含む）が同じならビルド済みのイメージをそのまま使う。イメージに焼き込んだ環境ごとの値（`asset_host`、API の URL、`process.env` を埋め込んだ JS バンドルなど）は本番に持ち越されるので、環境ごとの値を `build.args` で渡さず、起動時の環境変数から読む（[references/requirements.md](references/requirements.md) の「ビルド時と実行時の設定」）。
 - **ホスト名を直書きしない**。koroku はアプリの URL を `KOROKU_APP_URL` と `KOROKU_APP_HOST` で渡す。pull request ごとのレビューアプリはホスト名が作るまで決まらないので、Rails の `config.hosts` やメールの URL の土台はこれから組み立てる。レビューアプリには親（staging）の環境変数が写り、`KOROKU_PR_NUMBER` が入るので、外へ送るもの（メール、Webhook、決済）はこれを見て止める（[references/requirements.md](references/requirements.md) の「pull request ごとのレビューアプリ」）。
 - **データは named volume に置く**。書き込み可能な bind mount、`external` や `name:` 付きの volume、`container_name` は使えないか、同じリポジトリを staging と本番の 2 アプリで動かすと衝突する。
@@ -88,6 +88,7 @@ koroku は VPS 1 台で動く個人用の PaaS で、GitHub リポジトリの D
 | 公開サービスとコンテナ内ポート | 例 `web` / `3000` |
 | ヘルスチェックパス | 5xx 以外をすぐ返すパス。例 `/up` |
 | 環境変数 | 名前と意味、必須か任意か、秘密かどうか、値の作り方（例 `openssl rand -hex 64`）。値そのものは書かない。Compose に `${VAR}` で宣言したことも書く（koroku の設定タブの一般のページで照合元が「Compose ファイルの `${VAR}`」になっていれば、環境変数の画面に未設定のものが出る） |
+| 環境変数を渡さないサービス | DB や Redis のように、要る変数をすべて Compose の `environment` に書いてあるサービス（例 `db`）。koroku の設定タブの一般のページの「環境変数を渡すサービス」で外すと、関係のない変数を変えたデプロイで作り直されない。`rehearse.sh --no-env db` で確かめてから勧める |
 | メモリ上限 | 512m を超えるサービスがあれば、その値と理由（koroku の設定タブのリソースのページで上げる） |
 | メモリの予約（本番だけ） | 本番アプリで、上限の半分（既定）では足りない、または予約の要らないサービスがあれば、その値（`0` で予約しない）。koroku の設定タブのリソースのページで入れる。Compose に `mem_reservation` や `oom_score_adj` を書いても koroku が上書きする |
 | コンテナレジストリの認証 | private なイメージ（CI がビルドしたイメージや private なベースイメージ）を使うなら、そのレジストリ（例 `ghcr.io`）と、読み取り専用のトークンの作り方（GHCR なら `read:packages` だけの classic な Personal access token か、読み取り専用のボットアカウント）。koroku の設定タブの一般のページの「コンテナレジストリの認証」に入れる。トークンの値は書かない |

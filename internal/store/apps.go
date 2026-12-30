@@ -106,6 +106,9 @@ type App struct {
 	EnvSource string
 	// EnvExamplePath is the .env.example path read in dotenv mode.
 	EnvExamplePath string
+	// EnvExcludedServices do not receive the app's env files (ARCHITECTURE
+	// 6); every other service does.
+	EnvExcludedServices []string
 	// AccessProtection lets only the logged-in console user open the app
 	// (ARCHITECTURE 8.3); ProtectionExemptPaths are path prefixes that skip it.
 	AccessProtection      bool
@@ -278,7 +281,7 @@ const appColumns = `id, slug, repo_id, repo_full_name, repo_url, default_branch,
 	auto_deploy, auto_deploy_branch, auto_deploy_workflow,
 	idle_sleep, idle_sleep_minutes, sleeping_since, review_apps_allowed,
 	blue_green, blue_green_drain_seconds, alt_host_port, web_color,
-	compose_source, compose_content, restore_drill_days`
+	compose_source, compose_content, restore_drill_days, env_excluded_services`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -297,6 +300,7 @@ func scanApp(row rowScanner) (App, error) {
 		reservationsJSON string
 		excludeJSON      string
 		exemptJSON       string
+		envExcludedJSON  string
 		created          int64
 		updated          int64
 	)
@@ -312,7 +316,7 @@ func scanApp(row rowScanner) (App, error) {
 		&a.AutoDeploy, &a.AutoDeployBranch, &a.AutoDeployWorkflow,
 		&a.IdleSleep, &a.IdleSleepMinutes, &sleeping, &a.ReviewAppsAllowed,
 		&a.BlueGreen, &a.BlueGreenDrainSeconds, &altPort, &webColor,
-		&a.ComposeSource, &a.ComposeContent, &a.RestoreDrillDays)
+		&a.ComposeSource, &a.ComposeContent, &a.RestoreDrillDays, &envExcludedJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -341,6 +345,12 @@ func scanApp(row rowScanner) (App, error) {
 	if reservationsJSON != "" {
 		if err := json.Unmarshal([]byte(reservationsJSON), &a.ServiceMemoryReservations); err != nil {
 			return App{}, fmt.Errorf("decode service_memory_reservations of app %s: %w", a.Slug, err)
+		}
+	}
+	a.EnvExcludedServices = []string{}
+	if envExcludedJSON != "" {
+		if err := json.Unmarshal([]byte(envExcludedJSON), &a.EnvExcludedServices); err != nil {
+			return App{}, fmt.Errorf("decode env_excluded_services of app %s: %w", a.Slug, err)
 		}
 	}
 	a.BackupExcludeVolumes = []string{}
@@ -424,6 +434,10 @@ func (s *Store) createApp(ctx context.Context, app App, portStart, portEnd int, 
 	if err != nil {
 		return App{}, err
 	}
+	envExcluded, err := encodeStrings(app.EnvExcludedServices)
+	if err != nil {
+		return App{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return App{}, fmt.Errorf("create app: %w", err)
@@ -474,8 +488,8 @@ func (s *Store) createApp(ctx context.Context, app App, portStart, portEnd int, 
 			access_protection, protection_exempt_paths, promote_from_app_id,
 			auto_deploy, auto_deploy_branch, auto_deploy_workflow,
 			idle_sleep, idle_sleep_minutes, blue_green_drain_seconds,
-			compose_source, compose_content)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			compose_source, compose_content, env_excluded_services)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		app.Slug, nullInt(app.RepoID), app.RepoFullName, app.RepoURL, app.DefaultBranch, app.ComposePath,
 		app.WebService, app.WebPort, port, app.HealthcheckPath, app.DesiredState, app.Environment,
 		app.RelaxPolicy, app.MemoryLimit, limits, app.MemoryReservation, reservations, toMillis(now), toMillis(now),
@@ -486,7 +500,7 @@ func (s *Store) createApp(ctx context.Context, app App, portStart, portEnd int, 
 		app.AccessProtection, exempt, nullInt(app.PromoteFromAppID),
 		app.AutoDeploy, app.AutoDeployBranch, app.AutoDeployWorkflow,
 		app.IdleSleep, app.IdleSleepMinutes, app.BlueGreenDrainSeconds,
-		app.ComposeSource, app.ComposeContent)
+		app.ComposeSource, app.ComposeContent, envExcluded)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return App{}, fmt.Errorf("app %q: %w", app.Slug, ErrConflict)
@@ -619,6 +633,10 @@ func (s *Store) UpdateApp(ctx context.Context, app App, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	envExcluded, err := encodeStrings(app.EnvExcludedServices)
+	if err != nil {
+		return err
+	}
 	res, err := s.db.ExecContext(ctx, `UPDATE apps SET
 			repo_id = ?, repo_full_name = ?, repo_url = ?, default_branch = ?, compose_path = ?,
 			web_service = ?, web_port = ?, healthcheck_path = ?, environment = ?,
@@ -632,7 +650,8 @@ func (s *Store) UpdateApp(ctx context.Context, app App, now time.Time) error {
 			auto_deploy = ?, auto_deploy_branch = ?, auto_deploy_workflow = ?,
 			idle_sleep = ?, idle_sleep_minutes = ?, review_apps_allowed = ?,
 			blue_green = ?, blue_green_drain_seconds = ?,
-			compose_source = ?, compose_content = ?, restore_drill_days = ?
+			compose_source = ?, compose_content = ?, restore_drill_days = ?,
+			env_excluded_services = ?
 		WHERE id = ?`,
 		nullInt(app.RepoID), app.RepoFullName, app.RepoURL, app.DefaultBranch, app.ComposePath,
 		app.WebService, app.WebPort, app.HealthcheckPath, app.Environment,
@@ -646,7 +665,8 @@ func (s *Store) UpdateApp(ctx context.Context, app App, now time.Time) error {
 		app.AutoDeploy, app.AutoDeployBranch, app.AutoDeployWorkflow,
 		app.IdleSleep, app.IdleSleepMinutes, app.ReviewAppsAllowed,
 		app.BlueGreen, app.BlueGreenDrainSeconds,
-		app.ComposeSource, app.ComposeContent, app.RestoreDrillDays, app.ID)
+		app.ComposeSource, app.ComposeContent, app.RestoreDrillDays,
+		envExcluded, app.ID)
 	if err != nil {
 		return fmt.Errorf("update app: %w", err)
 	}

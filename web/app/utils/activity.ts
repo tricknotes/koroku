@@ -50,6 +50,7 @@ const SETTING_LABELS: Record<string, string> = {
   post_load_command: 'コピー後のコマンド',
   env_source: '必要な環境変数の照合元',
   env_example_path: '.env.example のパス',
+  env_excluded_services: '環境変数を渡さないサービス',
   access_protection: 'アクセスの保護',
   protection_exempt_paths: '保護を外すパス',
   auto_deploy: 'push での自動デプロイ',

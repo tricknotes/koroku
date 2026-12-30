@@ -101,6 +101,8 @@ export default class SettingsForm {
   @tracked relaxPolicy: boolean;
   @tracked envSource: EnvSource;
   @tracked envExamplePath: string;
+  /** Services the variables are not passed to (ARCHITECTURE 6), sorted. */
+  @tracked envExcludedServices: string[];
   @tracked accessProtection: boolean;
   @tracked exemptPaths: ExemptRow[];
   /** Slug of the staging app to promote from; '' for none. */
@@ -131,6 +133,7 @@ export default class SettingsForm {
     this.relaxPolicy = app.relax_policy;
     this.envSource = app.env_source ?? 'compose';
     this.envExamplePath = app.env_example_path ?? '';
+    this.envExcludedServices = [...(app.env_excluded_services ?? [])].sort();
     this.accessProtection = app.access_protection ?? false;
     this.exemptPaths = (app.protection_exempt_paths ?? []).map(
       (path) => new ExemptRow(path),
@@ -145,6 +148,11 @@ export default class SettingsForm {
     this.blueGreenDrainSeconds = String(
       app.blue_green_drain_seconds ?? DEFAULT_DRAIN_SECONDS,
     );
+  }
+
+  setReceivesEnv(service: string, receives: boolean): void {
+    const others = this.envExcludedServices.filter((name) => name !== service);
+    this.envExcludedServices = receives ? others : [...others, service].sort();
   }
 
   /** The branch whose pushes would deploy, as the form stands. */
@@ -228,6 +236,10 @@ export default class SettingsForm {
     const envExamplePath = this.envExamplePath.trim();
     if (envExamplePath !== (app.env_example_path ?? '')) {
       patch.env_example_path = envExamplePath;
+    }
+    const excludedBefore = [...(app.env_excluded_services ?? [])].sort();
+    if (this.envExcludedServices.join('\n') !== excludedBefore.join('\n')) {
+      patch.env_excluded_services = [...this.envExcludedServices];
     }
     if (this.accessProtection !== (app.access_protection ?? false)) {
       patch.access_protection = this.accessProtection;

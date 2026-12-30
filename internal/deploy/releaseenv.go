@@ -1,9 +1,11 @@
 package deploy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,22 +152,104 @@ func envEntries(content []byte) map[string]string {
 	return out
 }
 
-// noteEnvChange explains, for each of the services in names that does not
-// read the release env file, that it is recreated because the env file
-// changed since the running release, naming the variables (never their
-// values). Nothing is written when the env file is the same or the running
-// release has no snapshot to compare with.
-func (e *Engine) noteEnvChange(app store.App, env []byte, names, releaseEnvServices []string, log *deployLog) {
-	keys, known := e.envChanges(app, env)
-	if !known || len(keys) == 0 {
-		return
-	}
-	for _, name := range names {
-		if !slices.Contains(releaseEnvServices, name) {
-			log.Printf("Recreating %s because the app's env file changed (%s); requests may fail while it restarts.",
-				name, strings.Join(keys, ", "))
+// envExcluded are the services of project the app setting keeps the env
+// files from. A name the project does not have is left out: the setting
+// outlives a service the repository renamed or removed.
+func (e *Engine) envExcluded(app store.App, project compose.Project, log *deployLog) []string {
+	var excluded, unknown []string
+	for _, name := range app.EnvExcludedServices {
+		if _, ok := project.Services[name]; ok {
+			excluded = append(excluded, name)
+		} else {
+			unknown = append(unknown, name)
 		}
 	}
+	if len(excluded) > 0 {
+		log.Printf("Services that do not receive the app's variables: %s", strings.Join(excluded, ", "))
+	}
+	if len(unknown) > 0 {
+		log.Printf("The setting that keeps the app's variables from %s has no effect: the Compose file defines no such service.",
+			strings.Join(unknown, ", "))
+	}
+	return excluded
+}
+
+// recreation is a release about to replace the running one, and names the
+// services of both that Compose recreates when their configuration changed.
+type recreation struct {
+	id      int64
+	meta    releaseMeta
+	project compose.Project
+	env     []byte
+	names   []string
+}
+
+// noteEnvChange explains why the services in r.names are recreated when the
+// app's variables are the reason, naming the variables that changed since
+// the running release (never their values). The services that read the
+// release env file are left out: every deployment recreates them. A
+// service that reads the env file is recreated by any change of it; one the
+// setting excludes only when its definition refers to a changed variable;
+// and either when the setting changed. Nothing is written about what cannot
+// be told, for example without a snapshot of the running release.
+func (e *Engine) noteEnvChange(ctx context.Context, app store.App, r recreation, log *deployLog) {
+	if app.CurrentDeploymentID == nil {
+		return
+	}
+	previous, err := e.readMeta(app.Slug, *app.CurrentDeploymentID)
+	if err != nil {
+		return
+	}
+	keys, known := e.envChanges(app, r.env)
+	changed := strings.Join(keys, ", ")
+	var excluded []string
+	for _, name := range r.names {
+		was, is := slices.Contains(previous.EnvExcludedServices, name), slices.Contains(r.meta.EnvExcludedServices, name)
+		switch {
+		case slices.Contains(r.meta.ReleaseEnvServices, name):
+		case is && !was:
+			log.Printf("Recreating %s because it no longer receives the app's variables; requests may fail while it restarts.", name)
+		case was && !is:
+			log.Printf("Recreating %s because it receives the app's variables again; requests may fail while it restarts.", name)
+		case !known || len(keys) == 0:
+		case is:
+			excluded = append(excluded, name)
+		default:
+			log.Printf("Recreating %s because the app's env file changed (%s); requests may fail while it restarts.", name, changed)
+		}
+	}
+	if len(excluded) == 0 {
+		return
+	}
+	for _, name := range e.interpolationChanges(ctx, app, r, excluded) {
+		log.Printf("Recreating %s because its Compose definition refers to a variable that changed (changed: %s); requests may fail while it restarts.",
+			name, changed)
+	}
+}
+
+// interpolationChanges lists the services in names whose definition in the
+// release differs when it is interpolated with the running release's
+// variables. It normalizes the release once more, with only the env file
+// exchanged, as commitServices does for the commit.
+func (e *Engine) interpolationChanges(ctx context.Context, app store.App, r recreation, names []string) []string {
+	inv := e.invocation(app, r.id, r.meta.ComposeFile, true)
+	inv.EnvFile = filepath.Join(e.stateDir(app.Slug, *app.CurrentDeploymentID), "env")
+	if inv.ReleaseEnvFile != "" {
+		inv.ReleaseEnvFile = e.releaseEnvSnapshot(app.Slug, r.id)
+	}
+	// Compose may refuse the old variables (one the release requires was
+	// just added), and its message would read like a failed deployment.
+	before, err := e.composeConfigTo(ctx, inv, e.ReleaseDir(app.Slug, r.id), io.Discard)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, name := range names {
+		if !bytes.Equal(before.Services[name].Raw, r.project.Services[name].Raw) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // keptServices are the services of the running release that the new
