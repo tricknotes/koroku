@@ -18,6 +18,7 @@ import focusSection from 'koroku-console/modifiers/focus-section';
 import type ApiService from 'koroku-console/services/api';
 import type AppContext from 'koroku-console/utils/app-context';
 import { inputValue, preventDefault, setValue } from 'koroku-console/utils/dom';
+import { repositoryName, repositoryUrl } from 'koroku-console/utils/repository';
 import { can } from 'koroku-console/utils/roles';
 import Loadable from 'koroku-console/utils/loadable';
 import type SectionController from 'koroku-console/utils/section-controller';
@@ -37,16 +38,6 @@ const KNOWN_FIELDS = new Set<string>(GENERAL_SETTINGS_FIELDS);
 
 function isChecked(current: Environment, value: Environment): boolean {
   return current === value;
-}
-
-/** Where the repository can be looked at, when that is a web address. */
-function repositoryUrl(app: App): string | null {
-  if (app.repo_full_name) return `https://github.com/${app.repo_full_name}`;
-  return /^https?:\/\//.test(app.repo_url) ? app.repo_url : null;
-}
-
-function repositoryName(app: App): string {
-  return app.repo_full_name || app.repo_url;
 }
 
 interface Signature {

@@ -26,6 +26,7 @@ import type PollerService from 'koroku-console/services/poller';
 import type AppContext from 'koroku-console/utils/app-context';
 import { errorMessage, policyViolations } from 'koroku-console/utils/errors';
 import { hostOf } from 'koroku-console/utils/format';
+import { repositoryName, repositoryUrl } from 'koroku-console/utils/repository';
 import { can } from 'koroku-console/utils/roles';
 import {
   APP_STATE_HINTS,
@@ -83,7 +84,7 @@ interface Signature {
 
 /**
  * App detail: a header that every tab shares (name, environment, state,
- * primary URL, the way to the deploy form and the start, stop and restart
+ * primary URL, repository, the way to the deploy form and the start, stop and restart
  * actions; ARCHITECTURE 9.1) above the tabs. The state is re-read while the
  * page is open, so it never needs a reload.
  */
@@ -292,6 +293,23 @@ export default class AppTemplate extends Component<Signature> {
                 ><span>{{hostOf (openUrl @model.app)}}</span><Icon
                     @name="external"
                   /></a>
+              {{/if}}
+              {{#if (repositoryUrl @model.app)}}
+                <span class="app-header-related">
+                  <span class="app-header-related-label">リポジトリ</span>
+                  <a
+                    class="app-header-url"
+                    href={{repositoryUrl @model.app}}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="リポジトリ {{repositoryName
+                      @model.app
+                    }} を新しいタブで開く"
+                    data-test-app-repository
+                  ><span>{{repositoryName @model.app}}</span><Icon
+                      @name="external"
+                    /></a>
+                </span>
               {{/if}}
               {{#if @model.app.review}}
                 <span class="app-header-related" data-test-app-parent>

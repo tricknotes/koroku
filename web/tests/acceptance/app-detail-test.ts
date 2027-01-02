@@ -58,6 +58,37 @@ module('Acceptance | app detail', function (hooks) {
     assert.dom('[data-test-header-deploy]').hasText('デプロイ');
   });
 
+  test('the header links to the repository on every tab', async function (assert) {
+    for (const url of ['/apps/blog', '/apps/blog/settings']) {
+      await visit(url);
+      assert
+        .dom('[data-test-app-repository]')
+        .hasText('octo/blog')
+        .hasAttribute('href', 'https://github.com/octo/blog')
+        .hasAttribute('target', '_blank')
+        .hasAttribute('rel', 'noopener noreferrer');
+    }
+  });
+
+  test('a repository given by URL is linked by that URL', async function (assert) {
+    const repo_url = 'https://git.example.com/octo/blog.git';
+    app = { ...app, repo_full_name: '', repo_url };
+    await visit('/apps/blog');
+    assert
+      .dom('[data-test-app-repository]')
+      .hasText(repo_url)
+      .hasAttribute('href', repo_url);
+  });
+
+  for (const repo_url of ['', 'file:///srv/blog.git']) {
+    test(`no repository link for the URL "${repo_url}"`, async function (assert) {
+      app = { ...app, repo_full_name: '', repo_url };
+      await visit('/apps/blog');
+      assert.dom('[data-test-app-title]').hasText('blog');
+      assert.dom('[data-test-app-repository]').doesNotExist();
+    });
+  }
+
   test('paired staging and production apps link to each other on every tab', async function (assert) {
     app = {
       ...app,
