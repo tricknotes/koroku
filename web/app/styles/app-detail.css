@@ -122,6 +122,10 @@
   font-weight: var(--weight-semibold);
 }
 
+.app-header-related .app-header-url {
+  font-weight: inherit;
+}
+
 .app-header-parent-pr {
   font-variant-numeric: tabular-nums;
 }
